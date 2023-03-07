@@ -1,5 +1,7 @@
 (ns two.symmetry
-  (:require [two.algorithms]))
+  (:refer-clojure :exclude [concat])
+  (:require [two.algorithms]
+            [clojure.core :as clj]))
 
 (defprotocol ISymmetricAppend
   (append [x y])
@@ -142,3 +144,58 @@
     (if (zero? (count x))
       (list [x x])
       (list [(subs x 1) (subs x 0 1)]))))
+
+
+(defn bounded-cosum
+  {:private true}
+  [A B i]
+  (keep (fn [j]
+          [j (- i j)])
+        (range (max A (- i B))
+               (inc (min B (- i A))))))
+
+(defn nat-cosum
+  [i]
+  (if (nat-int? i)
+    (two.algorithms/integer-partitions 2 i)
+    ()))
+
+(defn nat-cosum-x
+  [x y]
+  (let [z (- y x)]
+    (if (nat-int? z)
+      (list [z])
+      ())))
+
+(defn cosum-x
+  [x y]
+  (list [(- x y)]))
+
+(extend-protocol ISymmetricConcat
+  java.lang.Long
+  (concat [x y]
+    (+ x y))
+
+  (coconcat [x]
+    (bounded-cosum Long/MIN_VALUE Long/MAX_VALUE x))
+
+  java.lang.Integer
+  (concat [x y]
+    (+ x y))
+
+  (coconcat [x]
+    (bounded-cosum Integer/MIN_VALUE Integer/MAX_VALUE x))
+
+  java.lang.Short
+  (concat [x y]
+    (+ x y))
+
+  (coconcat [x]
+    (bounded-cosum Short/MIN_VALUE Short/MAX_VALUE x))
+
+  java.lang.Byte
+  (concat [x y]
+    (+ x y))
+
+  (coconcat [x]
+    (bounded-cosum Byte/MIN_VALUE Byte/MAX_VALUE x)))

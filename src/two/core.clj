@@ -1,11 +1,10 @@
 (ns two.core
   (:refer-clojure :exclude [eval])
-  (:require [two.symmetry]
+  (:require [clojure.set :as set]
             [two.logic :as logic]
-            [two.protocols :as two.p]
             [two.state :as state]
-            [two.core :as two]
-            [clojure.set :as set]))
+            [two.symmetry :as symmetry]
+            [two.util :as util]))
 
 ;; =====================================================================
 ;; Protocols
@@ -315,6 +314,7 @@
   (sexp [this]
     `(new P_MUT '~i)))
 
+
 (defn p-mut
   ([]
    (->P_MUT (gensym "M__")))
@@ -372,13 +372,194 @@
    (->P_VAR i)))
 
 
+(defrecord P_AGG [i new-fn set-fn get-fn]
+  clojure.lang.IDeref
+  (deref [this]
+    ())
+
+  IGround
+  (ground [this]
+    false)
+
+  IEvalGet
+  (eval-get [this ilogic]
+    (let [none (logic/none ilogic)]
+      (logic/each ilogic
+        (fn [state]
+          (let [x (state/get-variable state i none)]
+            (if (identical? x none)
+              (logic/fail ilogic state)
+              (get-fn x
+                      (fn [result]
+                        {:pre [(vector? result)]}
+                        (let [[x* y] result
+                              state (state/set-variable state i x*)
+                              state (state/set-object state y)]
+                          (logic/pass ilogic state)))
+                      (fn []
+                        (logic/fail ilogic state)))))))))
+
+  IEvalSet
+  (eval-set [this ilogic]
+    (let [none (logic/none ilogic)]
+      (logic/each ilogic
+        (fn [state]
+          (let [x (state/get-variable state i none)]
+            (if (identical? x none)
+              (new-fn (state/get-object state)
+                      (fn [x*]
+                        (let [state (state/set-variable state i x*)]
+                          (logic/pass ilogic state)))
+                      (fn []
+                        (logic/fail ilogic state)))
+              (set-fn x
+                      (state/get-object state)
+                      (fn [x*]
+                        (let [state (state/set-variable state i x*)]
+                          (logic/pass ilogic state)))
+                      (fn []
+                        (logic/fail ilogic state)))))))))
+
+  IExpandGet
+  (expand-get [this]
+    (o-get this))
+
+  IExpandSet
+  (expand-set [this]
+    (o-set this))
+
+  ISexp
+  (sexp [this]
+    `(new P_AGG '~i ~new-fn ~set-fn ~get-fn)))
+
+(defn p-agg
+  ([new-fn set-fn get-fn]
+   (->P_AGG (gensym) new-fn set-fn get-fn))
+  ([i new-fn set-fn get-fn]
+   {:pre [(symbol? i) (ifn? new-fn) (ifn? set-fn) (ifn? get-fn)]}
+   (->P_AGG i new-fn set-fn get-fn)))
+
+;; Pseudo patterns
+;; ---------------------------------------------------------------------
+
+(defrecord P_ANY [p1 p2]
+  clojure.lang.IDeref
+  (deref [this]
+    (concat (deref p1) (deref p2)))
+
+  IGround
+  (ground [this]
+    (and (ground p1) (ground p2)))
+
+  IEvalGet
+  (eval-get [this states]
+    (eval (expand-get this) states))
+
+  IEvalSet
+  (eval-set [this states]
+    (eval (expand-set this) states))
+
+  IExpandGet
+  (expand-get [this]
+    (o-any (o-get p1) (o-get p2)))
+
+  IExpandSet
+  (expand-set [this]
+    (o-any (o-set p1) (o-get p2)))
+
+  ISexp
+  (sexp [this]
+    `(new P_ANY ~(sexp p1) ~(sexp p2))))
+
+(defn p-any
+  ([p1] p1)
+  ([p1 p2]
+   (->P_ANY p1 p2))
+  ([p1 p2 & more]
+   (->P_ANY p1 (apply p-any p2 more))))
+
+(defrecord P_ONE [p1 p2]
+  clojure.lang.IDeref
+  (deref [this]
+    (concat (deref p1) (deref p2)))
+
+  IEvalGet
+  (eval-get [this state]
+    (eval (expand-get this) state))
+
+  IEvalSet
+  (eval-set [this state]
+    (eval (expand-set this) state))
+
+  IExpandGet
+  (expand-get [this]
+    (o-one (o-get p1) (o-get p2)))
+
+  IExpandSet
+  (expand-set [this]
+    (o-one (o-set p1) (o-set p2)))
+
+  ISexp
+  (sexp [this]
+    `(new P_ONE ~(sexp p1) ~(sexp p2))))
+
+(defn p-one
+  ([p1] p1)
+  ([p1 p2]
+   (->P_ONE p1 p2))
+  ([p1 p2 & more]
+   (->P_ONE p1 (apply p-one p2 more))))
+
+
+(defrecord P_ALL [p1 p2]
+  clojure.lang.IDeref
+  (deref [this]
+    (for [x1 (deref p1)
+          x2 (deref p2)
+          :when (= x1 x2)]
+      x1))
+
+  IEvalGet
+  (eval-get [this states]
+    (eval (expand-get this) states))
+
+  IEvalSet
+  (eval-set [this states]
+    (eval (expand-set this) states))
+
+  IExpandGet
+  (expand-get [this]
+    (o-any (o-all (o-get p1)
+                  (block (o-set p2)))
+           (o-all (o-get p2)
+                  (block (o-set p1)))))
+  IExpandSet
+  (expand-set [this]
+    (o-all (o-set p1)
+           (o-set p2)))
+
+  ISexp
+  (sexp [this]
+    `(new P_ALL ~(sexp p1) ~(sexp p2))))
+
+(defn p-all
+  ([p1] p1)
+  ([p1 p2]
+   (->P_ALL p1 p2))
+  ([p1 p2 & more]
+   (->P_ALL p1 (apply p-all p2 more))))
+
+
 ;; Pattern utilities
 ;; ---------------------------------------------------------------------
 
 (defmacro defground
   {:private true}
-  [name [field] & opts+specs]
+  [name [field] & {:keys [marker]}]
+  {:pre [(symbol? marker)]}
   `(defrecord ~name [~field]
+     ~marker
+
      clojure.lang.IDeref
      (deref [this#]
        (list ~field))
@@ -410,20 +591,20 @@
 
      ISexp
      (sexp [this#]
-       `(new ~~name ~~field))
-     ~@opts+specs))
+       `(new ~~name ~~field))))
 
 
 (defmacro defmember
   {:private true}
   [name [field] & {:keys [marker verify]}]
+  {:pre [(symbol? marker) (symbol? verify)]}
   (let [p field
         t `(fn [istate#]
              (~verify (state/get-object istate#)))]
     `(defrecord ~name [~p]
        clojure.lang.IDeref
        (deref [this#]
-         (deref ~p))
+         (filter ~verify (deref ~p)))
 
        ~marker
 
@@ -461,21 +642,11 @@
        (sexp [this#]
          `(new ~~name ~(sexp ~field))))))
 
-(defn branch [p f g]
-  (fn [x] (if (p x) (f x) (g x))))
 
-(defmacro defsymmetric [name fields & rest]
-  (let [[options rest] (loop [rest rest
-                              opts {}]
-                         (let [xs (take 2 rest)]
-                           (if (and (= (count xs) 2)
-                                    (keyword? (first xs)))
-                             (recur (drop 2 rest) (assoc opts (nth xs 0) (nth xs 1)))
-                             [opts rest])))
-        get-fn (:get-fn options)
-        set-fn (:set-fn options)
-        unused-options (dissoc options :get-fn :set-fn)
-        field-specs (map (fn [field]
+(defmacro defsymmetric
+  {:private true}
+  [name fields & {:keys [get-fn marker set-fn]}]
+  (let [field-specs (map (fn [field]
                            (merge (meta field)
                                   {:name field
                                    :v-id (gensym (str (clojure.core/name field) "__"))}))
@@ -485,22 +656,23 @@
         pattern-field-specs (remove :data field-specs)
         v-ids (map :v-id pattern-field-specs)
         qualified-class-name (symbol (str (munge (ns-name *ns*)) "." name))
-        new-form `(new ~name ~@(map (branch :data :name :v-id) field-specs))
-        ]
+        get-args (map (util/branch :data :name :v-id) field-specs)
+        new-form `(new ~name ~@get-args)]
     `(defrecord ~name ~fields
-       ~@(mapcat identity unused-options)
+       ~marker
+
        clojure.lang.IDeref
        (deref [this#]
          (for [~@(mapcat
                   (fn [{:keys [data v-id name]}]
                     [v-id `(deref ~name)])
                   pattern-field-specs)]
-           (~get-fn ~@v-ids)))
+           (~get-fn ~@get-args)))
 
        IEvalGet
        (eval-get [this# ilogic#]
          (eval-gets* ilogic# [~@pattern-fields] [~@v-ids]
-           (~get-fn ~@v-ids)))
+           (~get-fn ~@get-args)))
 
        IEvalSet
        (eval-set [this ilogic#]
@@ -547,9 +719,7 @@
 
        ISexp
        (sexp [this#]
-         `(new ~'~qualified-class-name ~~@(map (branch :data :name #(list `sexp (:name %))) field-specs)))
-
-       ~@rest)))
+         `(new ~'~qualified-class-name ~~@(map (util/branch :data :name #(list `sexp (:name %))) field-specs))))))
 
 
 (defmacro defmonoid
@@ -579,7 +749,7 @@
 
 (defmacro defcoerce
   {:private true}
-  [fn-name & {:keys [ground verify marker member]}]
+  [fn-name & {:keys [ground marker member verify]}]
   `(defn ~fn-name [~'x]
       (if (~verify ~'x)
         (~ground ~'x)
@@ -595,7 +765,10 @@
 ;; Object patterns
 ;; ---------------------------------------------------------------------
 
-(defground P_OBJ [x])
+(defprotocol IObjMember)
+
+(defground P_OBJ [x]
+  :marker IObjMember)
 
 (extend-protocol IToPattern
   Object
@@ -610,17 +783,7 @@
 (defprotocol IIntegerMember)
 
 (defground P_INT [i]
-  IIntegerMember)
-
-(defmember P_IntMember [p]
-  :verify integer?
   :marker IIntegerMember)
-
-(defcoerce p-int
-  :ground ->P_INT
-  :marker IIntegerMember
-  :member P_IntMember
-  :verify integer?)
 
 (extend-protocol IToPattern
   java.lang.Long
@@ -639,6 +802,24 @@
   (to-pattern [this]
     (->P_INT this)))
 
+(defmember P_IntMember [p]
+  :verify integer?
+  :marker IIntegerMember)
+
+(defcoerce p-int
+  :ground ->P_INT
+  :marker IIntegerMember
+  :member P_IntMember
+  :verify integer?)
+
+(defsymmetric P_IntConcat [^{:cast p-int} pi
+                           ^{:cast p-int} pj]
+  :get-fn two.symmetry/concat
+  :set-fn two.symmetry/coconcat
+  :marker IIntegerMember)
+
+(defmonoid p-int-concat ->P_IntConcat (p-int 0)
+  :cast p-int)
 
 ;; String patterns
 ;; ---------------------------------------------------------------------
@@ -646,7 +827,7 @@
 (defprotocol IStrMember)
 
 (defground P_STR [s]
-  IStrMember)
+  :marker IStrMember)
 
 (extend-protocol IToPattern
   java.lang.String
@@ -667,7 +848,7 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  IStrMember)
+  :marker IStrMember)
 
 (defmonoid p-str-concat ->P_StrConcat (p-str "")
   :cast p-str)
@@ -676,7 +857,7 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  IStrMember)
+  :marker IStrMember)
 
 (defattach p-str-append ->P_StrAppend
   :cast-x p-str
@@ -686,7 +867,7 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  IStrMember)
+  :marker IStrMember)
 
 (defattach p-str-insert ->P_StrInsert
   :cast-x p-str
@@ -698,7 +879,7 @@
 (defprotocol ISetMember)
 
 (defground P_SET [x]
-  ISetMember)
+  :marker ISetMember)
 
 (defmember P_SetMember [p]
  :marker ISetMember
@@ -719,7 +900,7 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  ISetMember)
+  :marker ISetMember)
 
 (defmonoid p-set-concat ->P_SetConcat (p-set #{})
   :cast p-set)
@@ -728,7 +909,7 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  ISetMember)
+  :marker ISetMember)
 
 (defattach p-set-append ->P_SetAppend
   :cast-x p-set
@@ -738,7 +919,7 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  ISetMember)
+  :marker ISetMember)
 
 (defattach p-set-insert ->P_SetInsert
   :cast-x p-set
@@ -751,7 +932,7 @@
 (defprotocol IEntMember)
 
 (defground P_ENT [x]
-  IEntMember)
+  :marker IEntMember)
 
 (defmember P_EntMember [p]
   :marker IEntMember
@@ -781,7 +962,7 @@
 (defsymmetric P_Entry [pk pv]
   :get-fn entry
   :set-fn coentry
-  IEntMember)
+  :marker IEntMember)
 
 (defn p-entry [k v]
   (let [pk (to-pattern k)
@@ -794,7 +975,7 @@
 (defprotocol IMapMember)
 
 (defground P_MAP [x]
-  IMapMember)
+  :marker IMapMember)
 
 (defn hash-map? [x]
   (and (map? x) (not (record? x))))
@@ -822,7 +1003,7 @@
                            ^{:cast p-map} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  IMapMember)
+  :marker IMapMember)
 
 (defmonoid p-map-concat ->P_MapConcat (p-map {})
   :cast p-map)
@@ -831,7 +1012,7 @@
                            ^{:cast p-ent} pe]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  IMapMember)
+  :marker IMapMember)
 
 (defattach p-map-append ->P_MapAppend
   :cast-x p-map
@@ -841,7 +1022,7 @@
                            ^{:cast p-ent} pe]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  IMapMember)
+  :marker IMapMember)
 
 (defattach p-map-insert ->P_MapInsert
   :cast-x p-map
@@ -933,22 +1114,22 @@
 (defsymmetric P_MapAssoc [^{:cast p-map} pm pk pv]
   :get-fn assoc
   :set-fn coassoc
-  IMapMember)
+  :marker IMapMember)
 
 (defsymmetric P_MapAssocM [^:data p pk pv]
   :get-fn assoc
   :set-fn coassoc-m
-  IMapMember)
+  :marker IMapMember)
 
 (defsymmetric P_MapAssocK [^{:cast p-map} pm ^:data k pv]
   :get-fn assoc
   :set-fn coassoc-k
-  IMapMember)
+  :marker IMapMember)
 
 (defsymmetric P_MapAssocV [^{:cast p-map} pm pk ^:data v]
   :get-fn assoc
   :set-fn coassoc-v
-  IMapMember)
+  :marker IMapMember)
 
 (defn p-map-assoc [m k v]
   (let [pm (p-map m)
@@ -986,7 +1167,7 @@
 (defprotocol ISeqMember)
 
 (defground P_SEQ [xs]
-  ISeqMember)
+  :marker ISeqMember)
 
 (extend-protocol IToPattern
   clojure.lang.ISeq
@@ -1007,7 +1188,7 @@
                            ^{:cast p-seq} ys]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  ISeqMember)
+  :marker ISeqMember)
 
 (defmonoid p-seq-concat ->P_SeqConcat (p-seq ())
   :cast p-seq)
@@ -1016,7 +1197,7 @@
                            ys]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  ISeqMember)
+  :marker ISeqMember)
 
 (defattach p-seq-insert ->P_SeqInsert
   :cast-x p-seq
@@ -1026,7 +1207,7 @@
                            ys]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  ISeqMember)
+  :marker ISeqMember)
 
 (defattach p-seq-append ->P_SeqAppend
   :cast-x p-seq
@@ -1038,7 +1219,7 @@
 (defprotocol IVecMember)
 
 (defground P_VEC [xs]
-  IVecMember)
+  :marker IVecMember)
 
 (extend-protocol IToPattern
   clojure.lang.IPersistentVector
@@ -1059,7 +1240,7 @@
                            ^{:cast p-vec} ys]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  IVecMember)
+  :marker IVecMember)
 
 (defmonoid p-vec-concat ->P_VecConcat (p-vec [])
   :cast p-vec)
@@ -1068,7 +1249,7 @@
                            ys]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  IVecMember)
+  :marker IVecMember)
 
 (defattach p-vec-insert ->P_VecInsert
   :cast-x p-vec
@@ -1078,101 +1259,8 @@
                            ys]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  IVecMember)
+  :marker IVecMember)
 
 (defattach p-vec-append ->P_VecAppend
   :cast-x p-vec
   :cast-y to-pattern)
-
-
-;; Pseudo patterns
-;; ---------------------------------------------------------------------
-
-(defrecord P_ANY [p1 p2]
-  IEvalGet
-  (eval-get [this states]
-    (eval (expand-get this) states))
-
-  IEvalSet
-  (eval-set [this states]
-    (eval (expand-set this) states))
-
-  IExpandGet
-  (expand-get [this]
-    (o-any (o-get p1) (o-get p2)))
-
-  IExpandSet
-  (expand-set [this]
-    (o-any (o-set p1) (o-get p2)))
-
-  ISexp
-  (sexp [this]
-    `(new P_ANY ~(sexp p1) ~(sexp p2))))
-
-(defn p-any
-  ([p1] p1)
-  ([p1 p2]
-   (->P_ANY p1 p2))
-  ([p1 p2 & more]
-   (->P_ANY p1 (apply p-any p2 more))))
-
-(defrecord P_ONE [p1 p2]
-  IEvalGet
-  (eval-get [this state]
-    (eval (expand-get this) state))
-
-  IEvalSet
-  (eval-set [this state]
-    (eval (expand-set this) state))
-
-  IExpandGet
-  (expand-get [this]
-    (o-one (o-get p1)
-           (o-get p2)))
-
-  IExpandSet
-  (expand-set [this]
-    (o-one (o-set p1)
-           (o-set p2)))
-
-  ISexp
-  (sexp [this]
-    `(new P_ONE ~(sexp p1) ~(sexp p2))))
-
-(defn p-one
-  ([p1] p1)
-  ([p1 p2]
-   (->P_ONE p1 p2))
-  ([p1 p2 & more]
-   (->P_ONE p1 (apply p-one p2 more))))
-
-(defrecord P_ALL [p1 p2]
-  IEvalGet
-  (eval-get [this states]
-    (eval (expand-get this) states))
-
-  IEvalSet
-  (eval-set [this states]
-    (eval (expand-set this) states))
-
-  IExpandGet
-  (expand-get [this]
-    (o-any (o-all (o-get p1)
-                  (block (o-set p2)))
-           (o-all (o-get p2)
-                  (block (o-set p1)))))
-  IExpandSet
-  (expand-set [this]
-    (o-all (o-set p1)
-           (o-set p2)))
-
-  ISexp
-  (sexp [this]
-    `(new P_ALL ~(sexp p1) ~(sexp p2))))
-
-(defn p-all
-  ([p1] p1)
-  ([p1 p2]
-   (->P_ALL p1 p2))
-  ([p1 p2 & more]
-   (->P_ALL p1 (apply p-all p2 more))))

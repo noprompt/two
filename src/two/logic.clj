@@ -27,17 +27,6 @@
   (^{:style/indent 1}
    fmap [this f]))
 
-(defmacro for [bindings expr]
-  {:pre (<= 2 (count bindings))}
-  (let [[x y & bindings] bindings
-        expr (if (seq bindings)
-               `(for ~bindings ~expr)
-               expr)]
-    (case x
-      :let `(let ~y ~expr)
-      ;; else
-      `(each (fn [~x] ~expr) ~y))))
-
 (defn test
   {:style/indent 1}
   [ilogic pred]
