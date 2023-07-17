@@ -60,8 +60,8 @@
          (code-seq number-of-elements n))))
 
 (defn map-partitions
-  {:arglists '([map number-of-partitions])}
-  [m n]
+  {:arglists '([number-of-partitions map])}
+  [n m]
   (let [elements (vec m)
         number-of-elements (count m)
         empty-partitions (vec (repeat n {}))]
@@ -211,7 +211,7 @@
     (set-partitions n x)
 
     (map? x)
-    (map-partitions x n)
+    (map-partitions n x)
     
     (integer? x)
     (integer-partitions n x)

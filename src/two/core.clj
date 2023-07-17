@@ -10,6 +10,7 @@
 ;; Protocols
 ;; =====================================================================
 
+
 (defprotocol ISexp
   (sexp [this]))
 
@@ -17,7 +18,7 @@
   (ground [this]))
 
 (defprotocol IEval
-  (eval [operation ilogiic]))
+  (eval [operation ilogic]))
 
 (defprotocol IEvalGet
   (eval-get [pattern ilogic]))
@@ -142,11 +143,32 @@
   (expand [this]
     (O_ONE. (expand o1) (expand o2))))
 
-#_
-(defrecord O_EXE [i])
+(defrecord O_EXE [w]
+  ISexp
+  (sexp [this]
+    `(new O_EXE ~w))
 
-#_
-(defrecord O_DEF [i b])
+  IEval
+  (eval [this ilogic]
+    (logic/each ilogic (fn [state] (state/execute state w))))
+
+  IExpand
+  (expand [this]
+    this))
+
+(defrecord O_DEF [w o]
+  ISexp
+  (sexp [this]
+    `(new O_DEF ~w ~o))
+
+  IEval
+  (eval [this ilogic]
+    (let [f (fn [state] (eval o (logic/pass ilogic state)))]
+      (logic/fmap ilogic (fn [state] (state/define state w f)))))
+
+  IExpand
+  (expand [this]
+    this))
 
 
 ;; Do substitution
@@ -221,13 +243,11 @@
 (defn o-set [p]
   (->O_SET p))
 
-#_
-(defn o-exe [i]
-  (->O_EXE i))
+(defn o-exe [w]
+  (->O_EXE w))
 
-#_
-(defn o-def [i b]
-  (->O_DEF i b))
+(defn o-def [w o]
+  (->O_DEF w o))
 
 (defn block [o]
   (->BLOCK o))
@@ -236,6 +256,15 @@
 ;; =====================================================================
 ;; Patterns
 ;; =====================================================================
+
+
+;; Pattern marker protocols
+;; ---------------------------------------------------------------------
+
+(defprotocol IAppendMember)
+(defprotocol IConcatMember)
+(defprotocol IInsertMember)
+(defprotocol IMonoidMember)
 
 ;; Noop pattern
 ;; ---------------------------------------------------------------------
@@ -555,9 +584,10 @@
 
 (defmacro defground
   {:private true}
-  [name [field] & {:keys [marker]}]
+  [name [field] & {:keys [extras marker]}]
   {:pre [(symbol? marker)]}
   `(defrecord ~name [~field]
+     ~@extras
      ~marker
 
      clojure.lang.IDeref
@@ -596,17 +626,18 @@
 
 (defmacro defmember
   {:private true}
-  [name [field] & {:keys [marker verify]}]
+  [name [field] & {:keys [extras marker verify]}]
   {:pre [(symbol? marker) (symbol? verify)]}
   (let [p field
         t `(fn [istate#]
              (~verify (state/get-object istate#)))]
     `(defrecord ~name [~p]
+       ~@extras
+       ~marker
+
        clojure.lang.IDeref
        (deref [this#]
          (filter ~verify (deref ~p)))
-
-       ~marker
 
        IGround
        (ground [this#]
@@ -645,7 +676,7 @@
 
 (defmacro defsymmetric
   {:private true}
-  [name fields & {:keys [get-fn marker set-fn]}]
+  [name fields & {:keys [extras get-fn marker member set-fn]}]
   (let [field-specs (map (fn [field]
                            (merge (meta field)
                                   {:name field
@@ -660,6 +691,7 @@
         new-form `(new ~name ~@get-args)]
     `(defrecord ~name ~fields
        ~marker
+       ~@extras
 
        clojure.lang.IDeref
        (deref [this#]
@@ -699,6 +731,7 @@
                ~@(mapcat (juxt identity (constantly `(p-mut))) v-ids)]
            (o-all
             (o-set vx#)
+            (o-set (new ~member vx#))
             ~@(map (fn [{:keys [cast name]}]
                      (if cast
                        `(if (= (~cast ~name) ~name)
@@ -751,15 +784,15 @@
   {:private true}
   [fn-name & {:keys [ground marker member verify]}]
   `(defn ~fn-name [~'x]
-      (if (~verify ~'x)
-        (~ground ~'x)
-        (if (satisfies? ~marker ~'x)
-          ~'x
-          (if (pattern? ~'x)
-            (new ~member ~'x)
-            (throw (ex-info "Argument must be a valid ground value or pattern"
-                            {:argument (type ~'x)
-                             :valid '(~verify ~'x)})))))))
+     (if (satisfies? ~marker ~'x)
+       ~'x
+       (if (pattern? ~'x)
+         (new ~member ~'x)
+         (if (~verify ~'x)
+           (~ground ~'x)
+           (throw (ex-info "Argument must be a valid ground value or pattern"
+                           {:argument (type ~'x)
+                            :valid '(~verify ~'x)})))))))
 
 
 ;; Object patterns
@@ -777,13 +810,17 @@
       this
       (->P_OBJ this))))
 
+(defn p-obj [x]
+  (->P_OBJ x))
+
 ;; Integer patterns
 ;; ---------------------------------------------------------------------
 
 (defprotocol IIntegerMember)
 
 (defground P_INT [i]
-  :marker IIntegerMember)
+  :marker IIntegerMember
+  :extras [IConcatMember])
 
 (extend-protocol IToPattern
   java.lang.Long
@@ -804,7 +841,8 @@
 
 (defmember P_IntMember [p]
   :verify integer?
-  :marker IIntegerMember)
+  :marker IIntegerMember
+  :extras [IConcatMember])
 
 (defcoerce p-int
   :ground ->P_INT
@@ -816,7 +854,9 @@
                            ^{:cast p-int} pj]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker IIntegerMember)
+  :marker IIntegerMember
+  :member P_IntMember
+  :extras [IConcatMember])
 
 (defmonoid p-int-concat ->P_IntConcat (p-int 0)
   :cast p-int)
@@ -827,7 +867,10 @@
 (defprotocol IStrMember)
 
 (defground P_STR [s]
-  :marker IStrMember)
+  :marker IStrMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (extend-protocol IToPattern
   java.lang.String
@@ -836,7 +879,10 @@
 
 (defmember P_StrMember [p]
   :marker IStrMember
-  :verify string?)
+  :verify string?
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defcoerce p-str
   :ground ->P_STR
@@ -848,7 +894,11 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker IStrMember)
+  :marker IStrMember
+  :member P_StrMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmonoid p-str-concat ->P_StrConcat (p-str "")
   :cast p-str)
@@ -857,7 +907,11 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  :marker IStrMember)
+  :marker IStrMember
+  :member P_StrMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-str-append ->P_StrAppend
   :cast-x p-str
@@ -867,7 +921,11 @@
                            ^{:cast p-str} py]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  :marker IStrMember)
+  :marker IStrMember
+  :member P_StrMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-str-insert ->P_StrInsert
   :cast-x p-str
@@ -879,11 +937,17 @@
 (defprotocol ISetMember)
 
 (defground P_SET [x]
-  :marker ISetMember)
+  :marker ISetMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmember P_SetMember [p]
  :marker ISetMember
- :verify set?)
+ :verify set?
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defcoerce p-set
   :ground ->P_SET
@@ -900,7 +964,11 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker ISetMember)
+  :marker ISetMember
+  :member P_SetMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmonoid p-set-concat ->P_SetConcat (p-set #{})
   :cast p-set)
@@ -909,7 +977,11 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  :marker ISetMember)
+  :marker ISetMember
+  :member P_SetMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-set-append ->P_SetAppend
   :cast-x p-set
@@ -919,7 +991,11 @@
                            ^{:cast p-set} py]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  :marker ISetMember)
+  :marker ISetMember
+  :member P_SetMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-set-insert ->P_SetInsert
   :cast-x p-set
@@ -962,7 +1038,8 @@
 (defsymmetric P_Entry [pk pv]
   :get-fn entry
   :set-fn coentry
-  :marker IEntMember)
+  :marker IEntMember
+  :member P_EntMember)
 
 (defn p-entry [k v]
   (let [pk (to-pattern k)
@@ -975,14 +1052,20 @@
 (defprotocol IMapMember)
 
 (defground P_MAP [x]
-  :marker IMapMember)
+  :marker IMapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defn hash-map? [x]
   (and (map? x) (not (record? x))))
 
 (defmember P_MapMember [p]
   :marker IMapMember
-  :verify hash-map?)
+  :verify hash-map?
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defcoerce p-map
   :ground ->P_MAP
@@ -1003,7 +1086,11 @@
                            ^{:cast p-map} py]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmonoid p-map-concat ->P_MapConcat (p-map {})
   :cast p-map)
@@ -1012,7 +1099,11 @@
                            ^{:cast p-ent} pe]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-map-append ->P_MapAppend
   :cast-x p-map
@@ -1022,7 +1113,11 @@
                            ^{:cast p-ent} pe]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-map-insert ->P_MapInsert
   :cast-x p-map
@@ -1114,22 +1209,38 @@
 (defsymmetric P_MapAssoc [^{:cast p-map} pm pk pv]
   :get-fn assoc
   :set-fn coassoc
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defsymmetric P_MapAssocM [^:data p pk pv]
   :get-fn assoc
   :set-fn coassoc-m
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defsymmetric P_MapAssocK [^{:cast p-map} pm ^:data k pv]
   :get-fn assoc
   :set-fn coassoc-k
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defsymmetric P_MapAssocV [^{:cast p-map} pm pk ^:data v]
   :get-fn assoc
   :set-fn coassoc-v
-  :marker IMapMember)
+  :marker IMapMember
+  :member P_MapMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defn p-map-assoc [m k v]
   (let [pm (p-map m)
@@ -1167,7 +1278,10 @@
 (defprotocol ISeqMember)
 
 (defground P_SEQ [xs]
-  :marker ISeqMember)
+  :marker ISeqMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (extend-protocol IToPattern
   clojure.lang.ISeq
@@ -1176,7 +1290,10 @@
 
 (defmember P_SeqMember [p]
   :marker ISeqMember
-  :verify seq?)
+  :verify seq?
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defcoerce p-seq
   :ground ->P_SEQ
@@ -1188,7 +1305,11 @@
                            ^{:cast p-seq} ys]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker ISeqMember)
+  :marker ISeqMember
+  :member P_SeqMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmonoid p-seq-concat ->P_SeqConcat (p-seq ())
   :cast p-seq)
@@ -1197,7 +1318,11 @@
                            ys]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  :marker ISeqMember)
+  :marker ISeqMember
+  :member P_SeqMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-seq-insert ->P_SeqInsert
   :cast-x p-seq
@@ -1207,7 +1332,11 @@
                            ys]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  :marker ISeqMember)
+  :marker ISeqMember
+  :member P_SeqMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-seq-append ->P_SeqAppend
   :cast-x p-seq
@@ -1219,7 +1348,10 @@
 (defprotocol IVecMember)
 
 (defground P_VEC [xs]
-  :marker IVecMember)
+  :marker IVecMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (extend-protocol IToPattern
   clojure.lang.IPersistentVector
@@ -1228,7 +1360,10 @@
 
 (defmember P_VecMember [p]
   :marker IVecMember
-  :verify vector?)
+  :verify vector?
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defcoerce p-vec
   :ground ->P_VEC
@@ -1240,7 +1375,11 @@
                            ^{:cast p-vec} ys]
   :get-fn two.symmetry/concat
   :set-fn two.symmetry/coconcat
-  :marker IVecMember)
+  :marker IVecMember
+  :member P_VecMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defmonoid p-vec-concat ->P_VecConcat (p-vec [])
   :cast p-vec)
@@ -1249,7 +1388,11 @@
                            ys]
   :get-fn two.symmetry/insert
   :set-fn two.symmetry/coinsert
-  :marker IVecMember)
+  :marker IVecMember
+  :member P_VecMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-vec-insert ->P_VecInsert
   :cast-x p-vec
@@ -1259,8 +1402,116 @@
                            ys]
   :get-fn two.symmetry/append
   :set-fn two.symmetry/coappend
-  :marker IVecMember)
+  :marker IVecMember
+  :member P_VecMember
+  :extras [IAppendMember
+           IConcatMember
+           IInsertMember])
 
 (defattach p-vec-append ->P_VecAppend
   :cast-x p-vec
   :cast-y to-pattern)
+
+
+;; Generic append
+;; ---------------------------------------------------------------------
+
+(definline appendable? [x]
+  `(satisfies? two.symmetry/ISymmetricAppend ~x))
+
+(defground P_Append [p]
+  :marker IAppendMember)
+
+(defmember P_AppendMember [p]
+  :marker IAppendMember
+  :verify appendable?)
+
+(defcoerce p-append-member
+  :ground ->P_AppendMember
+  :marker IAppendMember
+  :member P_AppendMember
+  :verify appendable?)
+
+(defsymmetric P_Append [^{:cast p-append-member} xs ys]
+  :get-fn two.symmetry/append
+  :set-fn two.symmetry/coappend
+  :marker IAppendMember
+  :member P_AppendMember)
+
+(defattach p-append ->P_Append
+  :cast-x p-append-member
+  :cast-y to-pattern)
+
+;; Generic insert
+;; ---------------------------------------------------------------------
+
+(definline insertable? [x]
+  `(satisfies? two.symmetry/ISymmetricInsert ~x))
+
+(defmember P_InsertMember [p]
+  :marker IInsertMember
+  :verify insertable?)
+
+(defcoerce p-insert-member
+  :ground ->P_InsertMember
+  :marker IInsertMember
+  :member P_InsertMember
+  :verify insertable?)
+
+(defmember P_InsertMember [p]
+  :marker IInsertMember
+  :verify insertable?)
+
+(defcoerce p-insert-member
+  :ground ->P_InsertMember
+  :marker IInsertMember
+  :member P_InsertMember
+  :verify insertable?)
+
+(defsymmetric P_Insert [^{:cast p-insert-member} xs ys]
+  :get-fn two.symmetry/insert
+  :set-fn two.symmetry/coinsert
+  :marker IInsertMember
+  :member P_InsertMember)
+
+(defattach p-insert ->P_Insert
+  :cast-x p-insert-member
+  :cast-y to-pattern)
+
+;; Generic concat
+;; ---------------------------------------------------------------------
+
+(definline concatable? [x]
+  `(satisfies? two.symmetry/ISymmetricConcat ~x))
+
+(defmember P_ConcatMember [p]
+  :marker IConcatMember
+  :verify concatable?)
+
+(defcoerce p-concat-member
+  :ground ->P_ConcatMember
+  :marker IConcatMember
+  :member P_ConcatMember
+  :verify concatable?)
+
+(defmember P_ConcatMember [p]
+  :marker IConcatMember
+  :verify concatable?)
+
+(defcoerce p-concat-member
+  :ground ->P_ConcatMember
+  :marker IConcatMember
+  :member P_ConcatMember
+  :verify concatable?)
+
+(defsymmetric P_Concat [^{:cast p-concat-member} xs ys]
+  :get-fn two.symmetry/concat
+  :set-fn two.symmetry/coconcat
+  :marker IConcatMember
+  :member P_ConcatMember)
+
+(defn p-concat
+  ([xs ys]
+   (->P_Concat (p-concat-member xs) (p-concat-member ys)))
+  ([xs ys & more]
+   (->P_Concat (p-concat-member xs) (apply p-concat ys more))))

@@ -83,7 +83,7 @@
     (into x y))
 
   (coconcat [x]
-    (two.algorithms/set-partitions 2 x))
+    (two.algorithms/map-partitions 2 x))
 
   ISymmetricInsert
   (insert [x y]

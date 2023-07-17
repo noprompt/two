@@ -69,7 +69,7 @@
     (DFSLogic. (map f states))))
 
 (defn make-dfs [state]
-  (DFSLogic. (list state)))
+  (->DFSLogic (list state)))
 
 
 (prefer-method clojure.pprint/simple-dispatch clojure.lang.IPersistentMap clojure.lang.IDeref)
