@@ -1,23 +1,82 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE InstanceSigs #-}
+{-# LANGUAGE GADTSyntax #-}
 module Lib
     ( someFunc
     ) where
 import Control.Applicative (Alternative ((<|>), empty))
+import Data.List (inits, tails)
+
+(|>) :: a -> (a -> b) -> b
+(|>) = flip ($)
 
 data Seq a where
     SeqEmpty :: Seq a
-    SeqInsert :: a -> Seq a -> Seq a
-    -- SeqAppend :: Seq a -> a -> Seq a
-    -- SeqConcat :: Seq a -> Seq a -> Seq a
+    -- x > [...]
+    SeqInsert :: Seq a -> a -> Seq a
+    -- [...] < x
+    SeqAppend :: Seq a -> a -> Seq a
+    -- [...] . [...]
+    SeqConcat :: Seq a -> Seq a -> Seq a
     deriving (Eq, Show)
+    
+instance Semigroup (Seq a) where
+    (<>) :: Seq a -> Seq a -> Seq a
+    SeqEmpty <> x = x
+    x <> SeqEmpty = x
+    SeqInsert xs x <> ys = SeqInsert (xs <> ys) x
+    SeqAppend xs x <> ys = SeqConcat xs (SeqInsert ys x)
+    SeqConcat xs ys <> zs = SeqConcat xs (ys <> zs)
+
+seqHead :: Seq a -> Maybe a
+seqHead SeqEmpty = Nothing
+seqHead (SeqAppend x _) = seqHead x
+seqHead (SeqInsert _ x) = Just x
+seqHead (SeqConcat x y) = seqHead x <|> seqHead y
+
+seqInit :: Seq a -> Maybe (Seq a)
+seqInit SeqEmpty = Nothing
+seqInit (SeqAppend xs x) = Just xs
+seqInit (SeqInsert xs x) = case seqInit xs of
+    Just ys -> Just (SeqInsert ys x)
+    Nothing -> Just SeqEmpty
+seqInit (SeqConcat xs ys) = case seqInit ys of
+    Just zs -> Just (xs <> zs)
+    Nothing -> seqInit xs
+
+seqTail :: Seq a -> Maybe (Seq a)
+seqTail SeqEmpty = Nothing
+seqTail (SeqAppend xs x) = case seqTail xs of
+    Just ys -> Just (SeqAppend ys x)
+    Nothing -> Just SeqEmpty
+seqTail (SeqInsert xs _) = Just xs
+seqTail (SeqConcat xs ys) = case seqTail ys of
+    Just zs -> Just (xs <> zs)
+    Nothing -> seqTail xs
+
+seqLast :: Seq a -> Maybe a
+seqLast SeqEmpty = Nothing
+seqLast (SeqInsert x _) = seqLast x
+seqLast (SeqAppend _ x) = Just x
+seqLast (SeqConcat xs ys) = seqLast ys <|> seqLast xs
+
+seqToList :: Seq a -> [a]
+seqToList SeqEmpty = []
+seqToList (SeqInsert xs x) = x:seqToList xs
+seqToList (SeqAppend xs x) = seqToList xs <> [x]
+seqToList (SeqConcat xs ys) = seqToList xs <> seqToList ys
+
+partitions :: [a] -> [([a], [a])]
+partitions xs = zip (inits xs) (tails xs)
+
 
 data Pattern where
-  Var :: String -> Pattern
-  Mut :: String -> Pattern
-  Lit :: Object -> Pattern
-  SeqP :: Seq Pattern -> Pattern
-  deriving (Show)
+    Var :: String -> Pattern
+    Mut :: String -> Pattern
+    Lit :: Object -> Pattern
+    SeqP :: Seq Pattern -> Pattern
+    Concat :: Pattern -> Pattern -> Pattern
+    deriving (Show)
 
 data Object where
   Int :: Int -> Object
@@ -71,6 +130,17 @@ instance StateM State where
     oldBindings (State (o, _:bss)) = State (o, bss)
     oldBindings s = s
 
+
+setObjectM :: (StateM a, Functor m) => Object -> m a -> m a
+setObjectM o = fmap (setObject o)
+
+updateObject :: (StateM a) => (Object -> Object) -> a -> a
+updateObject f state = setObject (f . getObject $ state) state
+
+updateObjectM :: (StateM a, Functor m) => (Object -> Object) -> m a -> m a
+updateObjectM f = fmap (updateObject f)
+
+
 -- Depth First Find
 
 newtype DFF a = DFF (Maybe a)
@@ -120,72 +190,116 @@ instance Alternative DFS where
 instance MonadFail DFS where
     fail :: String -> DFS a
     fail _ = DFS []
-    
+
 
 -- Evaluation
 
 evalGet :: (StateM a, MonadFail m) => Pattern -> m a -> m a
 evalGet (Lit o) m = setObject o <$> m
+
 evalGet (Var v) m = do
     state <- m
     case getVar v state of
         Just o -> return $ setObject o state
         Nothing -> fail ""
+
 evalGet (Mut v) m = do
     state <- m
     case getVar v state of
         Just o -> return $ setObject o state
         Nothing -> fail ""
-evalGet (SeqP SeqEmpty) m = setObject (SeqO SeqEmpty) <$> m
-evalGet (SeqP (SeqInsert phead SeqEmpty)) m = do
-    state <- evalGet phead m
-    let ohead = getObject state
-    return $ setObject (SeqO (SeqInsert ohead SeqEmpty)) state
-evalGet (SeqP (SeqInsert phead ptail)) m = do
+
+evalGet (SeqP SeqEmpty) m =
+    setObjectM (SeqO SeqEmpty) m
+
+evalGet (SeqP (SeqInsert SeqEmpty phead)) m =
+    updateObjectM (SeqO . SeqInsert SeqEmpty) $ evalGet phead m
+
+evalGet (SeqP (SeqInsert ptail phead)) m = do
     state1 <- evalGet phead m
     let ohead = getObject state1
-    state2 <- evalGet (SeqP ptail) (return $ setObject (SeqO SeqEmpty) state1)
+    state2 <- evalGet (SeqP ptail) (return state1)
     case getObject state2 of
-        SeqO otail -> return $ setObject (SeqO (SeqInsert ohead otail)) state2
+        SeqO otail -> return $ setObject (SeqO (SeqInsert otail ohead)) state2
         _ -> fail ""
 
+evalGet (SeqP (SeqAppend SeqEmpty phead )) m =
+    updateObjectM (SeqO . SeqAppend SeqEmpty) $ evalGet phead m
+    
+evalGet (SeqP (SeqAppend ptail phead )) m = do
+    state1 <- evalGet phead m
+    let ohead = getObject state1
+    state2 <- evalGet (SeqP ptail) (return state1)
+    case getObject state2 of
+        SeqO otail -> return $ setObject (SeqO (SeqAppend otail ohead)) state2
+        _ -> fail ""
+        
+evalGet (SeqP (SeqConcat xs ys)) m = do
+    state1 <- evalGet (SeqP xs) m
+    let object1 = getObject state1
+    case object1 of
+        (SeqO x) -> do
+            state2 <- evalGet (SeqP ys) (return state1)
+            let object2 = getObject state2
+            case object2 of
+                (SeqO y) -> return $ setObject (SeqO (SeqConcat x y)) state2
+                _ -> fail ""
+        _ -> fail ""
+
+--
 
 evalSet :: (StateM a, MonadFail m) => Pattern -> m a -> m a
-evalSet (Lit o) m = do
+
+evalSet (Lit object) m = do
     state <- m
-    if o == getObject state then
+    if object == getObject state then
         return state
     else
         fail ""
+
 evalSet (Var v) m = do
     state <- m
-    let o1 = getObject state
+    let object1 = getObject state
     case getVar v state of
-        Just o2 -> if o1 == o2 then return state else fail ""
-        Nothing -> return (setVar v o1 state)
+        Just object2 -> if object1 == object2 then return state else fail ""
+        Nothing -> return (setVar v object1 state)
+
 evalSet (Mut v) m = do
     state <- m
     return $ setVar v (getObject state) state
+
 evalSet (SeqP SeqEmpty) m = do
     state <- m
     case getObject state of
         SeqO SeqEmpty -> return state
         _ -> fail ""
-evalSet (SeqP (SeqInsert phead SeqEmpty)) m = do
+
+evalSet (SeqP (SeqInsert SeqEmpty phead)) m = do
     state <- m
-    case getObject state of
-        SeqO (SeqInsert ohead SeqEmpty) -> do
-            state' <- evalSet phead (return $ setObject ohead state)
-            return $ setObject (SeqO (SeqInsert ohead SeqEmpty)) state'
+    let object = getObject state
+    setObjectM object $ evalSet phead $ case object of
+        SeqO (SeqInsert SeqEmpty ohead) ->
+            setObjectM ohead $ return state
+        SeqO (SeqAppend SeqEmpty olast) ->
+            setObjectM olast $ return state
         _ -> fail ""
+
 evalSet (SeqP (SeqInsert phead ptail)) m = do
-    state1 <- m
-    case getObject state1 of
-        object@(SeqO (SeqInsert ohead otail)) -> do
-            state2 <- evalSet phead (return $ setObject ohead state1)
-            state3 <- evalSet (SeqP ptail) (return $ setObject (SeqO otail) state2)
-            return $ setObject object state3
+    state <- m
+    let object = getObject state
+    setObjectM object $ case object of
+        SeqO x -> case (seqHead x, seqTail x) of
+            (Just ohead, Just otail) ->
+                setObjectM ohead (return state)
+                |> evalSet (SeqP phead)
+                |> setObjectM (SeqO otail) 
+                |> evalSet ptail
+            _ -> fail ""
         _ -> fail ""
+
+evalSet (SeqP (SeqConcat as SeqEmpty)) m = evalSet (SeqP as) m
+evalSet (SeqP (SeqConcat SeqEmpty bs)) m = evalSet (SeqP bs) m
+--
 
 eval :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Operation Pattern -> m a -> m a
 eval (Nop _) m = m
@@ -207,19 +321,12 @@ newDFS = pure . newState
 
 example = eval op (newDFS $ Int 10)
     where
-        op = All get10 (One setX setY)
+        op = All (All (All get10 setX) (All get11 setY)) getXs
         get10 = Get $ Lit (Int 10)
+        get11 = Get $ Lit (Int 11)
+        getXs = Get $ SeqP (SeqInsert (SeqInsert SeqEmpty (Var "Y")) (Var "X"))
         setX = Set $ Var "X"
         setY = Set $ Var "Y"
-        
--- coinsert :: Object -> [(Object, [Object])]
--- coinsert (List (x:xs)) = [(x, xs)]
--- coinsert _ = []
-
--- coappend :: Object -> [([Object], Object)]
--- coappend (List []) = []
--- coappend (List xs) = [(init xs, last xs)]
--- coappend _ = []
 
 
 someFunc :: IO ()
