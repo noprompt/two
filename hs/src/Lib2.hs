@@ -1,3 +1,5 @@
+{-# LANGUAGE GADTs #-}
+{-# OPTIONS_GHC -Wno-unused-top-binds #-}
 module Lib2 () where
 import Control.Applicative (Alternative ((<|>), empty), (<**>))
 import qualified Data.List as List
@@ -5,6 +7,7 @@ import qualified Data.Sequence as Sequence
 import Data.Sequence (Seq (..))
 import qualified Text.Parsec as P
 import Data.Functor ((<$), ($>))
+import qualified Data.Functor.Identity
 
 data Object where
     OInt :: Int -> Object
@@ -73,7 +76,7 @@ newtype State = State (Object, [Bindings], [Vocabulary])
 instance StateM State where
     getDef :: String -> State -> Maybe (Control Pattern)
     getDef s (State (_, _, v:_)) = lookup s v
-    getDef s (State (_, _, _)) = Nothing
+    getDef _ (State (_, _, _)) = Nothing
   
     setDef :: String -> Control Pattern -> State -> State
     setDef s c (State (o, bs, v:vs)) = State (o, bs, ((s, c):v):vs)
@@ -289,12 +292,16 @@ patternControl =
                 ]
         elements = P.sepBy patternForm (P.spaces *> P.char ',' *> P.spaces)
 
+spaces1 :: P.ParsecT String u Data.Functor.Identity.Identity ()
 spaces1 = P.skipMany1 P.space
+
+delimitedBy:: P.Stream s m Char => P.ParsecT s u m a -> (Char, Char) -> P.ParsecT s u m a
 p `delimitedBy` (c1, c2) = P.char c1 *> P.spaces *> p <* P.spaces <* P.char c2
 
 name :: P.Parsec String () String
 name =  P.many1 $ P.choice [ P.alphaNum ,  P.oneOf "_-" ]
 
+parse :: P.Stream s Data.Functor.Identity.Identity t => P.Parsec s () a -> s -> Either P.ParseError a
 parse rule = P.parse rule "(source)"
 
 -- Parse + Eval
@@ -302,7 +309,7 @@ parse rule = P.parse rule "(source)"
 evalString :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => String -> m a -> m a
 evalString text m =
     case parse logic text of
-        Right control ->
-            eval control m
-        Left error ->
-            fail . show $ error
+        Right c ->
+            eval c m
+        Left parseError ->
+            fail . show $ parseError
