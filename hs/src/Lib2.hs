@@ -99,7 +99,14 @@ instance Partitioned Seq a where
 -- Depth First Find
 
 newtype DFF a = DFF (Maybe a)
-    deriving (Applicative, Functor, Monoid, Show)
+    deriving (Functor, Monoid, Show)
+
+instance Applicative DFF where
+    pure :: a -> DFF a
+    pure = DFF . Just
+
+    (<*>) :: DFF (a -> b) -> DFF a -> DFF b
+    DFF a <*> DFF b = DFF (a <*> b)
 
 instance Semigroup (DFF a) where
     (<>) :: DFF a -> DFF a -> DFF a
@@ -146,6 +153,11 @@ instance MonadFail DFS where
     fail :: String -> DFS a
     fail _ = DFS []
 
+emptyDFF :: a -> DFF a
+emptyDFF = pure
+
+emptyDFS :: a -> DFS a
+emptyDFS = pure
 
 -- Evaluation
 
@@ -160,8 +172,10 @@ evalGet (PSeq seq) m = case seq of
     Empty -> setObj (OSeq Empty) <$> m
     (phead :<| ptail) -> do
         state <- evalGet phead m
-        let obj = getObj state
-        setObj obj <$> evalGet (PSeq ptail) (pure state)
+        let ohead = getObj state
+        state <- evalGet (PSeq ptail) (pure state)
+        let (OSeq otail) = getObj state
+        return $ setObj (OSeq (ohead :<| otail)) state
 evalGet (PVar var) m = do
     state <- m
     case getVar var state of
@@ -188,7 +202,18 @@ evalSet (PSeq seq) m = case seq of
         let obj = getObj state
         case obj of
             (OSeq (ohead :<| otail)) ->
-                evalSet (PSeq ptail) $ setObj (OSeq otail) <$> evalSet phead (pure $ setObj ohead state)
+                setObj obj <$> evalSet (PSeq ptail) (setObj (OSeq otail) <$> evalSet phead (pure $ setObj ohead state))
+            _ -> fail "Object mismatch"
+evalSet (PVar var) m = do
+    state <- m
+    let x = getObj state
+    case getVar var state of
+        Just y ->
+            if x == y
+                then return state
+                else fail "Object mismatch"
+        Nothing ->
+            return $ setVar var x state
 
 eval :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
 eval (C_ALL a b) m = eval b $ eval a m
@@ -204,18 +229,6 @@ eval (C_SET p) m = evalSet p m
 
 -- Parser
 
-body :: P.Parsec String () (Control Pattern)
-body = block <|> logic
-
-block :: P.Parsec String () (Control Pattern)
-block = roundBlock <|> curlyBlock
-
-roundBlock :: P.Parsec String () (Control Pattern)
-roundBlock = body `delimitedBy` ('(', ')')
-
-curlyBlock :: P.Parsec String () (Control Pattern)
-curlyBlock = C_NEW <$> body `delimitedBy` ('{', '}')
-
 logic :: P.Parsec String () (Control Pattern)
 logic = P.try (conjunction <**> (P.spaces *> disjunctionOp <* P.spaces) <*> logic) <|> conjunction
     where
@@ -225,12 +238,22 @@ logic = P.try (conjunction <**> (P.spaces *> disjunctionOp <* P.spaces) <*> logi
 
 control :: P.Parsec String () (Control Pattern)
 control =
-    P.choice 
-        [ defControl
-        , exeControl
+    P.choice
+        [ exeControl
         , patternControl
         , reqControl
+        , defControl
+        , blockControl
         ]
+
+blockControl :: P.Parsec String () (Control Pattern)
+blockControl = roundBlock <|> curlyBlock
+
+roundBlock :: P.Parsec String () (Control Pattern)
+roundBlock = logic `delimitedBy` ('(', ')')
+
+curlyBlock :: P.Parsec String () (Control Pattern)
+curlyBlock = C_NEW <$> logic `delimitedBy` ('{', '}')
 
 defControl :: P.Parsec String () (Control Pattern)
 defControl = C_DEF <$> name <*> (spaces1 >> curlyBlock)
@@ -247,7 +270,7 @@ patternControl =
         [ patternControl' C_GET "get"
         , patternControl' C_SET "set"
         , patternControl' C_NOP "nop"
-        ] 
+        ]
     where
         patternControl' f name = f <$> (P.string name *> spaces1 *> patternForm)
         patternForm =
@@ -265,5 +288,14 @@ p `delimitedBy` (c1, c2) = P.char c1 *> P.spaces *> p <* P.spaces <* P.char c2
 name :: P.Parsec String () String
 name =  P.many1 $ P.choice [ P.alphaNum ,  P.oneOf "_-" ]
 
-
 parse rule = P.parse rule "(source)"
+
+-- Parse + Eval
+
+evalString :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => String -> m a -> m a
+evalString text m =
+    case parse logic text of
+        Right control ->
+            eval control m
+        Left error ->
+            fail . show $ error
