@@ -1,9 +1,10 @@
 module Lib2 () where
-import Control.Applicative (Alternative ((<|>), empty))
+import Control.Applicative (Alternative ((<|>), empty), (<**>))
 import qualified Data.List as List
 import qualified Data.Sequence as Sequence
 import Data.Sequence (Seq (..))
 import qualified Text.Parsec as P
+import Data.Functor ((<$), ($>))
 
 data Object where
     OInt :: Int -> Object
@@ -29,8 +30,7 @@ data Control pattern where
     -- a | b | ...
     C_ANY :: Control pattern -> Control pattern -> Control pattern
     -- foo { ... }
-    -- foo ( ... ) 
-    C_DEF :: String -> Control pattern
+    C_DEF :: String -> Control pattern -> Control pattern
     -- exe foo
     C_EXE :: String -> Control pattern
     -- get p
@@ -193,7 +193,7 @@ evalSet (PSeq seq) m = case seq of
 eval :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
 eval (C_ALL a b) m = eval b $ eval a m
 eval (C_ANY a b) m = eval a m <> eval b m
-eval (C_DEF a) m = undefined
+eval (C_DEF s b) m = undefined
 eval (C_EXE s) m = undefined
 eval (C_GET p) m = evalGet p m
 eval (C_NEW a) m = oldEnv <$> eval a (newEnv <$> m)
@@ -202,59 +202,68 @@ eval (C_ONE a b) m = eval a m <|> eval b m
 eval (C_REQ s) m = undefined
 eval (C_SET p) m = evalSet p m
 
+-- Parser
+
+body :: P.Parsec String () (Control Pattern)
+body = block <|> logic
+
+block :: P.Parsec String () (Control Pattern)
+block = roundBlock <|> curlyBlock
+
+roundBlock :: P.Parsec String () (Control Pattern)
+roundBlock = body `delimitedBy` ('(', ')')
+
+curlyBlock :: P.Parsec String () (Control Pattern)
+curlyBlock = C_NEW <$> body `delimitedBy` ('{', '}')
+
+logic :: P.Parsec String () (Control Pattern)
+logic = P.try (conjunction <**> (P.spaces *> disjunctionOp <* P.spaces) <*> logic) <|> conjunction
+    where
+        conjunction = P.try (control <**> conjunctionOp <*> conjunction) <|> control
+        conjunctionOp = P.many1 P.space $> C_ALL
+        disjunctionOp = (P.char '|' >> return C_ANY) <|> (P.char ';' >> return C_ONE)
+
+control :: P.Parsec String () (Control Pattern)
+control =
+    P.choice 
+        [ defControl
+        , exeControl
+        , patternControl
+        , reqControl
+        ]
+
+defControl :: P.Parsec String () (Control Pattern)
+defControl = C_DEF <$> name <*> (spaces1 >> curlyBlock)
+
+exeControl :: P.Parsec String () (Control Pattern)
+exeControl = C_EXE <$> P.string "exe" <* spaces1 <* name
+
+reqControl :: P.Parsec String () (Control Pattern)
+reqControl = C_REQ <$> P.string "req" <* spaces1 <* name
+
+patternControl :: P.Parsec String () (Control Pattern)
+patternControl =
+    P.choice
+        [ patternControl' C_GET "get"
+        , patternControl' C_SET "set"
+        , patternControl' C_NOP "nop"
+        ] 
+    where
+        patternControl' f name = f <$> (P.string name *> spaces1 *> patternForm)
+        patternForm =
+            P.choice
+                [ PMut <$> (P.char '!' *> name)
+                , PObj . OInt . read <$> P.many1 P.digit
+                , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']'))
+                , PVar <$> (P.char '?' *> name)
+                ]
+        elements = P.sepBy patternForm (P.spaces *> P.char ',' *> P.spaces)
+
+spaces1 = P.skipMany1 P.space
+p `delimitedBy` (c1, c2) = P.char c1 *> P.spaces *> p <* P.spaces <* P.char c2
 
 name :: P.Parsec String () String
 name =  P.many1 $ P.choice [ P.alphaNum ,  P.oneOf "_-" ]
 
-patternParser :: P.Parsec String () Pattern
-patternParser =
-    P.choice
-        [ PMut <$> (P.char '!' *> name)
-        , PObj . OInt . read <$> P.many1 P.digit
-        , PSeq . Sequence.fromList <$> (P.char '[' *> P.spaces *> elements <* P.spaces <* P.char ']')
-        , PVar <$> (P.char '?' *> name)
-        ] where elements = P.sepBy patternParser (P.spaces *> P.char ',' *> P.spaces)
 
-patternControl :: P.Parsec String () (Control Pattern)
-patternControl = P.choice 
-    [ patternControl' C_GET "get"
-    , patternControl' C_SET "set"
-    , patternControl' C_NOP "nop"
-    ] where patternControl' f name = f <$> (P.string name *> P.skipMany1 P.space *> patternParser)
-    
-conjunctionOp :: P.Parsec String () (Control Pattern -> Control Pattern -> Control Pattern)
-conjunctionOp = do
-    _ <- P.many1 P.space
-    return C_ALL
-    
-disjunctionOp :: P.Parsec String () (Control Pattern -> Control Pattern -> Control Pattern)
-disjunctionOp = (P.char '|' >> return C_ANY) <|> (P.char ';' >> return C_ONE)
-
-conjunction = do
-    control <- patternControl
-    f <- conjunctionOp
-    f control <$> conjunction
-
--- conjunction :: P.Parsec String () (Control Pattern)
--- conjunction = do
---     controls <- P.try patternControl `P.sepBy1` P.space
---     return $ foldl1 C_ALL controls
-
--- disjunction :: P.Parsec String () (Control Pattern)
--- disjunction = do
---     control <- conjunction
---     token <- P.spaces *> P.oneOf "|;" <* P.spaces
---     case token of
---         '|' -> C_ANY control <$> logic
---         ';' -> C_ONE control <$> logic
-
--- logic :: P.Parsec String () (Control Pattern)
--- logic = disjunction <|> conjunction
-
-
--- parser :: P.Parsec String () (Control Pattern)
--- parser =
---     P.choice [ ]
-
--- parse :: String -> Either P.ParseError (Control Pattern)
--- parse = P.parse parser ""
+parse rule = P.parse rule "(source)"
