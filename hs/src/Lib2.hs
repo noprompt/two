@@ -98,43 +98,33 @@ instance Partitioned Seq a where
 
 -- Depth First Find
 
-newtype DFF a = DFF (Maybe a)
-    deriving (Functor, Monoid, Show)
-
+newtype DFF a = DFF (Either String a)
+    deriving (Alternative, Functor, Semigroup, Show)
+    
 instance Applicative DFF where
     pure :: a -> DFF a
-    pure = DFF . Just
-
+    pure = DFF . Right
+    
     (<*>) :: DFF (a -> b) -> DFF a -> DFF b
-    DFF a <*> DFF b = DFF (a <*> b)
-
-instance Semigroup (DFF a) where
-    (<>) :: DFF a -> DFF a -> DFF a
-    DFF (Just a) <> _ = DFF (Just a)
-    _ <> DFF (Just a) = DFF (Just a)
-    _ <> _ = DFF Nothing
-
-instance Alternative DFF where
-    empty :: DFF a
-    empty = DFF Nothing
-
-    (<|>) :: DFF a -> DFF a -> DFF a
-    DFF (Just a) <|> _ = DFF (Just a)
-    _ <|> DFF (Just a) = DFF (Just a)
-    _ <|> _ = DFF Nothing
-
+    DFF (Right f) <*> DFF (Right a) = DFF (Right (f a))
+    DFF (Left e) <*> _ = DFF (Left e)
+    _ <*> DFF (Left e) = DFF (Left e)
+    
 instance Monad DFF where
     return :: a -> DFF a
     return = pure
 
     (>>=) :: DFF a -> (a -> DFF b) -> DFF b
-    DFF (Just a) >>= f = f a
-    DFF Nothing >>= _ = DFF Nothing
+    DFF (Right a) >>= f = f a
+    DFF (Left e) >>= _ = DFF (Left e)
 
 instance MonadFail DFF where
     fail :: String -> DFF a
-    fail _ = DFF Nothing
-
+    fail = DFF . Left
+    
+instance Monoid (DFF a) where
+    mempty :: DFF a
+    mempty = DFF (Left "mempty")
 
 -- Depth First Search
 

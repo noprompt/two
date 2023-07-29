@@ -5,6 +5,20 @@
 
 packages:
 - completed:
+    hackage: vector-0.13.0.0@sha256:bec2ae6c64e4da27ab4b1b5c21d40314f13f71ec2c9be5eb22f3441796318aa4,9112
+    pantry-tree:
+      sha256: fe841d908377cedc75ed6decc679ec7531672ef2c39f7b0e77f12e91384bf89f
+      size: 4092
+  original:
+    hackage: vector-0.13.0.0
+- completed:
+    hackage: containers-0.6.7@sha256:4aad61c33b21e453e5d18a465e674898fded282f233ffd154b48acc540c89537,2655
+    pantry-tree:
+      sha256: d3430bcc4beafe609d6c5cd4a607549ee4ffe0eafc2ebb9c87b5e7b1b20b24d8
+      size: 2902
+  original:
+    hackage: containers-0.6.7
+- completed:
     hackage: parsec-3.1.16.1@sha256:5769242043b01bf759b07b7efedcb19607837ee79015fcddde34645664136aed,4691
     pantry-tree:
       sha256: aee875443fc603500dcfcb5bea5c116ebcb990037abcf17e8d7020e493a51476
