@@ -24,31 +24,33 @@ data Pattern where
     deriving (Eq, Show)
 
 
-data Control pattern where
+data Control a where
     -- a b ...
-    C_ALL :: Control pattern -> Control pattern -> Control pattern
+    C_ALL :: Control a -> Control a -> Control a
     -- a | b | ...
-    C_ANY :: Control pattern -> Control pattern -> Control pattern
+    C_ANY :: Control a -> Control a -> Control a
     -- foo { ... }
-    C_DEF :: String -> Control pattern -> Control pattern
+    C_DEF :: String -> Control a -> Control a
     -- exe foo
-    C_EXE :: String -> Control pattern
+    C_EXE :: String -> Control a
     -- get p
-    C_GET :: Pattern -> Control pattern
+    C_GET :: Pattern -> Control a
     -- { ... }
-    C_NEW :: Control pattern -> Control pattern
+    C_NEW :: Control a -> Control a
     -- nop p
-    C_NOP :: Pattern -> Control pattern
+    C_NOP :: Pattern -> Control a
     -- a ; b
-    C_ONE :: Control pattern -> Control pattern -> Control pattern
+    C_ONE :: Control a -> Control a -> Control a
     -- set p
-    C_SET :: Pattern -> Control pattern
+    C_SET :: Pattern -> Control a
     -- req foo
-    C_REQ :: String -> Control pattern
+    C_REQ :: String -> Control a
     deriving (Eq, Show)
 
 
 class StateM a where
+    getDef :: String -> a -> Maybe (Control Pattern)
+    setDef :: String -> Control Pattern -> a -> a
     getObj :: a -> Object
     setObj :: Object -> a -> a
     getVar :: String -> a -> Maybe Object
@@ -61,30 +63,41 @@ class Partitioned f a where
     partitions :: f a -> f (f a, f a)
 
 -- Implementation
+type Bindings = [(String, Object)]
 
-newtype State = State (Object, [[(String, Object)]])
+type Vocabulary = [(String, Control Pattern)]
+
+newtype State = State (Object, [Bindings], [Vocabulary])
     deriving (Show)
-
+    
 instance StateM State where
+    getDef :: String -> State -> Maybe (Control Pattern)
+    getDef s (State (_, _, v:_)) = lookup s v
+    getDef s (State (_, _, _)) = Nothing
+  
+    setDef :: String -> Control Pattern -> State -> State
+    setDef s c (State (o, bs, v:vs)) = State (o, bs, ((s, c):v):vs)
+    setDef s c (State (o, bs, _)) = State (o, bs, [[(s, c)]])
+    
     getObj :: State -> Object
-    getObj (State (o, _)) = o
+    getObj (State (o, _, _)) = o
 
     setObj :: Object -> State -> State
-    setObj o (State (_, b)) = State (o, b)
+    setObj o (State (_, bs, vs)) = State (o, bs, vs)
 
     getVar :: String -> State -> Maybe Object
-    getVar v (State (_, bs:_)) = lookup v bs
+    getVar v (State (_, bs:_, _)) = lookup v bs
     getVar _ _ =  Nothing
 
     setVar :: String -> Object -> State -> State
-    setVar v x (State (o, bs:bss)) = State (o, ((v, x):bs):bss)
-    setVar v x (State (o, _)) = State (o, [[(v, x)]])
+    setVar v x (State (o, b:bs, vs)) = State (o, ((v, x):b):bs, vs)
+    setVar v x (State (o, _, vs)) = State (o, [[(v, x)]], vs)
 
     newEnv :: State -> State
-    newEnv (State (o, bss)) = State (o, []:bss)
+    newEnv (State (o, bs, vs)) = State (o, []:bs, []:vs)
 
     oldEnv :: State -> State
-    oldEnv (State (o, _:bss)) = State (o, bss)
+    oldEnv (State (o, _:bs, _:vs)) = State (o, bs, vs)
     oldEnv s = s
 
 
@@ -208,8 +221,12 @@ evalSet (PVar var) m = do
 eval :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
 eval (C_ALL a b) m = eval b $ eval a m
 eval (C_ANY a b) m = eval a m <> eval b m
-eval (C_DEF s b) m = undefined
-eval (C_EXE s) m = undefined
+eval (C_DEF s b) m = setDef s b <$> m
+eval (C_EXE s) m = do
+    state <- m
+    case getDef s state of
+        Just control -> eval control (pure state)
+        Nothing -> fail $ "Definition " ++ s ++ " not found"
 eval (C_GET p) m = evalGet p m
 eval (C_NEW a) m = oldEnv <$> eval a (newEnv <$> m)
 eval (C_NOP p) m = m
@@ -249,10 +266,10 @@ defControl :: P.Parsec String () (Control Pattern)
 defControl = C_DEF <$> name <*> (spaces1 >> curlyBlock)
 
 exeControl :: P.Parsec String () (Control Pattern)
-exeControl = C_EXE <$> P.string "exe" <* spaces1 <* name
+exeControl = (P.string "exe" >> spaces1 >> return C_EXE) <*>  name
 
 reqControl :: P.Parsec String () (Control Pattern)
-reqControl = C_REQ <$> P.string "req" <* spaces1 <* name
+reqControl = (P.string "req" >> spaces1 >> return C_REQ) <*> name
 
 patternControl :: P.Parsec String () (Control Pattern)
 patternControl =
