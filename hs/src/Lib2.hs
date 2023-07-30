@@ -2,12 +2,11 @@
 {-# OPTIONS_GHC -Wno-unused-top-binds #-}
 module Lib2 () where
 import Control.Applicative (Alternative ((<|>), empty), (<**>))
-import Control.Monad (foldM, filterM, mapM, mapM_)
 import qualified Data.List as List
 import qualified Data.Sequence as Sequence
 import Data.Sequence (Seq (..))
 import qualified Text.Parsec as P
-import Data.Functor ((<$), ($>))
+import Data.Functor (($>))
 import qualified Data.Functor.Identity
 
 data Object where
@@ -27,6 +26,8 @@ data Pattern where
     PVar :: String -> Pattern
     -- p . p
     PCat :: Pattern -> Pattern -> Pattern
+    -- %x
+    -- PRef :: String -> Pattern
     deriving (Eq, Show)
 
 
@@ -51,6 +52,8 @@ data Control a where
     C_SET :: Pattern -> Control a
     -- req foo
     C_REQ :: String -> Control a
+    -- %x p
+    -- C_REF :: String -> Pattern -> Control a
     deriving (Eq, Show)
 
 
@@ -108,10 +111,12 @@ instance StateM State where
 
 
 instance Partitioned [] a where
+    partitions :: [a] -> [([a], [a])]
     partitions xs = zip (List.inits xs) (List.tails xs)
 
 
 instance Partitioned Seq a where
+    partitions :: Seq a -> Seq (Seq a, Seq a)
     partitions xs = Sequence.zip (Sequence.inits xs) (Sequence.tails xs)
 
 
@@ -202,7 +207,7 @@ evalGet (PCat pXs pYs) m = do
                 _ -> fail "Object mismatch"
         _ -> fail "Object mismatch"
 
-evalSet :: (Show a, StateM a, MonadFail m) => Pattern -> m a -> m a
+evalSet :: (Monoid (m a), Show a, StateM a, MonadFail m) => Pattern -> m a -> m a
 evalSet (PMut var) m = do
     state <- m
     return $ setVar var (getObj state) state
@@ -234,10 +239,18 @@ evalSet (PVar var) m = do
                 else fail "Object mismatch (variable)"
         Nothing ->
             return $ setVar var x state
-evalSet (PCat pXs pYs) m = undefined
+evalSet (PCat pXs pYs) m = do
+    state <- m
+    let x = getObj state
+    case x of
+        (OSeq oXs) ->
+            setObj x <$> foldMap (processPartition state) (partitions oXs)
+        _ -> fail "Object mismatch (concatenation)"
+    where
+        processPartition state (a, b) =
+            evalSet pYs $ setObj (OSeq b) <$> evalSet pXs (pure $ setObj (OSeq a) state)
 
-
-eval :: (Show a, StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
+eval :: (Show a, StateM a, MonadFail m, Alternative m, Monoid (m a)) => Control Pattern -> m a -> m a
 eval (C_ALL a b) m = eval b $ eval a m
 eval (C_ANY a b) m = eval a m <> eval b m
 eval (C_DEF s b) m = setDef s b <$> m
@@ -324,7 +337,7 @@ parse rule = P.parse rule "(source)"
 
 -- Parse + Eval
 
-evalString :: (Show a, StateM a, MonadFail m, Alternative m, Semigroup (m a)) => String -> m a -> m a
+evalString :: (Show a, StateM a, MonadFail m, Alternative m, Monoid (m a)) => String -> m a -> m a
 evalString text m =
     case parse logic text of
         Right c ->
