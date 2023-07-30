@@ -2,6 +2,7 @@
 {-# OPTIONS_GHC -Wno-unused-top-binds #-}
 module Lib2 () where
 import Control.Applicative (Alternative ((<|>), empty), (<**>))
+import Control.Monad (foldM, filterM, mapM, mapM_)
 import qualified Data.List as List
 import qualified Data.Sequence as Sequence
 import Data.Sequence (Seq (..))
@@ -24,6 +25,8 @@ data Pattern where
     PSeq :: Seq Pattern -> Pattern
     -- ?x
     PVar :: String -> Pattern
+    -- p . p
+    PCat :: Pattern -> Pattern -> Pattern
     deriving (Eq, Show)
 
 
@@ -72,16 +75,16 @@ type Vocabulary = [(String, Control Pattern)]
 
 newtype State = State (Object, [Bindings], [Vocabulary])
     deriving (Show)
-    
+
 instance StateM State where
     getDef :: String -> State -> Maybe (Control Pattern)
     getDef s (State (_, _, v:_)) = lookup s v
     getDef _ (State (_, _, _)) = Nothing
-  
+
     setDef :: String -> Control Pattern -> State -> State
     setDef s c (State (o, bs, v:vs)) = State (o, bs, ((s, c):v):vs)
     setDef s c (State (o, bs, _)) = State (o, bs, [[(s, c)]])
-    
+
     getObj :: State -> Object
     getObj (State (o, _, _)) = o
 
@@ -116,16 +119,16 @@ instance Partitioned Seq a where
 
 newtype DFF a = DFF (Either String a)
     deriving (Alternative, Functor, Semigroup, Show)
-    
+
 instance Applicative DFF where
     pure :: a -> DFF a
     pure = DFF . Right
-    
+
     (<*>) :: DFF (a -> b) -> DFF a -> DFF b
     DFF (Right f) <*> DFF (Right a) = DFF (Right (f a))
     DFF (Left e) <*> _ = DFF (Left e)
     _ <*> DFF (Left e) = DFF (Left e)
-    
+
 instance Monad DFF where
     return :: a -> DFF a
     return = pure
@@ -137,7 +140,7 @@ instance Monad DFF where
 instance MonadFail DFF where
     fail :: String -> DFF a
     fail = DFF . Left
-    
+
 instance Monoid (DFF a) where
     mempty :: DFF a
     mempty = DFF (Left "mempty")
@@ -167,28 +170,39 @@ emptyDFS = pure
 
 -- Evaluation
 
-evalGet :: (StateM a, MonadFail m) => Pattern -> m a -> m a
+evalGet :: (Show a, StateM a, MonadFail m) => Pattern -> m a -> m a
 evalGet (PMut var) m = do
     state <- m
     case getVar var state of
         Just obj -> setObj obj <$> m
         Nothing -> fail $ "Variable " ++ var ++ " not found"
 evalGet (PObj obj) m = setObj obj <$> m
-evalGet (PSeq seq) m = case seq of
+evalGet (PSeq xs) m = case xs of
     Empty -> setObj (OSeq Empty) <$> m
     (phead :<| ptail) -> do
-        state <- evalGet phead m
-        let ohead = getObj state
-        state <- evalGet (PSeq ptail) (pure state)
-        let (OSeq otail) = getObj state
-        return $ setObj (OSeq (ohead :<| otail)) state
+        state1 <- evalGet phead m
+        let ohead = getObj state1
+        state2 <- evalGet (PSeq ptail) (pure state1)
+        case getObj state2 of
+            (OSeq otail) ->
+                return $ setObj (OSeq (ohead :<| otail)) state2
+            _ -> fail "Object mismatch"
 evalGet (PVar var) m = do
     state <- m
     case getVar var state of
         Just obj -> setObj obj <$> m
         Nothing -> fail $ "Variable " ++ var ++ " not found"
+evalGet (PCat pXs pYs) m = do
+    state1 <- evalGet pXs m
+    case getObj state1 of
+        OSeq oXs -> do
+            state2 <- evalGet pYs (pure state1)
+            case getObj state2 of
+                OSeq oYs -> return $ setObj (OSeq (oXs <> oYs)) state2
+                _ -> fail "Object mismatch"
+        _ -> fail "Object mismatch"
 
-evalSet :: (StateM a, MonadFail m) => Pattern -> m a -> m a
+evalSet :: (Show a, StateM a, MonadFail m) => Pattern -> m a -> m a
 evalSet (PMut var) m = do
     state <- m
     return $ setVar var (getObj state) state
@@ -196,20 +210,20 @@ evalSet (PObj obj) m = do
     state <- m
     if getObj state == obj
         then return state
-        else fail "Object mismatch"
-evalSet (PSeq seq) m = case seq of
+        else fail $ "Object mismatch (object)" ++ show state
+evalSet (PSeq xs) m = case xs of
     Empty -> do
         state <- m
         case getObj state of
             (OSeq Empty) -> return state
-            _ -> fail "Object mismatch"
+            _ -> fail "Object mismatch (empty sequence)"
     (phead :<| ptail) -> do
         state <- m
         let obj = getObj state
         case obj of
             (OSeq (ohead :<| otail)) ->
                 setObj obj <$> evalSet (PSeq ptail) (setObj (OSeq otail) <$> evalSet phead (pure $ setObj ohead state))
-            _ -> fail "Object mismatch"
+            _ -> fail "Object mismatch (non-empty sequence)"
 evalSet (PVar var) m = do
     state <- m
     let x = getObj state
@@ -217,24 +231,26 @@ evalSet (PVar var) m = do
         Just y ->
             if x == y
                 then return state
-                else fail "Object mismatch"
+                else fail "Object mismatch (variable)"
         Nothing ->
             return $ setVar var x state
+evalSet (PCat pXs pYs) m = undefined
 
-eval :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
+
+eval :: (Show a, StateM a, MonadFail m, Alternative m, Semigroup (m a)) => Control Pattern -> m a -> m a
 eval (C_ALL a b) m = eval b $ eval a m
 eval (C_ANY a b) m = eval a m <> eval b m
 eval (C_DEF s b) m = setDef s b <$> m
 eval (C_EXE s) m = do
     state <- m
     case getDef s state of
-        Just control -> eval control (pure state)
+        Just c -> eval c (pure state)
         Nothing -> fail $ "Definition " ++ s ++ " not found"
 eval (C_GET p) m = evalGet p m
 eval (C_NEW a) m = oldEnv <$> eval a (newEnv <$> m)
-eval (C_NOP p) m = m
+eval (C_NOP _) m = m
 eval (C_ONE a b) m = eval a m <|> eval b m
-eval (C_REQ s) m = undefined
+eval (C_REQ _) _ = undefined
 eval (C_SET p) m = evalSet p m
 
 -- Parser
@@ -282,14 +298,16 @@ patternControl =
         , patternControl' C_NOP "nop"
         ]
     where
-        patternControl' f name = f <$> (P.string name *> spaces1 *> patternForm)
-        patternForm =
+        patternControl' f word = f <$> (P.string word *> spaces1 *> patternForm)
+        patternForm = pCat <|> patternForm'
+        patternForm' =
             P.choice
                 [ PMut <$> (P.char '!' *> name)
-                , PObj . OInt . read <$> P.many1 P.digit
-                , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']'))
                 , PVar <$> (P.char '?' *> name)
-                ]
+                , PObj . OInt . read <$> P.many1 P.digit
+                , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']')) ]
+        pCat = P.try (patternForm' <**> (P.spaces *> pCatOp <* P.spaces) <*> patternForm) <|> patternForm'
+        pCatOp = P.char '.' >> return PCat
         elements = P.sepBy patternForm (P.spaces *> P.char ',' *> P.spaces)
 
 spaces1 :: P.ParsecT String u Data.Functor.Identity.Identity ()
@@ -306,7 +324,7 @@ parse rule = P.parse rule "(source)"
 
 -- Parse + Eval
 
-evalString :: (StateM a, MonadFail m, Alternative m, Semigroup (m a)) => String -> m a -> m a
+evalString :: (Show a, StateM a, MonadFail m, Alternative m, Semigroup (m a)) => String -> m a -> m a
 evalString text m =
     case parse logic text of
         Right c ->
