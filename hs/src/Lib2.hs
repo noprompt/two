@@ -1,4 +1,7 @@
+{-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE GeneralizedNewtypeDeriving #-}
+{-# LANGUAGE InstanceSigs #-}
 {-# OPTIONS_GHC -Wno-unused-top-binds #-}
 module Lib2 () where
 import Control.Applicative (Alternative ((<|>), empty), (<**>))
@@ -68,10 +71,33 @@ class StateM a where
     oldEnv :: a -> a
 
 
-class Partitioned f a where
+class Partitioned f where
     partitions :: f a -> f (f a, f a)
 
+class Searchable f where
+    search :: (a -> f a) -> f a -> f a
+
+class Mixed f where
+    mix :: f a -> f a -> f a
+    
+instance Mixed [] where
+    mix :: [a] -> [a] -> [a]
+    mix xs [] = xs
+    mix [] ys = ys
+    mix (x:xs) (y:ys) = x : y : mix xs ys
+
+instance Mixed Seq where
+    mix :: Seq a -> Seq a -> Seq a
+    mix xs Empty = xs
+    mix Empty ys = ys
+    mix (x:<|xs) (y:<|ys) = x :<| y :<| mix xs ys
+
+instance Searchable [] where
+    search :: (a -> [a]) -> [a] -> [a]
+    search f xs = xs >>= f
+
 -- Implementation
+
 type Bindings = [(String, Object)]
 
 type Vocabulary = [(String, Control Pattern)]
@@ -110,12 +136,12 @@ instance StateM State where
     oldEnv s = s
 
 
-instance Partitioned [] a where
+instance Partitioned [] where
     partitions :: [a] -> [([a], [a])]
     partitions xs = zip (List.inits xs) (List.tails xs)
 
 
-instance Partitioned Seq a where
+instance Partitioned Seq where
     partitions :: Seq a -> Seq (Seq a, Seq a)
     partitions xs = Sequence.zip (Sequence.inits xs) (Sequence.tails xs)
 
@@ -326,7 +352,7 @@ patternControl =
 spaces1 :: P.ParsecT String u Data.Functor.Identity.Identity ()
 spaces1 = P.skipMany1 P.space
 
-delimitedBy:: P.Stream s m Char => P.ParsecT s u m a -> (Char, Char) -> P.ParsecT s u m a
+delimitedBy :: P.Stream s m Char => P.ParsecT s u m a -> (Char, Char) -> P.ParsecT s u m a
 p `delimitedBy` (c1, c2) = P.char c1 *> P.spaces *> p <* P.spaces <* P.char c2
 
 name :: P.Parsec String () String
