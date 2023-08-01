@@ -1,10 +1,10 @@
 name:                two
 version:             0.1.0.0
-github:              "githubuser/two"
+github:              "noprompt/two"
 license:             BSD3
-author:              "Author name here"
-maintainer:          "example@example.com"
-copyright:           "2023 Author name here"
+author:              "Joel Holdbrooks"
+maintainer:          "cjholdbrooks@gmail.com"
+copyright:           "2023 Joel Holdbrooks"
 
 extra-source-files:
 - README.md
@@ -23,6 +23,10 @@ dependencies:
 - base >= 4.7 && < 5
 - containers
 - parsec
+- random == 1.2.1.1
+- transformers == 0.5.6.2
+- isocline == 1.0.9
+- mtl == 2.2.2
 
 ghc-options:
 - -Wall

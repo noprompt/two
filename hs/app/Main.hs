@@ -1,6 +1,6 @@
 module Main (main) where
 
-import Lib
+import Lib3
 
 main :: IO ()
-main = someFunc
+main = repl emptyGreedySearch
