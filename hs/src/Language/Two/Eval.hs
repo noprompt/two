@@ -50,8 +50,8 @@ eval (COne a b) m
 eval _ _
     = undefined
 
-evalGet :: Pattern -> m a -> m a
+evalGet :: Logic m => Pattern -> m Environment -> m Environment
 evalGet = undefined
 
-evalSet :: Pattern -> m a -> m a
+evalSet :: Logic m => Pattern -> m Environment -> m Environment
 evalSet = undefined
