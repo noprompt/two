@@ -94,9 +94,10 @@ instance TwoShow Var where
     twoShow (Mutable s) = "!" ++ s
 
 instance TwoShow Object where
+    twoShow :: Object -> String
     twoShow (OInt i) = show i
     twoShow (OSeq xs) = "[" ++ List.intercalate ", " (map twoShow $ toList xs) ++ "]"
-    twoShow (OSym s i) = "&" ++ s ++ show i
+    twoShow (OSym s i) = ":" ++ s ++ "#" ++ show i
 
 class StateM a where
     getDef :: String -> a -> Maybe (Control Pattern)
@@ -170,7 +171,7 @@ emptyState =
         { getObject = OInt 2
         , getVars = Map.empty :| []
         , getDefs = Map.empty :| []
-        , getId = -1 }
+        , getId = 0 }
 
 instance StateM State where
     getDef :: String -> State -> Maybe (Control Pattern)
@@ -302,24 +303,24 @@ evalGet (PSeq xs) m = case xs of
             _ -> fail "Object mismatch"
 
 evalGet (PVar v@(Amalgam s _)) m = do
-    state <- m
-    case getDef s state of
+    state1 <- m
+    case getDef s state1 of
         Just c -> case c of
-            (C_NEW _ k) ->
-                checkReturn $ eval c $ pure $ case getVar v state of
+            (C_NEW _ key) ->
+                checkReturn . eval c . pure $ case getVar v state1 of
                     Just obj ->
-                        setObj (OSeq $ Sequence.fromList [getSym, obj]) state
+                        setObj (OSeq $ Sequence.fromList [getSym, obj]) state1
                     Nothing ->
-                        setObj (OSeq $ Sequence.fromList [getSym]) state
+                        setObj (OSeq $ Sequence.fromList [getSym]) state1
                 where
+                    getSym = OSym "get" key
                     checkReturn m1 = do
-                        state1 <- m1
-                        case getObj state1 of
-                            (OSeq (OSym "get" k2 :<| newValue :<| oldValue :<| _)) 
-                                | k2 == k -> return $ setObj newValue $ setVar v oldValue state
+                        state2 <- m1
+                        case getObj state2 of
+                            OSeq (outSym :<| outValue :<| newValue :<| _)
+                                | outSym == getSym -> return . setObj outValue $ setVar v newValue state1
                                 | otherwise -> fail "Object mismatch"
                             _ -> fail "Object mismatch"
-                    getSym = OSym "get" k
             _ -> error "Impossible"
         Nothing ->
             fail $ "Definition " ++ s ++ " not found"
@@ -382,6 +383,30 @@ evalSet (PVar v@(Logical _)) m = do
 evalSet (PVar v@(Mutable _)) m = do
     state <- m
     return $ setVar v (getObj state) state
+evalSet (PVar v@(Amalgam s _)) m = do
+    state <- m
+    case getDef s state of
+        Just c -> case c of
+            (C_NEW _ key) ->
+                checkReturn . eval c . pure $
+                case getVar v state of
+                    Just y ->
+                        setObj (OSeq $ Sequence.fromList [setSym, y, x]) state
+                    Nothing ->
+                        setObj (OSeq $ Sequence.fromList [setSym, x]) state
+                where
+                    x = getObj state
+                    setSym = OSym "set" key
+                    checkReturn m1 = do
+                        state1 <- m1
+                        case getObj state1 of
+                            OSeq (sym :<| newValue :<| _)
+                                | sym == setSym -> return . setObj x $ setVar v newValue state
+                                | otherwise -> fail "Object mismatch"
+                            _ -> fail "Object mismatch"
+            _ -> error "Impossible"
+        Nothing ->
+            fail $ "Definition " ++ s ++ " not found"
 evalSet (PCat pXs pYs) m = do
     state <- m
     let x = getObj state
@@ -459,8 +484,9 @@ roundBlock = logic `delimitedBy` ('(', ')')
 curlyBlock :: TwoParser (Control Pattern)
 curlyBlock = C_NEW <$> logic `delimitedBy` ('{', '}') <*> do
     i <- P.getState
-    P.putState (i + 1)
-    return i
+    let j = i + 1
+    P.putState j
+    return j
 
 defControl :: TwoParser (Control Pattern)
 defControl = C_DEF <$> name <*> (spaces1 >> curlyBlock)
@@ -483,7 +509,7 @@ patternControl =
         patternForm' =
             P.choice
                 [ PVar <$> (amalgam  <|> logical <|> mutable)
-                , PSym <$> (P.char '&' *> name)
+                , PSym <$> (P.char ':' *> name)
                 , PObj . OInt . read <$> P.many1 P.digit
                 , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']')) ]
         amalgam = Amalgam <$> (P.char '@' *> name) <*> (P.char '/' *> name)
