@@ -1,4 +1,5 @@
 {-# LANGUAGE FlexibleContexts #-}
+{-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 {-# LANGUAGE InstanceSigs #-}
@@ -33,18 +34,20 @@ data Object where
     deriving (Eq, Show)
 
 data Var where
+    -- @x/y
+    Amalgam :: String -> String -> Var
+    -- ?x
     Logical :: String -> Var
+    -- !x
     Mutable :: String -> Var
     deriving (Eq, Ord, Show)
 
 data Pattern where
-    -- @x/y
-    -- PBox :: String -> String -> Pattern
     -- 1
     PObj :: Object -> Pattern
     -- [...]
     PSeq :: Seq Pattern -> Pattern
-    -- ?x
+    -- @x/y, ?x, !x
     PVar :: Var -> Pattern
     -- p . p
     PCat :: Pattern -> Pattern -> Pattern
@@ -85,6 +88,8 @@ class TwoShow a where
     twoShow :: a -> String
 
 instance TwoShow Var where
+    twoShow :: Var -> String
+    twoShow (Amalgam s1 s2) = "@" ++ s1 ++ "/" ++ s2
     twoShow (Logical s) = "?" ++ s
     twoShow (Mutable s) = "!" ++ s
 
@@ -279,8 +284,10 @@ emptyFrugalSearch = FrugalSearch [ emptyState ]
 -- Evaluation
 
 evalGet ::
-    ( Show a
+    ( Searchable m
+    , Show a
     , StateM a
+    , TwoLogic m
     , MonadFail m ) => Pattern -> m a -> m a
 evalGet (PObj obj) m = setObj obj <$> m
 evalGet (PSeq xs) m = case xs of
@@ -293,6 +300,30 @@ evalGet (PSeq xs) m = case xs of
             (OSeq otail) ->
                 return $ setObj (OSeq (ohead :<| otail)) state2
             _ -> fail "Object mismatch"
+
+evalGet (PVar v@(Amalgam s _)) m = do
+    state <- m
+    case getDef s state of
+        Just c -> case c of
+            (C_NEW _ k) ->
+                checkReturn $ eval c $ pure $ case getVar v state of
+                    Just obj ->
+                        setObj (OSeq $ Sequence.fromList [getSym, obj]) state
+                    Nothing ->
+                        setObj (OSeq $ Sequence.fromList [getSym]) state
+                where
+                    checkReturn m1 = do
+                        state1 <- m1
+                        case getObj state1 of
+                            (OSeq (OSym "get" k2 :<| newValue :<| oldValue :<| _)) 
+                                | k2 == k -> return $ setObj newValue $ setVar v oldValue state
+                                | otherwise -> fail "Object mismatch"
+                            _ -> fail "Object mismatch"
+                    getSym = OSym "get" k
+            _ -> error "Impossible"
+        Nothing ->
+            fail $ "Definition " ++ s ++ " not found"
+
 evalGet (PVar v) m = do
     state <- m
     case getVar v state of
@@ -317,6 +348,7 @@ evalSet ::
     ( Searchable m
     , Show a
     , StateM a
+    , TwoLogic m
     , MonadFail m) => Pattern -> m a -> m a
 evalSet (PObj obj) m = do
     state <- m
@@ -450,11 +482,13 @@ patternControl =
         patternForm = pCat <|> patternForm'
         patternForm' =
             P.choice
-                [ PVar . Mutable <$> (P.char '!' *> name)
-                , PVar . Logical <$> (P.char '?' *> name)
+                [ PVar <$> (amalgam  <|> logical <|> mutable)
                 , PSym <$> (P.char '&' *> name)
                 , PObj . OInt . read <$> P.many1 P.digit
                 , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']')) ]
+        amalgam = Amalgam <$> (P.char '@' *> name) <*> (P.char '/' *> name)
+        logical = Logical <$> (P.char '?' *> name)
+        mutable = Mutable <$> (P.char '!' *> name)
         pCat = P.try (patternForm' <**> (P.spaces *> pCatOp <* P.spaces) <*> patternForm) <|> patternForm'
         pCatOp = P.char '.' >> return PCat
         elements = P.sepBy patternForm (P.spaces *> P.char ',' *> P.spaces)
