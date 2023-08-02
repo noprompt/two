@@ -25,6 +25,13 @@ source-repository head
 
 library
   exposed-modules:
+      Interpreter.Two
+      Language.Two
+      Language.Two.AST
+      Language.Two.Environment
+      Language.Two.Eval
+      Language.Two.Logic
+      Language.Two.Parser
       Lib3
   other-modules:
       Paths_two

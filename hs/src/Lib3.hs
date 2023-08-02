@@ -9,17 +9,14 @@ module Lib3
     , emptyFrugalSearch
     , emptyGreedySearch
     , repl
-    , parse
     , twoShow ) where
 
-import Control.Applicative (Alternative ((<|>)), (<**>))
+import Control.Applicative (Alternative)
 import qualified Data.List as List
 import Data.List.NonEmpty (NonEmpty (..), (<|))
 import qualified Data.Sequence as Sequence
 import Data.Sequence (Seq (..))
 import qualified Text.Parsec as P
-import Data.Functor (($>))
-import qualified Data.Functor.Identity
 import Data.Foldable (toList)
 import Data.Map (Map)
 import qualified Data.Map as Map
@@ -27,69 +24,20 @@ import System.Console.Isocline (readline)
 import qualified Control.Monad.State as MState
 import Control.Monad.Trans (lift)
 
-data Object where
-    OInt :: Int -> Object
-    OSeq :: Seq Object -> Object
-    OSym :: String -> Int -> Object
-    deriving (Eq, Show)
-
-data Var where
-    -- @x/y
-    Amalgam :: String -> String -> Var
-    -- ?x
-    Logical :: String -> Var
-    -- !x
-    Mutable :: String -> Var
-    deriving (Eq, Ord, Show)
-
-data Pattern where
-    -- 1
-    PObj :: Object -> Pattern
-    -- [...]
-    PSeq :: Seq Pattern -> Pattern
-    -- @x/y, ?x, !x
-    PVar :: Var -> Pattern
-    -- p . p
-    PCat :: Pattern -> Pattern -> Pattern
-    -- &x
-    PSym :: String -> Pattern
-    -- %x
-    -- PRef :: String -> Pattern
-    deriving (Eq, Show)
-
-
-data Control a where
-    -- a b ...
-    C_ALL :: Control a -> Control a -> Control a
-    -- a | b | ...
-    C_ANY :: Control a -> Control a -> Control a
-    -- foo { ... }
-    C_DEF :: String -> Control a -> Control a
-    -- exe foo
-    C_EXE :: String -> Control a
-    -- get p
-    C_GET :: Pattern -> Control a
-    -- { ... }
-    C_NEW :: Control a -> Int -> Control a
-    -- nop p
-    C_NOP :: Pattern -> Control a
-    -- a ; b
-    C_ONE :: Control a -> Control a -> Control a
-    -- set p
-    C_SET :: Pattern -> Control a
-    -- req foo
-    C_REQ :: String -> Control a
-    -- %x p
-    -- C_REF :: String -> Pattern -> Control a
-    deriving (Eq, Show)
-
+import Language.Two.AST 
+    ( Control (..)
+    , Object (..)
+    , Pattern (..)
+    , Var (..))
+    
+import Language.Two.Parser (parse)
 
 class TwoShow a where
     twoShow :: a -> String
 
 instance TwoShow Var where
     twoShow :: Var -> String
-    twoShow (Amalgam s1 s2) = "@" ++ s1 ++ "/" ++ s2
+    twoShow (Special s1 s2) = "@" ++ s1 ++ "/" ++ s2
     twoShow (Logical s) = "?" ++ s
     twoShow (Mutable s) = "!" ++ s
 
@@ -100,8 +48,8 @@ instance TwoShow Object where
     twoShow (OSym s i) = ":" ++ s ++ "#" ++ show i
 
 class StateM a where
-    getDef :: String -> a -> Maybe (Control Pattern)
-    setDef :: String -> Control Pattern -> a -> a
+    getDef :: String -> a -> Maybe Control
+    setDef :: String -> Control -> a -> a
     getObj :: a -> Object
     setObj :: Object -> a -> a
     getVar :: Var -> a -> Maybe Object
@@ -146,7 +94,7 @@ instance Searchable [] where
 
 type Bindings = Map Var Object
 
-type Vocabulary = Map String (Control Pattern)
+type Vocabulary = Map String Control
 
 instance TwoShow Bindings where
     twoShow :: Bindings -> String
@@ -174,10 +122,10 @@ emptyState =
         , getId = 0 }
 
 instance StateM State where
-    getDef :: String -> State -> Maybe (Control Pattern)
+    getDef :: String -> State -> Maybe Control
     getDef s State { getDefs = v :| _ } = Map.lookup s v
 
-    setDef :: String -> Control Pattern -> State -> State
+    setDef :: String -> Control -> State -> State
     setDef s c state@State { getDefs = v :| vs } = state { getDefs = Map.insert s c v :| vs }
 
     getObj :: State -> Object
@@ -188,7 +136,7 @@ instance StateM State where
 
     getVar :: Var -> State -> Maybe Object
     getVar v State { getVars = bs :| _ } = Map.lookup v bs
-    
+
     getEnv :: State -> Bindings
     getEnv State { getVars = bs :| _ } = bs
 
@@ -290,7 +238,7 @@ evalGet ::
     , StateM a
     , TwoLogic m
     , MonadFail m ) => Pattern -> m a -> m a
-evalGet (PObj obj) m = setObj obj <$> m
+evalGet (PInt i) m = setObj (OInt i) <$> m
 evalGet (PSeq xs) m = case xs of
     Empty -> setObj (OSeq Empty) <$> m
     (phead :<| ptail) -> do
@@ -302,11 +250,11 @@ evalGet (PSeq xs) m = case xs of
                 return $ setObj (OSeq (ohead :<| otail)) state2
             _ -> fail "Object mismatch"
 
-evalGet (PVar v@(Amalgam s _)) m = do
+evalGet (PVar v@(Special s _)) m = do
     state1 <- m
     case getDef s state1 of
         Just c -> case c of
-            (C_NEW _ key) ->
+            (CNew _ key) ->
                 checkReturn . eval c . pure $ case getVar v state1 of
                     Just obj ->
                         setObj (OSeq $ Sequence.fromList [getSym, obj]) state1
@@ -351,9 +299,9 @@ evalSet ::
     , StateM a
     , TwoLogic m
     , MonadFail m) => Pattern -> m a -> m a
-evalSet (PObj obj) m = do
+evalSet (PInt i) m = do
     state <- m
-    if getObj state == obj
+    if getObj state == OInt i
         then return state
         else fail $ "Object mismatch (object)" ++ show state
 evalSet (PSeq xs) m = case xs of
@@ -383,11 +331,11 @@ evalSet (PVar v@(Logical _)) m = do
 evalSet (PVar v@(Mutable _)) m = do
     state <- m
     return $ setVar v (getObj state) state
-evalSet (PVar v@(Amalgam s _)) m = do
+evalSet (PVar v@(Special s _)) m = do
     state <- m
     case getDef s state of
         Just c -> case c of
-            (C_NEW _ key) ->
+            (CNew _ key) ->
                 checkReturn . eval c . pure $
                 case getVar v state of
                     Just y ->
@@ -432,114 +380,38 @@ eval ::
     , Searchable m
     , Show a
     , StateM a
-    , TwoLogic m ) => Control Pattern -> m a -> m a
-eval (C_ALL a b) m = eval b $ eval a m
-eval (C_ANY a b) m = some (eval a m) (eval b m)
-eval (C_DEF s b) m = do
+    , TwoLogic m ) => Control -> m a -> m a
+eval (CAll a b) m = eval b $ eval a m
+eval (CAny a b) m = some (eval a m) (eval b m)
+eval (CDef s b) m = do
     state <- m
     case getDef s state of
         Just _ -> fail $ "Definition " ++ s ++ " already exists"
         Nothing -> return $ setDef s b state
-eval (C_EXE s) m = do
+eval (CExe s) m = do
     state <- m
     case getDef s state of
         Just c -> eval c (pure state)
         Nothing -> fail $ "Definition " ++ s ++ " not found"
-eval (C_GET p) m = evalGet p m
-eval (C_NEW a newKey) m = do
+eval (CGet p) m = evalGet p m
+eval (CNew a newKey) m = do
     state <- m
     let oldKey = getKey state
     setKey oldKey . oldEnv <$> eval a (pure $ setKey newKey $ newEnv state)
-eval (C_NOP _) m = m
-eval (C_ONE a b) m = pick (eval a m) (eval b m)
-eval (C_REQ _) _ = undefined
-eval (C_SET p) m = evalSet p m
-
--- Parser
-
-type TwoParser a = P.Parsec String Int a
-
-logic :: TwoParser (Control Pattern)
-logic = P.try (conjunction <**> (P.spaces *> disjunctionOp <* P.spaces) <*> logic) <|> conjunction
-    where
-        conjunction = P.try (control <**> conjunctionOp <*> conjunction) <|> control
-        conjunctionOp = P.many1 P.space $> C_ALL
-        disjunctionOp = (P.char '|' >> return C_ANY) <|> (P.char ';' >> return C_ONE)
-
-control :: TwoParser (Control Pattern)
-control =
-    P.choice
-        [ exeControl
-        , patternControl
-        , reqControl
-        , defControl
-        , blockControl ]
-
-blockControl :: TwoParser (Control Pattern)
-blockControl = roundBlock <|> curlyBlock
-
-roundBlock :: TwoParser (Control Pattern)
-roundBlock = logic `delimitedBy` ('(', ')')
-
-curlyBlock :: TwoParser (Control Pattern)
-curlyBlock = C_NEW <$> logic `delimitedBy` ('{', '}') <*> do
-    i <- P.getState
-    let j = i + 1
-    P.putState j
-    return j
-
-defControl :: TwoParser (Control Pattern)
-defControl = C_DEF <$> name <*> (spaces1 >> curlyBlock)
-
-exeControl :: TwoParser (Control Pattern)
-exeControl = (P.string "exe" >> spaces1 >> return C_EXE) <*>  name
-
-reqControl :: TwoParser (Control Pattern)
-reqControl = (P.string "req" >> spaces1 >> return C_REQ) <*> name
-
-patternControl :: TwoParser (Control Pattern)
-patternControl =
-    P.choice
-        [ patternControl' C_GET "get"
-        , patternControl' C_SET "set"
-        , patternControl' C_NOP "nop" ]
-    where
-        patternControl' f word = f <$> (P.string word *> spaces1 *> patternForm)
-        patternForm = pCat <|> patternForm'
-        patternForm' =
-            P.choice
-                [ PVar <$> (amalgam  <|> logical <|> mutable)
-                , PSym <$> (P.char ':' *> name)
-                , PObj . OInt . read <$> P.many1 P.digit
-                , PSeq . Sequence.fromList <$> (elements `delimitedBy` ('[', ']')) ]
-        amalgam = Amalgam <$> (P.char '@' *> name) <*> (P.char '/' *> name)
-        logical = Logical <$> (P.char '?' *> name)
-        mutable = Mutable <$> (P.char '!' *> name)
-        pCat = P.try (patternForm' <**> (P.spaces *> pCatOp <* P.spaces) <*> patternForm) <|> patternForm'
-        pCatOp = P.char '.' >> return PCat
-        elements = P.sepBy patternForm (P.spaces *> P.char ',' *> P.spaces)
-
-spaces1 :: P.ParsecT String u Data.Functor.Identity.Identity ()
-spaces1 = P.skipMany1 P.space
-
-delimitedBy:: TwoParser a -> (Char, Char) -> TwoParser a
-p `delimitedBy` (c1, c2) = P.char c1 *> P.spaces *> p <* P.spaces <* P.char c2
-
-name :: P.ParsecT String u Data.Functor.Identity.Identity [Char]
-name =  P.many1 $ P.choice [ P.alphaNum ,  P.oneOf "_-" ]
-
-parse :: String -> Either P.ParseError (Control Pattern)
-parse = P.runParser (logic <* P.eof) 0 ""
+eval (CNop _) m = m
+eval (COne a b) m = pick (eval a m) (eval b m)
+eval (CReq _) _ = undefined
+eval (CSet p) m = evalSet p m
 
 -- Parse + Eval
 
-evalString :: (MonadFail m, Searchable m, Show a, StateM a, TwoLogic m) => String -> m a -> Either String (m a)
+evalString :: (MonadFail m, Searchable m, Show a, StateM a, TwoLogic m) => String -> m a -> Either P.ParseError (m a)
 evalString text m =
     case parse text of
         Right c ->
             Right (eval c m)
         Left parseError ->
-            Left (fail . show $ parseError)
+            Left parseError
 
 
 type ReplState a = MState.StateT a IO
@@ -555,7 +427,8 @@ repl = MState.evalStateT loop
                     state <- MState.get
                     case evalString input state of
                         Left err -> do
-                            lift $ putStrLn $ "Error: " ++ show err
+                            lift $ putStr "Error: "
+                            lift $ print err
                             loop
                         Right newState -> do
                             lift $ mapM_ (\s -> do
