@@ -6,7 +6,15 @@ module Language.Two.AST
     , Var (..))
 where
 
-import Data.Sequence (Seq (..))
+import qualified Data.Sequence as Sequence
+import Data.Sequence
+    (Seq (..))
+
+import Data.List (intercalate)
+import Data.Foldable (toList)
+
+import Language.Two.TypeClasses
+    ( Representable (..) )
 
 
 data Object where
@@ -69,3 +77,19 @@ data Control where
     -- %x p
     -- CRef :: String -> Pattern -> Control a
     deriving (Eq, Show)
+    
+
+instance Representable Object where
+    repr :: Object -> String
+    repr (OInt i) = show i
+    repr (OSeq xs) = "[" ++ contents ++ "]"
+        where
+            contents = intercalate ", " . map repr $ toList xs
+    repr (OSym s i) = ":" ++ s ++ "#" ++ show i
+    
+
+instance Representable Var where
+    repr :: Var -> String
+    repr (Logical s) = "?" ++ s
+    repr (Mutable s) = "!" ++ s
+    repr (Special s t) = "@" ++ s ++ "/" ++ t

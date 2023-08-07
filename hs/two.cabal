@@ -32,6 +32,7 @@ library
       Language.Two.Eval
       Language.Two.Logic
       Language.Two.Parser
+      Language.Two.TypeClasses
       Lib3
   other-modules:
       Paths_two

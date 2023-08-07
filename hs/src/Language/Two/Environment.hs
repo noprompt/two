@@ -1,42 +1,76 @@
 {-# LANGUAGE GADTs #-}
-module Language.Two.Environment where
+module Language.Two.Environment
+    ( Environment
+    , empty
+    , getDef
+    , getObject
+    , getSeed
+    , getVar
+    , setDef
+    , setObject
+    , setSeed
+    , setVar )
+where
 
 import Data.Map (Map)
 import qualified Data.Map as Map
+
 import Language.Two.AST
     ( Control
-    , Object
+    , Object (..)
     , Var )
+    
+import Language.Two.TypeClasses
+    ( Representable (..) )
 
 
 data Environment where
     Environment ::
-        { getDefs :: Map String Control
-        , getVars :: Map Var Object
-        , getSeed :: Int
+        { getDefs   :: Map String Control
+        , getObject :: Object
+        , getVars   :: Map Var Object
+        , getSeed   :: Int
         } -> Environment
     deriving (Show)
         
 empty :: Environment
-empty = Environment Map.empty Map.empty 0
-
-getVar :: Var -> Environment -> Maybe Object
-getVar var = Map.lookup var . getVars
-
-setVar :: Var -> Object -> Environment -> Environment
-setVar var obj env = env { getVars = Map.insert var obj (getVars env) }
+empty = Environment 
+    { getDefs   = Map.empty
+    , getObject = OInt 2 
+    , getVars   = Map.empty
+    , getSeed   = 0 }
 
 getDef :: String -> Environment -> Maybe Control
-getDef name = Map.lookup name . getDefs
+getDef s = Map.lookup s . getDefs
 
 setDef :: String -> Control -> Environment -> Environment
-setDef name def env = env { getDefs = Map.insert name def (getDefs env) }
+setDef s c e = e { getDefs = Map.insert s c (getDefs e) }
+
+setObject :: Object -> Environment -> Environment
+setObject o e = e { getObject = o }
+
+getVar :: Var -> Environment -> Maybe Object
+getVar v = Map.lookup v . getVars
+
+setVar :: Var -> Object -> Environment -> Environment
+setVar v o e = e { getVars = Map.insert v o (getVars e) }
 
 setSeed :: Int -> Environment -> Environment
-setSeed seed env = env { getSeed = seed }
+setSeed i e = e { getSeed = i }
 
-withSeed :: Monad m => Int -> m Environment -> (m Environment -> m Environment) ->  m Environment
-withSeed seed m f = do
-    env1 <- m
-    env2 <- f . pure $ setSeed seed env1
-    pure $ setSeed (getSeed env1) env2
+
+-- instance Representable Map where
+--     repr :: Environment -> String
+--     -- repr e = "{"
+--     --     ++ showDefs e
+--     --     ++ showObject e
+--     --     ++ showVars e
+--     --     ++ showSeed e
+--     --     ++ "}"
+--     --     where
+--     --         showDefs = Map.foldrWithKey showDef ""
+--     --         showDef k v s = k ++ " = " ++ repr v ++ ", " ++ s
+--     --         showObject e = repr (getObject e) ++ ", "
+--     --         showVars = Map.foldrWithKey showVar ""
+--     --         showVar k v s = repr k ++ " = " ++ repr v ++ ", " ++ s
+--     --         showSeed e = show (getSeed e)
