@@ -289,15 +289,77 @@ against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
    answer in canonical order, or ⊥ if there are fewer than t + 1.
 
 This satisfies the plan law: an answer σ′ determines the value of every
-`zⱼ`, so it fixes r, and the canonical order fixes t. Option 1 of the
-earlier discussion, one choice point over every `(Op)` split, is the
-crudest relax-and-reject plan.
+`zⱼ`, so it fixes r, and the canonical order fixes t. One choice point
+over every `(Op)` split is the crudest relax-and-reject plan.
 
 | Tier | When | Acceptance rate |
 |---|---|---|
 | exact | linear list patterns; set shapes with a closed form | 1 |
 | relax and reject | everything | `\|match\| / (Nᵣ · M)` |
 | approximate (optional) | permanent-like cases | approximately uniform (Jerrum, Sinclair & Vigoda 2004) |
+
+#### Example: a relax-and-reject plan
+
+```
+object:   S = {[1 2]  [3]  []}
+pattern:  set {?x . ?y} \. ?r
+```
+
+Pick one element of S, split it into `?x . ?y`, and let `?r` be the other
+elements. The true answers: `[]` splits 1 way, `[1 2]` splits 3 ways and `[3]`
+splits 2 ways, so there are **6**.
+
+1. **Relax.** Replace `?x . ?y` with a fresh `?z`. The relaxed pattern
+   `{?z} \. ?r` has an exact plan (m = 1, v = 1) with Nᵣ = 3·1² = 3.
+   `decodeᵣ(r)` sets `?z` to the r-th element in canonical order (`[]`,
+   `[1 2]`, `[3]`) and `?r` to the other two. The leftover equation is
+   `?x . ?y ≐ z`.
+2. **Bound.** `?x . ?y ≐ z` has |z| + 1 answers. The longest list in S has
+   length 2, so **M = 3**. This is computed from S without solving anything.
+3. **Number the slots.** N = Nᵣ · M = 9. Slot j means `(r, t) = divmod(j, 3)`:
+   the t-th answer of the leftover equation, ordered by where the cut falls.
+
+   | j | r | t | `?z` | `?x` | `?y` | `?r` | |
+   |---|---|---|---|---|---|---|---|
+   | 0 | 0 | 0 | `[]` | `[]` | `[]` | `{[1 2] [3]}` | ✓ |
+   | 1 | 0 | 1 | `[]` | | | | ⊥ (only 1 split) |
+   | 2 | 0 | 2 | `[]` | | | | ⊥ |
+   | 3 | 1 | 0 | `[1 2]` | `[]` | `[1 2]` | `{[3] []}` | ✓ |
+   | 4 | 1 | 1 | `[1 2]` | `[1]` | `[2]` | `{[3] []}` | ✓ |
+   | 5 | 1 | 2 | `[1 2]` | `[1 2]` | `[]` | `{[3] []}` | ✓ |
+   | 6 | 2 | 0 | `[3]` | `[]` | `[3]` | `{[1 2] []}` | ✓ |
+   | 7 | 2 | 1 | `[3]` | `[3]` | `[]` | `{[1 2] []}` | ✓ |
+   | 8 | 2 | 2 | `[3]` | | | | ⊥ |
+
+   Six slots are accepted and three rejected, so the acceptance rate is
+   6/9. `?z` is scaffolding and is dropped from the answers. The plan law
+   holds: an answer fixes z = x ++ y, which fixes r, and the position of the
+   cut fixes t.
+4. **Run.** `set` opens `choose(9, f, π, 0)` (§7.2). For example, with
+   π = `4 3 8 5 1 6 2 7 0` the machine releases slots 4, 3, (8 rejected), 5,
+   (1 rejected), 6, (2 rejected), 7, 0: all 6 answers in 9 turns. π is a
+   uniformly random order of the 9 slots, so the 6 accepted slots are in a
+   uniformly random order too, and each answer is equally likely to come
+   first. The first answer arrives after (N+1)/(A+1) = 10/7 ≈ 1.4 turns on
+   average.
+
+**The role of M.**
+
+- **M too small breaks the plan law.** With M = 2, slot (1, 2) does not
+  exist, so `?x = [1 2], ?y = []` is never produced.
+- **M too large costs turns but not fairness.** With M = 10, N = 30 and the
+  acceptance rate is 6/30. The order is still uniform.
+- **Elements that cannot match at all** are rejected in all of their M
+  slots. If the element pattern were `[?a ?b]`, every slot for `[]` and
+  `[3]` would be ⊥.
+
+**When relax-and-reject is needed.** This example also has a cheap exact
+plan. The leftover counts (1, 3, 2) are easy to compute, so the answers can
+be laid out back to back (0 for `[]`, 1–3 for `[1 2]`, 4–5 for `[3]`) and
+decoded by subtracting counts, giving N = 6 with nothing rejected.
+Relax-and-reject is the fallback for when the leftover counts are expensive
+to compute but easy to bound, such as an element pattern that is itself a
+permanent-shaped set pattern.
 
 ---
 
