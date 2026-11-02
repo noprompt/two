@@ -2,4 +2,4 @@
 .clj-kondo/*
 .cpcache/*
 .lsp/*
-hs/.stack-work/*
+hs/.stack-work/*__pycache__/
