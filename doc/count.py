@@ -88,4 +88,4 @@ for n in range(0, 5):
             assert set(got) == bu and len(set(got)) == len(got), (n, m, v)
 print("all checks pass")
 print("n=4, {?x ?y} . ?r :", count_union(4, 2, 1))
-print("n=4, {?x} \. {?y} \. ?r :", count_disjoint(4, 2, 1))
+print("n=4, {?x} \\. {?y} \\. ?r :", count_disjoint(4, 2, 1))
