@@ -1,7 +1,7 @@
 # Checks the exact plans in doc/two.md §4.5 against brute-force enumeration.
 #
 #   set {?x1} . ... . {?xm} . ?r1 . ... . ?rv     (union)
-#   set {?x1} \\. ... \\. {?xm} \\. ?r1 \\. ... \\. ?rv   (disjoint union)
+#   set {?x1} \. ... \. {?xm} \. ?r1 \. ... \. ?rv   (disjoint union)
 #
 # against an n-element set. Run with: python3 doc/count.py
 from itertools import product
@@ -88,4 +88,4 @@ for n in range(0, 5):
             assert set(got) == bu and len(set(got)) == len(got), (n, m, v)
 print("all checks pass")
 print("n=4, {?x ?y} . ?r :", count_union(4, 2, 1))
-print("n=4, {?x} \\. {?y} \\. ?r :", count_disjoint(4, 2, 1))
+print("n=4, {?x} \. {?y} \. ?r :", count_disjoint(4, 2, 1))
