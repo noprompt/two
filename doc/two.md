@@ -29,6 +29,8 @@ provisional; where it is undecided, the abstract syntax is used.
 4. **Every operator comes with a law.** Each operator has a build function,
    a split function that is exactly its inverse, a count of the
    alternatives, and a way to unrank them (§4.2, §8).
+   Each `set` is carried out through a *plan* that numbers its answers
+   (§4.5).
 5. **The seed orders, it never selects.** For every seed, a program
    produces the same multiset of answers (§7.4).
 
@@ -221,6 +223,82 @@ alternatives that are sure to fail:
 - **Finite branching.** Every step has finitely many alternatives, because
   objects (including intensional ones) are finite.
 
+### 4.5 Counting answers: plans
+
+The rules in §4.3 say **which** answers a match has. To release those
+answers in a fair order (§7), the machine needs to **number** them.
+
+**Definition.** A *plan* for a matching problem `(p, w, σ)` is a number N
+and a function
+
+```
+decode : {0, …, N−1} → Sub ∪ {⊥}
+```
+
+such that `decode` is a bijection from the accepted indices
+`{ j | decode(j) ≠ ⊥ }` onto `match(p, w, σ)`. This is the *plan law*.
+
+- **Acceptance rate:** `|match(p, w, σ)| / N`. A plan is *exact* when the
+  rate is 1, i.e. it never returns ⊥.
+- **Every problem has an exact plan.** Listing all the answers is one, but
+  it costs as much as full enumeration. What we want are plans where N and
+  `decode(j)` are cheap to compute.
+
+**Exact plans for common shapes.** Write `n⁽ᵏ⁾ = n(n−1)⋯(n−k+1)`, and let
+`S(m, k)` be the Stirling numbers of the second kind.
+
+| Pattern, against an n-element set or length-n list | N |
+|---|---|
+| `{?x₁} . … . {?xₘ} . ?r₁ . … . ?rᵥ` | Σₖ S(m,k) · n⁽ᵏ⁾ · (2ᵛ − 1)ⁿ⁻ᵏ · 2ᵛᵏ |
+| `{?x₁} \. … \. {?xₘ} \. ?r₁ \. … \. ?rᵥ` | n⁽ᵐ⁾ · vⁿ⁻ᵐ |
+| any *linear* list pattern (no repeated variable) | a table computed over (operand, position), in polynomial time |
+
+Derivation of the first row: group the answers by k, the number of distinct
+values among the x's. Then:
+1. there are `S(m, k)` ways to decide which x's are equal;
+2. there are `n⁽ᵏ⁾` ways to give those k groups distinct elements;
+3. each element covered by some x can be in any subset of the rest
+   variables (`2ᵛ` ways), and each uncovered element must be in at least one
+   (`2ᵛ − 1` ways).
+
+`decode` follows the same steps: find k by subtracting group sizes, then
+decode a set partition (a restricted growth string), then a sequence of
+distinct elements, then one digit per element. For `get ^u2 set {?x ?y} . ?r`
+this gives 8 + 48 = 56. `doc/count.py` checks both formulas and the decoder
+against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
+
+**No efficient exact plans in general.**
+
+- *Non-linear patterns* (a variable occurring twice): deciding whether
+  **any** answer exists is NP-complete, for lists (Angluin 1980, pattern
+  languages) and for sets (Benanav, Kapur & Narendran 1987, matching modulo
+  associativity and commutativity). Counting is at least as hard.
+- *Linear set patterns*: counting is #P-hard. Encode each row of a 0/1
+  matrix as a list-shaped element of S, and let `pⱼ` match the lists with a
+  1 in column j, using fresh variables everywhere else. Then
+  `{p₁} \. … \. {pₙ}` has one answer per perfect matching, so N is the
+  matrix's permanent (Valiant 1979).
+
+**Relax-and-reject plans.** These work for any pattern:
+1. Replace each element pattern `qⱼ` inside a singleton by a fresh variable
+   `zⱼ`, giving a relaxed shape with an exact plan `(Nᵣ, decodeᵣ)`.
+2. Let M be an upper bound on the number of answers of the remaining
+   equations `qⱼ ≐ zⱼ`.
+3. Set `N = Nᵣ · M`. To compute `decode(j)`, write `(r, t) = divmod(j, M)`,
+   take `decodeᵣ(r)`, solve the remaining equations, and return their t-th
+   answer in canonical order, or ⊥ if there are fewer than t + 1.
+
+This satisfies the plan law: an answer σ′ determines the value of every
+`zⱼ`, so it fixes r, and the canonical order fixes t. Option 1 of the
+earlier discussion, one choice point over every `(Op)` split, is the
+crudest relax-and-reject plan.
+
+| Tier | When | Acceptance rate |
+|---|---|---|
+| exact | linear list patterns; set shapes with a closed form | 1 |
+| relax and reject | everything | `\|match\| / (Nᵣ · M)` |
+| approximate (optional) | permanent-like cases | approximately uniform (Jerrum, Sinclair & Vigoda 2004) |
+
 ---
 
 ## 5. Control
@@ -266,7 +344,6 @@ it will need care there.
 κ ∈ Cont   ::=  halt | then(o, κ) | commit(ℓ, κ)
 θ ∈ Thread ::=  ⟨o, w, σ, κ⟩α                    run o on object w
              |  ⟨pass, w, σ, κ⟩α                 return (w, σ) to κ
-             |  ⟨match E, σ, w, κ⟩α              solve E, then return the object w
 ν ∈ Node   ::=  θ
              |  choose(n, f, π, i)α              a lazy choice point
 State      ::=  ⟨Q, D⟩                           Q a queue of nodes,
@@ -275,9 +352,10 @@ State      ::=  ⟨Q, D⟩                           Q a queue of nodes,
 
 - **α is an address**, a path of child indices from the root. It keys the
   seed of each choice point (§7.3).
-- **A choice point** `choose(n, f, π, i)α` has n alternatives. `f(j)` builds
-  alternative j on demand, π is the seeded permutation of `0 … n−1`, and i
-  is the number of alternatives already released.
+- **A choice point** `choose(n, f, π, i)α` has n slots. `f(j)` builds the
+  node list for slot j on demand: one node, or none when the slot is
+  rejected. π is the seeded permutation of `0 … n−1`, and i is the number of
+  slots already released.
 
 ### 7.2 Steps
 
@@ -289,28 +367,27 @@ failed.
 ⟨o₁ o₂, w, σ, κ⟩α           ↦  [⟨o₁, w, σ, then(o₂, κ)⟩α]
 ⟨pass, w, σ, then(o, κ)⟩α   ↦  [⟨o, w, σ, κ⟩α]
 
-⟨o₁ | o₂, w, σ, κ⟩α         ↦  [choose(2, f, π, 0)α]       f(j) = ⟨oⱼ₊₁, w, σ, κ⟩α·j
+⟨o₁ | o₂, w, σ, κ⟩α         ↦  [choose(2, f, π, 0)α]       f(j) = [⟨oⱼ₊₁, w, σ, κ⟩α·j]
 
 ⟨o₁ ; o₂, w, σ, κ⟩α         ↦  [⟨o₁, w, σ, commit(ℓ, κ)⟩α·L]       and D[ℓ] := ⟨o₂, w, σ, κ⟩α·R,  ℓ fresh
 ⟨pass, w, σ, commit(ℓ, κ)⟩α ↦  [⟨pass, w, σ, κ⟩α]                   and D := D ∖ ℓ
 
 ⟨get p, w, σ, κ⟩α           ↦  [⟨pass, σ(p), σ, κ⟩α]       if σ(p) is defined, otherwise []
-⟨set p, w, σ, κ⟩α           ↦  [⟨match {p ≐ w}, σ, w, κ⟩α]
-
-⟨match ∅, σ, w, κ⟩α         ↦  [⟨pass, w, σ, κ⟩α]
-⟨match E, σ, w, κ⟩α         ↦  [⟨match E′, σ′, w, κ⟩α]     for a rule of §4.3 with one result
-                            ↦  [choose(n, f, π, 0)α]       for a rule with n alternatives; f(j) is the j-th, at address α·j
-                            ↦  []                          if no rule applies
+⟨set p, w, σ, κ⟩α           ↦  [choose(N, f, π, 0)α]       (N, decode) a plan for (p, w, σ);
+                                                           f(j) = [⟨pass, w, decode(j), κ⟩α·j]  if decode(j) ≠ ⊥
+                                                           f(j) = []                            otherwise
 
 ⟨pass, w, σ, halt⟩α         ↦  []                          and emit the answer (w, σ)
 
-choose(n, f, π, i)α         ↦  [f(π(i)), choose(n, f, π, i+1)α]    if i < n
+choose(n, f, π, i)α         ↦  f(π(i)) · [choose(n, f, π, i+1)α]   if i < n
                             ↦  []                                   if i = n
 ```
 
-The matching thread picks equations with a fixed rule, for example
-"deterministic rules first, then the leftmost equation". By §4.4 that choice
-does not affect the answers.
+**`set` is a single step.** Matching is no longer carried out by the
+machine one rule at a time. The rules of §4.3 remain the specification of
+`match`, and they are what plans are proved correct against. The machine
+takes one step that opens a choice point over the plan's slots. Why this is
+necessary is explained in §7.5.
 
 **Exhaustion rule for `;`.** If `ℓ ∈ dom D` and no node in `Q` mentions ℓ
 (no `commit(ℓ, …)` in any continuation, including inside alternatives not
@@ -343,8 +420,17 @@ the same traversal, independently of the order in which BFS reaches nodes.
   `Ans(o)(w, σ)`.
 - **The seed only orders.** This follows from adequacy.
 - **Fairness.** Every node in `Q` is eventually stepped. Choice points
-  release one child per turn, so even a choice point with 2⁶⁴ alternatives
-  neither blocks the queue nor fills memory.
+  release one slot per turn, so even a choice point with 2⁶⁴ slots neither
+  blocks the queue nor fills memory. A rejected slot uses up a turn of its
+  choice point but no one else's.
+- **Fair order within a match.** For any plan, if π is a uniformly random
+  permutation, the answers of a single `set` are released in a uniformly
+  random order. *Proof:* a uniformly random permutation of `0 … N−1`, kept
+  only at the accepted indices, is a uniformly random order of those
+  indices, and `decode` maps them one-to-one onto the answers.
+- **Cost of a plan.** Releasing every answer takes N turns. The first
+  answer arrives after `(N + 1)/(A + 1)` turns on average, where A is the
+  number of answers.
 
 ### 7.5 What the seed does and does not guarantee
 
@@ -353,13 +439,24 @@ permutation (or a pseudorandom one, for large n), chosen independently of
 other choice points. The search is breadth-first, so shallower answers come
 first, and the seed orders answers that are at the same depth.
 
-**Uniformity is per choice point, not per answer.** For `A | B`, where `A`
-has 1 answer and `B` has 1000, the answer from `A` is released first half
-the time. Flattening nested operators (§3.2) makes each operator one choice
-point, which removes the bias that nesting would add. Within a single match,
-every answer is equally likely to be first when `(Op)` is used directly, but
-not when the `(Pick)` refinements are used (see §11, "Fair and efficient
-choice points").
+**Within a single `set`, the order is uniform over answers** (§7.4), for
+any plan. Exact plans cost nothing extra; relax-and-reject plans cost
+rejected slots, but are never less fair.
+
+**Why matching can't stay a sequence of small steps.** If each matching rule
+were a machine step, the answers of one match would sit at the ends of
+derivations of different lengths. BFS releases shallower answers first, so
+the order would depend on the shape of the derivation, which is exactly the
+1/48-vs-1/64 bias of the `(Pick)` cascade. No local rule at the choice
+points can undo that, because the answers come out of different subtrees at
+different times. Making `set` one step puts all of its answers at the same
+depth, so a single seeded permutation orders them.
+
+**Across choice points, uniformity is per choice point, not per answer.**
+For `A | B`, where `A` has 1 answer and `B` has 1000, the answer from `A` is
+released first half the time. Fixing this would mean counting the answers
+of whole programs, which is at least as hard as counting answers of a
+match.
 
 ---
 
@@ -400,7 +497,10 @@ choice points").
   Running the rounds in reverse inverts the permutation, which gives `rank`.
   A Feistel network with cycle-walking is an alternative.
 
-### 8.2 Unranking the alternatives of each rule
+### 8.2 Building blocks for plans
+
+Plans (§4.5) combine these. Each row numbers the alternatives of one rule
+of §4.3.
 
 | Rule | Alternatives | Alternative i |
 |---|---|---|
@@ -474,25 +574,9 @@ giving 8. The total is 56.
 
 **Open**
 
-- **Fair and efficient choice points.** Take `get ^u2  set {?x ?y} . ?r`,
-  which has 56 answers. "Without bias" means each of them should be equally
-  likely to be released first. There are three ways to search:
-  - **One `(Op)` choice point over every split.** Each of the 4 elements
-    goes to a non-empty subset of the 3 operands, so there are 7⁴ = 2401
-    alternatives, and 2345 of them fail. The 56 survivors come out in a
-    uniform order. *Fair but wasteful*; hopeless for `^u64`.
-  - **`(Pick.)` cascade.** Choose `?x` (8 alternatives), then `?y`. Nothing
-    is wasted, but the branches are uneven: one kind of branch for `?x` has
-    6 answers below it, the other has 8. An answer is released first with
-    probability 1/48 or 1/64, depending on its branch. *Efficient but
-    biased.*
-  - **One choice point over exactly the answers.** Count them
-    (4n(n−1) + 2n) and decode index i directly into (x, y, r). *Fair and
-    efficient*, but it needs a counting formula and an unranking procedure
-    for each pattern shape.
-
-  The question is whether the third option can be done for every pattern,
-  and if not, which patterns accept the bias or the waste.
+- **Better plans.** Which pattern shapes have exact plans beyond the ones
+  in §4.5? What is the best relaxation for a given pattern, and how good a
+  bound M can be found cheaply? When are approximate plans acceptable?
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`), and whether numbers are atoms.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
@@ -513,3 +597,12 @@ giving 8. The total is 56.
 - J. Black, P. Rogaway, "Ciphers with arbitrary finite domains" (2002).
 - A. Martelli, U. Montanari, "An efficient unification algorithm" (1982) —
   rule-based matching.
+- A. Nijenhuis, H. S. Wilf, *Combinatorial Algorithms* (1978) — ranking and
+  unranking by the recursive method.
+- D. Angluin, "Finding patterns common to a set of strings" (1980) — matching
+  non-linear list patterns is NP-complete.
+- D. Benanav, D. Kapur, P. Narendran, "Complexity of matching problems"
+  (1987) — matching modulo associativity and commutativity is NP-complete.
+- L. G. Valiant, "The complexity of computing the permanent" (1979).
+- M. Jerrum, A. Sinclair, E. Vigoda, "A polynomial-time approximation
+  algorithm for the permanent of a matrix with non-negative entries" (2004).
