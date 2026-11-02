@@ -42,13 +42,14 @@ c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
-           |  {u₁ ↦ v₁ … uₙ ↦ vₙ}             map,   n ≥ 0, keys distinct
 ```
 
-- **Empty collections exist:** `[]`, `{}` (the empty set) and `{↦}` (the empty
-  map, written this way here only to tell it apart from `{}`).
-- **Equality is extensional:** sets and maps are equal when they have the
-  same members or entries, however they are written or stored.
+- **Only sequences and sets.** Maps and other structures are built on top of
+  these (for example, a map as a set of `[key value]` pairs with distinct
+  keys) and are not part of the core semantics.
+- **Empty collections exist:** `[]` and `{}`.
+- **Equality is extensional:** sets are equal when they have the same
+  members, however they are written or stored.
 - **Sets can be intensional.** A set object may be given by a description
   instead of a listing, provided it supports the operations the rules use:
 
@@ -64,7 +65,7 @@ w ∈ Obj  ::=  a
 
 - **Canonical order.** There is a fixed total order on objects, used only as
   a reference for unranking. One choice is: numbers, then symbols, then
-  lists, then sets, then maps, with each group compared lexicographically.
+  lists, then sets, with each group compared lexicographically.
   The seeded permutations of §8 make the choice of order irrelevant to the
   answers.
 
@@ -79,7 +80,6 @@ x ∈ Var                                       ?x
 p ∈ Pat  ::=  a | c | x
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
-           |  {↦} | {p ↦ p}                   empty map,  singleton map
            |  p . p                           union
            |  p \. p                          disjoint union
 σ ∈ Sub  =  Var ⇀ Obj                         finite, always ground
@@ -91,7 +91,6 @@ p ∈ Pat  ::=  a | c | x
 |---|---|
 | `[p₁ … pₙ]` | `[p₁] . … . [pₙ]` |
 | `{p₁ … pₙ}` | `{p₁} . … . {pₙ}` |
-| `{k₁ ↦ v₁ … kₙ ↦ vₙ}` | `{k₁ ↦ v₁} . … . {kₙ ↦ vₙ}` |
 | `p₁ ⊙ p₂ ⊙ … ⊙ pₖ` | one k-ary node, where ⊙ is `.` or `\.` |
 
 `.` and `\.` are associative (§9), so nested uses of the **same** operator
@@ -103,14 +102,13 @@ Note that `{?x ?y}` is `{?x} . {?y}`, so it does **not** require
 
 ### 3.3 Union and disjoint union, by kind
 
-Disjointness is about **addresses**: positions for lists, elements for sets,
-keys for maps.
+Disjointness is about **addresses**: positions for lists, elements for
+sets.
 
 | Kind | Address | `p . q` builds | `p \. q` builds |
 |---|---|---|---|
 | list | position | catenation | catenation (positions never overlap) |
 | set | element | `A ∪ B` | `A ∪ B` if `A ∩ B = {}`, otherwise undefined |
-| map | key | union of entries; undefined if a shared key has different values | union if the key sets are disjoint, otherwise undefined |
 
 Both operands and the result must be of the same kind. Otherwise the
 result is undefined.
@@ -126,7 +124,6 @@ unbound, or when a build in §3.3 is undefined.
 σ(x)        = σ(x)                    if x ∈ dom σ
 σ([])       = []          σ([p])     = [σ(p)]
 σ({})       = {}          σ({p})     = {σ(p)}
-σ({↦})      = {↦}         σ({p ↦ q}) = {σ(p) ↦ σ(q)}
 σ(p ⊙ q)    = build⊙(σ(p), σ(q))      (§3.3)
 ```
 
@@ -162,10 +159,9 @@ For a k-ary flattened node, `splitₖ⊙(w)` is the set of k-tuples whose build 
 |---|---|---|---|---|
 | list | into one contiguous piece | C(n+k−1, k−1) | (same as `.`) | C(n+k−1, k−1) |
 | set | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
-| map | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
 
-For k = 2 this gives n + 1 for lists, 3ⁿ for `.` on sets and maps, and 2ⁿ
-for `\.` on sets and maps.
+For k = 2 this gives n + 1 for lists, 3ⁿ for `.` on sets, and 2ⁿ
+for `\.` on sets.
 
 **This is a requirement for any implementation:** an operator's split must
 contain every pair its build could have used, and nothing else. (The
@@ -187,8 +183,6 @@ applies.
 (Unit)    [p] ≐ [w],            E ; σ  ⇒  p ≐ w, E ; σ
 (Empty)   {} ≐ {},              E ; σ  ⇒  E ; σ
 (Single)  {p} ≐ {w},            E ; σ  ⇒  p ≐ w, E ; σ
-(EmptyM)  {↦} ≐ {↦},            E ; σ  ⇒  E ; σ
-(Entry)   {p ↦ q} ≐ {u ↦ v},    E ; σ  ⇒  p ≐ u, q ≐ v, E ; σ
 (Op)      p₁ ⊙ … ⊙ pₖ ≐ w,      E ; σ  ⇒  p₁ ≐ w₁, …, pₖ ≐ wₖ, E ; σ
                                            for each (w₁, …, wₖ) ∈ splitₖ⊙(w)
 ```
@@ -362,7 +356,10 @@ first, and the seed orders answers that are at the same depth.
 **Uniformity is per choice point, not per answer.** For `A | B`, where `A`
 has 1 answer and `B` has 1000, the answer from `A` is released first half
 the time. Flattening nested operators (§3.2) makes each operator one choice
-point, so within a single match every answer is equally likely to be first.
+point, which removes the bias that nesting would add. Within a single match,
+every answer is equally likely to be first when `(Op)` is used directly, but
+not when the `(Pick)` refinements are used (see §11, "Fair and efficient
+choice points").
 
 ---
 
@@ -409,8 +406,8 @@ point, so within a single match every answer is equally likely to be first.
 |---|---|---|
 | `\|` | 2 | arm i |
 | list `(Op)`, k-ary | C(n+k−1, k−1) | weak composition of n into k parts, via the combinatorial number system (stars and bars) |
-| set or map `\.`, k-ary | kⁿ | write i in base k; digit j says which operand gets the j-th element in canonical order |
-| set or map `.`, k-ary | (2ᵏ − 1)ⁿ | write i in base 2ᵏ − 1; digit d means the non-empty subset of operands with bitmask d + 1 |
+| set `\.`, k-ary | kⁿ | write i in base k; digit j says which operand gets the j-th element in canonical order |
+| set `.`, k-ary | (2ᵏ − 1)ⁿ | write i in base 2ᵏ − 1; digit d means the non-empty subset of operands with bitmask d + 1 |
 | `(Pick\.)` | \|S\| | `unrank i S` |
 | `(Pick.)` | 2·\|S\| | element `unrank (i div 2) S`; the parity of i says whether it stays in the remainder |
 
@@ -432,8 +429,8 @@ over sequencing: in general `(a ; b) c ≠ (a c) ; (b c)`.
 
 **Operators.**
 
-- `.` and `\.` are associative, with units `[]`, `{}` and `{↦}`.
-- On sets and maps both are commutative, and `.` is idempotent.
+- `.` and `\.` are associative, with units `[]` and `{}`.
+- On sets both are commutative, and `.` is idempotent.
 - On lists, `\.` and `.` are the same operation.
 
 ---
@@ -477,14 +474,26 @@ giving 8. The total is 56.
 
 **Open**
 
-- **Shape of choice points when operands constrain the split.** `(Op)`
-  generates every element of `splitₖ⊙(w)` and lets the failures be pruned.
-  The `(Pick)` rules generate only splits that can succeed. Ranking exactly
-  the consistent splits for arbitrary combinations of operands, so that
-  every answer of a match is equally likely to be first, is not yet worked
-  out.
-- **Surface syntax.** How to tell the empty map from the empty set, the map
-  literal syntax, the precedence of `.` vs `\.`, the syntax for types
+- **Fair and efficient choice points.** Take `get ^u2  set {?x ?y} . ?r`,
+  which has 56 answers. "Without bias" means each of them should be equally
+  likely to be released first. There are three ways to search:
+  - **One `(Op)` choice point over every split.** Each of the 4 elements
+    goes to a non-empty subset of the 3 operands, so there are 7⁴ = 2401
+    alternatives, and 2345 of them fail. The 56 survivors come out in a
+    uniform order. *Fair but wasteful*; hopeless for `^u64`.
+  - **`(Pick.)` cascade.** Choose `?x` (8 alternatives), then `?y`. Nothing
+    is wasted, but the branches are uneven: one kind of branch for `?x` has
+    6 answers below it, the other has 8. An answer is released first with
+    probability 1/48 or 1/64, depending on its branch. *Efficient but
+    biased.*
+  - **One choice point over exactly the answers.** Count them
+    (4n(n−1) + 2n) and decode index i directly into (x, y, r). *Fair and
+    efficient*, but it needs a counting formula and an unranking procedure
+    for each pattern shape.
+
+  The question is whether the third option can be done for every pattern,
+  and if not, which patterns accept the bias or the waste.
+- **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`), and whether numbers are atoms.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
   two descriptions.
