@@ -267,6 +267,84 @@ distinct elements, then one digit per element. For `get ^u2 set {?x ?y} . ?r`
 this gives 8 + 48 = 56. `doc/count.py` checks both formulas and the decoder
 against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
 
+**Exact plans for nested set patterns.** The pattern
+`p₁ ⊙ … ⊙ pₖ` (⊙ is `.` or `\.`) must be **linear**: no variable occurs
+twice. Each operand must be either a singleton `{qⱼ}`, where `qⱼ` is any
+pattern with its own plan (a variable, an atom, or another nested set
+pattern), or a rest variable. Say there are m singletons and v rest
+variables, and the object has n elements e₀ … eₙ₋₁ in canonical order.
+
+1. **Inner counts.** Compute `cⱼ(e) = count(qⱼ, e)` for every element and
+   singleton by calling the plan recursively. Because the pattern is
+   linear, once each singleton has its element, the number of answers is a
+   product of inner counts.
+2. **Walk the elements.** Each element decides which singletons it fills
+   (a set B) and which rest variables it goes into. Between elements, only
+   U, the set of singletons already filled, needs to be remembered.
+
+   | Operator | Element fills no singleton | Element fills the singletons in B ≠ ∅ |
+   |---|---|---|
+   | `.` | 2ᵛ − 1 ways (some non-empty set of rest variables) | 2ᵛ · ∏_{j∈B} cⱼ(e) |
+   | `\.` | v ways (exactly one rest variable) | cⱼ(e), and only if B = {j} |
+
+   ```
+   D[n][U] = 1 if U = all singletons, otherwise 0
+   D[i][U] = Σ_B  weight(eᵢ, B) · D[i+1][U ∪ B]        over B disjoint from U
+   N       = D[0][∅]
+   ```
+
+3. **Decode** with the same table. At each element, try the choices of B
+   in a fixed order and subtract each count `weight · D[i+1][U ∪ B]` until
+   the index falls inside one. Split the leftover index into digits: one for
+   the element's rest variables, and one per filled singleton j in base
+   cⱼ(e), which is the index of that singleton's inner answer. Decode the
+   inner answers recursively.
+
+*Example.* `set { {?a} . ?b } \. ?r` against `S = {{1 2} {3} {}}`: m = 1,
+v = 1, disjoint. The inner counts of `{?a} . ?b` are 0 for `{}`, 4 for
+`{1 2}` and 2 for `{3}`.
+
+| i | Element | D[i][∅] | D[i][{1}] |
+|---|---|---|---|
+| 3 | (end) | 0 | 1 |
+| 2 | `{3}` | 1·0 + 2·1 = 2 | 1 |
+| 1 | `{1 2}` | 1·2 + 4·1 = 6 | 1 |
+| 0 | `{}` | 1·6 + 0 = **6** | 1 |
+
+Decoding gives each of the 6 answers once:
+
+| i | `?a` | `?b` | `?r` |
+|---|---|---|---|
+| 0 | 3 | `{}` | `{{} {1 2}}` |
+| 1 | 3 | `{3}` | `{{} {1 2}}` |
+| 2 | 2 | `{1}` | `{{} {3}}` |
+| 3 | 2 | `{1 2}` | `{{} {3}}` |
+| 4 | 1 | `{2}` | `{{} {3}}` |
+| 5 | 1 | `{1 2}` | `{{} {3}}` |
+
+*Cost.* The table has n · 2ᵐ entries. Filling it takes about n · 3ᵐ steps
+for `.` and n · m · 2ᵐ for `\.`, plus the inner counts. That is polynomial
+in the size of the object and exponential only in the number of singletons
+in the pattern.
+
+*Shortcut for copies of one pattern.* When every singleton has the same
+inner counts c(e), as in `{?x ?y}`, only the number of filled singletons
+matters, and the table shrinks to n · m entries. In generating-function
+form, where `[tᵐ]` is the coefficient of tᵐ:
+
+```
+.  :   N = m! · [tᵐ] ∏ₑ ( (2ᵛ − 1) + 2ᵛ (exp(c(e)·t) − 1) )
+\. :   N = m! · [tᵐ] ∏ₑ ( v + c(e)·t )
+```
+
+With c = 1 everywhere this gives the formulas in the table above (56 for
+`{?x ?y} . ?r` on 4 elements). For `\.` it is m! times an elementary
+symmetric polynomial of the inner counts.
+
+`doc/nested.py` checks the table and decoder against brute-force
+enumeration on 3000 random nested patterns and objects. `doc/egf.py`
+checks the shortcut against the table.
+
 **No efficient exact plans in general.**
 
 - *Non-linear patterns* (a variable occurring twice): deciding whether
@@ -277,7 +355,9 @@ against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
   matrix as a list-shaped element of S, and let `pⱼ` match the lists with a
   1 in column j, using fresh variables everywhere else. Then
   `{p₁} \. … \. {pₙ}` has one answer per perfect matching, so N is the
-  matrix's permanent (Valiant 1979).
+  matrix's permanent (Valiant 1979). This needs a pattern with as many
+  singletons as the object has elements. For a fixed pattern, the nested
+  plan above is polynomial in the size of the object.
 
 **Relax-and-reject plans.** These work for any pattern:
 1. Replace each element pattern `qⱼ` inside a singleton by a fresh variable
@@ -294,7 +374,7 @@ over every `(Op)` split is the crudest relax-and-reject plan.
 
 | Tier | When | Acceptance rate |
 |---|---|---|
-| exact | linear list patterns; set shapes with a closed form | 1 |
+| exact | linear list patterns; linear nested set patterns (cost exponential in the number of singletons) | 1 |
 | relax and reject | everything | `\|match\| / (Nᵣ · M)` |
 | approximate (optional) | permanent-like cases | approximately uniform (Jerrum, Sinclair & Vigoda 2004) |
 
@@ -636,8 +716,11 @@ giving 8. The total is 56.
 
 **Open**
 
-- **Better plans.** Which pattern shapes have exact plans beyond the ones
-  in §4.5? What is the best relaxation for a given pattern, and how good a
+- **Better plans.** Exact plans for constant set operands (e.g.
+  `{1} . ?r`, where the constant's elements are forced into that operand)
+  and for mixed operators within one level (e.g. `({?a} \. ?b) . ?c`, where
+  an operand matches a subset rather than one element). Which other pattern
+  shapes have exact plans? What is the best relaxation for a given pattern, and how good a
   bound M can be found cheaply? When are approximate plans acceptable?
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`), and whether numbers are atoms.
