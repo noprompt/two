@@ -492,7 +492,7 @@ permanent-shaped set pattern.
 ```
 o ∈ Op  ::=  get p          replace the object with σ(p)
           |  set p          match the object against p, extending σ
-          |  nop            pass the object through unchanged
+          |  nop p          pass the object through unchanged; p is a comment and is never evaluated
           |  o o            sequence: the second runs on the first's results
           |  o | o          both: every answer of either arm
           |  o ; o          soft cut: the left arm's answers if it has any, otherwise the right arm's
@@ -562,7 +562,7 @@ the runtime matches the output (for example `set [?/out ?/new]` after
 rules can recurse it cannot decide them in general.
 
 ```
-@mut   { new { nop }               set { set [?/in ?/cur]  get ?/in }         get { set ?/v  get [?/v ?/v] } }
+@mut   { new { nop "the state is the value" }  set { set [?/in ?/cur]  get ?/in }         get { set ?/v  get [?/v ?/v] } }
 @fifo  { new { set ?/v  get [?/v] } set { set [?/in ?/q]   get ?/q . [?/in] } get { set [?/v] . ?/q  get [?/v ?/q] } }
 @count { new { get 1 }             set { set [?/in ?/n]    get ?/n . 1 }      get { set ?/n  get [?/n ?/n] } }
 ```
@@ -660,7 +660,7 @@ Ans(set p)(w, σ)    =  ⟦(w, σ′) | σ′ ∈ match(p, w, σ)⟧
 Ans(o₁ o₂)(w, σ)    =  Σ over (w′, σ′) ∈ Ans(o₁)(w, σ) of Ans(o₂)(w′, σ′)
 Ans(o₁ | o₂)(w, σ)  =  Ans(o₁)(w, σ) + Ans(o₂)(w, σ)
 Ans(o₁ ; o₂)(w, σ)  =  Ans(o₁)(w, σ)                     if non-empty, otherwise Ans(o₂)(w, σ)
-Ans(nop)(w, σ)      =  ⟦(w, σ)⟧
+Ans(nop p)(w, σ)    =  ⟦(w, σ)⟧
 Ans(( o ))(w, σ)    =  Ans(o)(w, σ)
 Ans({ o })(w, σ)    =  ⟦(w′, σ) | (w′, σ′) ∈ Ans(o)(w, ∅)⟧
 Ans(exe f)(w, σ)    =  Ans(Δ(f))(w, σ)                   for a { } body this is the block rule
@@ -731,7 +731,7 @@ failed.
                                                            f(j) = [⟨pass, w, decode(j), κ⟩α·j]  if decode(j) ≠ ⊥
                                                            f(j) = []                            otherwise
 
-⟨nop, w, σ, κ⟩α             ↦  [⟨pass, w, σ, κ⟩α]
+⟨nop p, w, σ, κ⟩α           ↦  [⟨pass, w, σ, κ⟩α]
 ⟨( o ), w, σ, κ⟩α           ↦  [⟨o, w, σ, κ⟩α]
 ⟨{ o }, w, σ, κ⟩α           ↦  [⟨o, w, ∅, restore(σ, κ)⟩α]
 ⟨pass, w, σ′, restore(σ, κ)⟩α ↦ [⟨pass, w, σ, κ⟩α]
