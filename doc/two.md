@@ -8,12 +8,14 @@ bias**:
 - *Without bias*: the search is breadth-first, and a seed decides only the
   order in which alternatives are tried. It never adds or removes answers.
 
-This document fixes the core: objects, patterns, `get`/`set`, sequencing,
-`|` and `;`. Definitions (`def`/`exe`), weights, random committed choice,
-collecting answers, and special variables are deferred (§11).
+This document fixes the core: objects, patterns, `get`/`set`, control
+(`|`, `;`, blocks, `exe`), custom variables, and declarations (modules,
+words, symbols). Weights, random committed choice, collecting answers and
+floats are deferred, and the open questions are collected in §11.
 
 Notation is plain Unicode so it renders anywhere. Surface syntax is
-provisional; where it is undecided, the abstract syntax is used.
+provisional; where it is undecided, the abstract syntax is used. Items marked
+*(proposed)* have been suggested but not yet confirmed.
 
 ---
 
@@ -21,8 +23,9 @@ provisional; where it is undecided, the abstract syntax is used.
 
 1. **Small core.** Patterns are built from a few constructors. Longer forms
    are abbreviations that expand into the core and add no rules.
-2. **One sort.** Variables only ever stand for objects. Objects never
-   contain variables.
+2. **One sort.** `?` variables only ever stand for objects, and objects
+   never contain variables. Custom variables (§5.3) hold state, but only
+   through a protocol of ordinary controls.
 3. **Matching is the inverse of construction.** `set p` produces exactly
    the substitutions under which `get p` would rebuild the current object
    (§4).
@@ -33,19 +36,37 @@ provisional; where it is undecided, the abstract syntax is used.
    (§4.5).
 5. **The seed orders, it never selects.** For every seed, a program
    produces the same multiset of answers (§7.4).
+6. **Three layers, one job each.** Patterns build and match, controls run,
+   declarations name. There are no conjunction or disjunction patterns: logic
+   lives in controls, at the cost of more lines and the gain of simpler
+   semantics. Definitions live only in the declaration layer.
+7. **No booleans.** Success and failure are the truth values. Comparison
+   comes from matching: equality from `set`, order from `.` (and from `max`,
+   if adopted; §3.3).
 
 ---
 
 ## 2. Objects
 
 ```
-a ∈ Atom  =  Sym ∪ ℕ                         symbols and natural numbers
+a ∈ Atom  =  Sym ∪ Num                       symbols and numbers
 c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
 ```
 
+- **Symbols belong to a module.** `Sym = Path × Name`. `:true` written
+  inside module `json` is the symbol `json:true`, which is different from
+  `yaml:true` (§5.4).
+- **Numbers have a fixed number of bits.** Every number belongs to some
+  `^uₙ = {0, …, 2ⁿ − 1}`, so every type is finite. Equality ignores width:
+  `get 2^u2  set 2^u3` succeeds. Where the width lives is open (§11).
+- **Strings** *(proposed)* are shorthand for lists of character codes:
+  `"true"` is `[116 114 117 101]`. Whether the codes are bytes or code points
+  is open.
+- **Floats** are deferred: `f64` is a finite set, but float addition is not
+  associative and NaN ≠ NaN, so it cannot be `.`.
 - **Only sequences and sets.** Maps and other structures are built on top of
   these (for example, a map as a set of `[key value]` pairs with distinct
   keys) and are not part of the core semantics.
@@ -66,8 +87,9 @@ w ∈ Obj  ::=  a
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
 - **Canonical order.** There is a fixed total order on objects, used only as
-  a reference for unranking. One choice is: numbers, then symbols, then
-  lists, then sets, with each group compared lexicographically.
+  a reference for unranking. One choice is: numbers, then symbols (by path,
+  then name), then lists, then sets, with each group compared
+  lexicographically.
   The seeded permutations of §8 make the choice of order irrelevant to the
   answers.
 
@@ -78,7 +100,7 @@ w ∈ Obj  ::=  a
 ### 3.1 Core patterns
 
 ```
-x ∈ Var                                       ?x
+x ∈ Var                                       ?/x   (the built-in kind ?)
 p ∈ Pat  ::=  a | c | x
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
@@ -86,6 +108,10 @@ p ∈ Pat  ::=  a | c | x
            |  p \. p                          disjoint union
 σ ∈ Sub  =  Var ⇀ Obj                         finite, always ground
 ```
+
+Patterns may also contain custom variables `@K/i` (§5.3). Before matching
+or building, each occurrence is replaced by a fresh `?` variable, so this
+section and §4 only ever deal with `?` variables.
 
 ### 3.2 Abbreviations
 
@@ -99,8 +125,8 @@ p ∈ Pat  ::=  a | c | x
 are flattened into a single k-ary node. Mixing `.` and `\.` in one
 expression needs parentheses until precedence is decided.
 
-Note that `{?x ?y}` is `{?x} . {?y}`, so it does **not** require
-`?x ≠ ?y`. Because `{1 1} = {1}`, `x = y` is a legitimate solution.
+Note that `{?/x ?/y}` is `{?/x} . {?/y}`, so it does **not** require
+`?/x ≠ ?/y`. Because `{1 1} = {1}`, `x = y` is a legitimate solution.
 
 ### 3.3 Union and disjoint union, by kind
 
@@ -111,9 +137,25 @@ sets.
 |---|---|---|---|
 | list | position | catenation | catenation (positions never overlap) |
 | set | element | `A ∪ B` | `A ∪ B` if `A ∩ B = {}`, otherwise undefined |
+| number | (a number n is a list of n identical items) | `+`, undefined on overflow | the same as `.` |
 
 Both operands and the result must be of the same kind. Otherwise the
 result is undefined.
+
+**Numbers behave like lists.** Under `+`, ℕ is the free monoid on one
+generator, so every count and plan for lists applies to numbers: `set ?/x . 1`
+against n gives n − 1 (and fails on 0), and `set ?/x . ?/y` has n + 1 answers.
+Overflow makes `get` fail, just as an overlap makes `\.` fail.
+
+**Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly when
+x ≤ y, binding d = y − x. *(Proposed)* `max` as a further operator on
+numbers: associative, commutative, idempotent, with unit 0, so it is to
+numbers what `∪` is to sets. `max(x₁ … xₖ) = n` has (n+1)ᵏ − nᵏ answers,
+with an exact plan: group the answers by the first position holding n.
+
+**Admissible operators.** An operator is admissible only if every object has
+finitely many ways of being built by it. Because every type is finite, this
+always holds; what matters in practice is how many ways there are.
 
 ### 3.4 Substitution
 
@@ -206,7 +248,7 @@ alternatives that are sure to fail:
 ```
 
 `(Pick\.)` with a seeded order is a lazy Fisher–Yates shuffle: recursing on
-`?rest` produces the elements of `S` in a seeded random order.
+`?/rest` produces the elements of `S` in a seeded random order.
 
 ### 4.4 Properties to prove
 
@@ -249,8 +291,8 @@ such that `decode` is a bijection from the accepted indices
 
 | Pattern, against an n-element set or length-n list | N |
 |---|---|
-| `{?x₁} . … . {?xₘ} . ?r₁ . … . ?rᵥ` | Σₖ S(m,k) · n⁽ᵏ⁾ · (2ᵛ − 1)ⁿ⁻ᵏ · 2ᵛᵏ |
-| `{?x₁} \. … \. {?xₘ} \. ?r₁ \. … \. ?rᵥ` | n⁽ᵐ⁾ · vⁿ⁻ᵐ |
+| `{?/x₁} . … . {?/xₘ} . ?/r₁ . … . ?/rᵥ` | Σₖ S(m,k) · n⁽ᵏ⁾ · (2ᵛ − 1)ⁿ⁻ᵏ · 2ᵛᵏ |
+| `{?/x₁} \. … \. {?/xₘ} \. ?/r₁ \. … \. ?/rᵥ` | n⁽ᵐ⁾ · vⁿ⁻ᵐ |
 | any *linear* list pattern (no repeated variable) | a table computed over (operand, position), in polynomial time |
 
 Derivation of the first row: group the answers by k, the number of distinct
@@ -263,7 +305,7 @@ values among the x's. Then:
 
 `decode` follows the same steps: find k by subtracting group sizes, then
 decode a set partition (a restricted growth string), then a sequence of
-distinct elements, then one digit per element. For `get ^u2 set {?x ?y} . ?r`
+distinct elements, then one digit per element. For `get ^u2 set {?/x ?/y} . ?/r`
 this gives 8 + 48 = 56. `doc/count.py` checks both formulas and the decoder
 against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
 
@@ -300,8 +342,8 @@ variables, and the object has n elements e₀ … eₙ₋₁ in canonical order.
    cⱼ(e), which is the index of that singleton's inner answer. Decode the
    inner answers recursively.
 
-*Example.* `set { {?a} . ?b } \. ?r` against `S = {{1 2} {3} {}}`: m = 1,
-v = 1, disjoint. The inner counts of `{?a} . ?b` are 0 for `{}`, 4 for
+*Example.* `set { {?/a} . ?/b } \. ?/r` against `S = {{1 2} {3} {}}`: m = 1,
+v = 1, disjoint. The inner counts of `{?/a} . ?/b` are 0 for `{}`, 4 for
 `{1 2}` and 2 for `{3}`.
 
 | i | Element | D[i][∅] | D[i][{1}] |
@@ -313,7 +355,7 @@ v = 1, disjoint. The inner counts of `{?a} . ?b` are 0 for `{}`, 4 for
 
 Decoding gives each of the 6 answers once:
 
-| i | `?a` | `?b` | `?r` |
+| i | `?/a` | `?/b` | `?/r` |
 |---|---|---|---|
 | 0 | 3 | `{}` | `{{} {1 2}}` |
 | 1 | 3 | `{3}` | `{{} {1 2}}` |
@@ -328,7 +370,7 @@ in the size of the object and exponential only in the number of singletons
 in the pattern.
 
 *Shortcut for copies of one pattern.* When every singleton has the same
-inner counts c(e), as in `{?x ?y}`, only the number of filled singletons
+inner counts c(e), as in `{?/x ?/y}`, only the number of filled singletons
 matters, and the table shrinks to n · m entries. In generating-function
 form, where `[tᵐ]` is the coefficient of tᵐ:
 
@@ -338,7 +380,7 @@ form, where `[tᵐ]` is the coefficient of tᵐ:
 ```
 
 With c = 1 everywhere this gives the formulas in the table above (56 for
-`{?x ?y} . ?r` on 4 elements). For `\.` it is m! times an elementary
+`{?/x ?/y} . ?/r` on 4 elements). For `\.` it is m! times an elementary
 symmetric polynomial of the inner counts.
 
 `doc/nested.py` checks the table and decoder against brute-force
@@ -382,24 +424,24 @@ over every `(Op)` split is the crudest relax-and-reject plan.
 
 ```
 object:   S = {[1 2]  [3]  []}
-pattern:  set {?x . ?y} \. ?r
+pattern:  set {?/x . ?/y} \. ?/r
 ```
 
-Pick one element of S, split it into `?x . ?y`, and let `?r` be the other
+Pick one element of S, split it into `?/x . ?/y`, and let `?/r` be the other
 elements. The true answers: `[]` splits 1 way, `[1 2]` splits 3 ways and `[3]`
 splits 2 ways, so there are **6**.
 
-1. **Relax.** Replace `?x . ?y` with a fresh `?z`. The relaxed pattern
-   `{?z} \. ?r` has an exact plan (m = 1, v = 1) with Nᵣ = 3·1² = 3.
-   `decodeᵣ(r)` sets `?z` to the r-th element in canonical order (`[]`,
-   `[1 2]`, `[3]`) and `?r` to the other two. The leftover equation is
-   `?x . ?y ≐ z`.
-2. **Bound.** `?x . ?y ≐ z` has |z| + 1 answers. The longest list in S has
+1. **Relax.** Replace `?/x . ?/y` with a fresh `?/z`. The relaxed pattern
+   `{?/z} \. ?/r` has an exact plan (m = 1, v = 1) with Nᵣ = 3·1² = 3.
+   `decodeᵣ(r)` sets `?/z` to the r-th element in canonical order (`[]`,
+   `[1 2]`, `[3]`) and `?/r` to the other two. The leftover equation is
+   `?/x . ?/y ≐ z`.
+2. **Bound.** `?/x . ?/y ≐ z` has |z| + 1 answers. The longest list in S has
    length 2, so **M = 3**. This is computed from S without solving anything.
 3. **Number the slots.** N = Nᵣ · M = 9. Slot j means `(r, t) = divmod(j, 3)`:
    the t-th answer of the leftover equation, ordered by where the cut falls.
 
-   | j | r | t | `?z` | `?x` | `?y` | `?r` | |
+   | j | r | t | `?/z` | `?/x` | `?/y` | `?/r` | |
    |---|---|---|---|---|---|---|---|
    | 0 | 0 | 0 | `[]` | `[]` | `[]` | `{[1 2] [3]}` | ✓ |
    | 1 | 0 | 1 | `[]` | | | | ⊥ (only 1 split) |
@@ -412,7 +454,7 @@ splits 2 ways, so there are **6**.
    | 8 | 2 | 2 | `[3]` | | | | ⊥ |
 
    Six slots are accepted and three rejected, so the acceptance rate is
-   6/9. `?z` is scaffolding and is dropped from the answers. The plan law
+   6/9. `?/z` is scaffolding and is dropped from the answers. The plan law
    holds: an answer fixes z = x ++ y, which fixes r, and the position of the
    cut fixes t.
 4. **Run.** `set` opens `choose(9, f, π, 0)` (§7.2). For example, with
@@ -426,11 +468,11 @@ splits 2 ways, so there are **6**.
 **The role of M.**
 
 - **M too small breaks the plan law.** With M = 2, slot (1, 2) does not
-  exist, so `?x = [1 2], ?y = []` is never produced.
+  exist, so `?/x = [1 2], ?/y = []` is never produced.
 - **M too large costs turns but not fairness.** With M = 10, N = 30 and the
   acceptance rate is 6/30. The order is still uniform.
 - **Elements that cannot match at all** are rejected in all of their M
-  slots. If the element pattern were `[?a ?b]`, every slot for `[]` and
+  slots. If the element pattern were `[?/a ?/b]`, every slot for `[]` and
   `[3]` would be ⊥.
 
 **When relax-and-reject is needed.** This example also has a cheap exact
@@ -443,18 +485,166 @@ permanent-shaped set pattern.
 
 ---
 
-## 5. Control
+## 5. Control, scope and declarations
+
+### 5.1 Controls
 
 ```
 o ∈ Op  ::=  get p          replace the object with σ(p)
           |  set p          match the object against p, extending σ
+          |  nop            pass the object through unchanged
           |  o o            sequence: the second runs on the first's results
           |  o | o          both: every answer of either arm
           |  o ; o          soft cut: the left arm's answers if it has any, otherwise the right arm's
+          |  ( o )          grouping; means exactly o
+          |  { o }          block: o runs in a fresh scope (§5.2)
+          |  exe f          call the word f, which must be a literal name (§5.4)
 ```
 
 `|` and `;` are associative, and so is sequencing. `;` is deterministic: the
 left arm always has priority. Random committed choice is deferred (§11).
+
+`;` gives "if this matches, do it, otherwise do that", but there is no
+standalone negation: nothing turns success into failure.
+
+In a control position `{ … }` is a block; in a pattern position (after
+`get` or `set`) it is a set. The grammar always knows which, so this is not
+an ambiguity, though the surface syntax may add modifiers later.
+
+### 5.2 Blocks and calls
+
+`{ o }` runs `o` on the same object with an **empty** substitution. On each
+answer, it keeps that answer's object and restores the outer substitution.
+Only the object crosses the boundary, so a block behaves like a function
+call: the object is both argument and return value. Several values travel as
+a list: `get [?/x ?/y] { set [?/a ?/b] … }`.
+
+```
+get 1  set ?/x  { get ?/x }          fails: ?/x is not in scope inside the block
+get 1  set ?/x  { get 2 }  get ?/x   succeeds with 1: the outer ?/x is restored
+```
+
+**Duplicate answers are kept.** Bindings are discarded at the boundary but
+derivations are not, so `get [1 2]  { set ?/a . ?/b  get 1 }` yields the
+object 1 three times. Throwing duplicates away would hide answers.
+
+`exe f` runs the body of the word `f` (§5.4):
+
+| Word | `exe` behaves like |
+|---|---|
+| `.f { o }` | a function call: `o` runs as a block |
+| `.f ( o )` *(proposed)* | a jump or loop: `o` runs in the caller's scope |
+
+A `( )` word shares the caller's `?` variables, and those bind only once, so
+a loop cannot keep its state in them. How loop state should work is open
+(§11); custom variables (§5.3) are the natural candidate.
+
+### 5.3 Custom variables
+
+Every variable is written `kind/name`. `?` is the only built-in kind: it
+binds once, and every later use compares. **Equality is primitive.** It
+cannot be defined in Two, because any definition would itself need a
+repeated `?` variable.
+
+A custom kind `@K` is declared with three rules (§5.4), and `@K/name` names
+an instance of it:
+
+| Rule | Object in | Object out | Runs |
+|---|---|---|---|
+| `new` | the incoming value | the initial state | on the first `set` of an instance (instead of `set`) |
+| `set` | `[incoming current]` | the new state | on every later `set` |
+| `get` | the current state | `[out new]` | on every `get`; a `get` before any `set` fails |
+
+Each rule runs as a block, may fail, and may have several answers (each one
+a separate branch). A rule whose output has the wrong shape fails, because
+the runtime matches the output (for example `set [?/out ?/new]` after
+`get`). An analyzer can warn about wrong shapes ahead of time, but since
+rules can recurse it cannot decide them in general.
+
+```
+@mut   { new { nop }               set { set [?/in ?/cur]  get ?/in }         get { set ?/v  get [?/v ?/v] } }
+@fifo  { new { set ?/v  get [?/v] } set { set [?/in ?/q]   get ?/q . [?/in] } get { set [?/v] . ?/q  get [?/v ?/q] } }
+@count { new { get 1 }             set { set [?/in ?/n]    get ?/n . 1 }      get { set ?/n  get [?/n ?/n] } }
+```
+
+```
+get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]     the queue a holds [1 2 3]
+get [@fifo/a @fifo/a]                          → [1 2]; a lifo would give [3 2]
+```
+
+**How custom variables enter a pattern.** State lives in σ, keyed by the
+instance, so blocks reset instances just as they reset `?` variables.
+Occurrences are processed **from left to right**:
+
+- **`set p`.** Replace every occurrence with its own fresh `?` variable.
+  Repeated occurrences get separate variables, because a second occurrence
+  means "write again", not "must be equal". Run the plan for the resulting
+  pure pattern. For each released answer, run the `new` or `set` rule of
+  each occurrence in order, passing the state along. If a rule fails, that
+  answer is rejected, just like a rejected slot in a relax-and-reject plan.
+- **`get p`.** Run the `get` rule of each occurrence in order, bind the
+  values to fresh `?` variables, then build the pattern.
+
+```
+set, at an occurrence @K/i with incoming value u:
+    i ∉ dom σ   →  s′ ∈ Ans({ new_K })(u, ∅)
+    i ∈ dom σ   →  s′ ∈ Ans({ set_K })([u σ(i)], ∅)
+    then σ[i ↦ s′]
+
+get, at an occurrence @K/i:
+    i ∉ dom σ   →  fail
+    i ∈ dom σ   →  [out s′] ∈ Ans({ get_K })(σ(i), ∅);  the value is out, then σ[i ↦ s′]
+```
+
+The rules run as ordinary machine threads, not inside the single `set` step,
+because a rule may call `exe` and recurse (§7.2).
+
+Custom kinds need not satisfy the get/set laws of §9. A kind is
+*well-behaved* when setting then getting returns the value set, and getting
+then setting leaves the state unchanged (the lens laws). `@mut` is
+well-behaved; `@fifo` deliberately is not.
+
+### 5.4 Declarations, modules and names
+
+A program contains only declarations. Nothing executes at the top level.
+
+```
+program ::= module*
+module  ::= m { decl* }                                     a bare name declares a module
+decl    ::= module                                          nested module
+          | .f { o }                                        word with a function body
+          | .f ( o )                                        word that runs in the caller's scope (proposed)
+          | @K { new { o }  set { o }  get { o } }           custom variable kind
+```
+
+**Names.** Words and symbols are separate namespaces with separate
+separators:
+
+| Written | Meaning |
+|---|---|
+| `json { .parse { … } }` | declares the word `json.parse` |
+| `exe .parse` inside `json`; `exe json.parse` anywhere | calls it |
+| `:true` inside `json`; `json:true` anywhere | the symbol (json, true), an atom |
+
+Words are never data: `exe` takes only a literal word, so every call can be
+resolved before the program runs. A word and a symbol may share a name
+(`json.string` and `json:string`) without being related.
+
+**Rules.** The definitions Δ are fixed before anything runs, so they never
+differ between threads. Defining the same name twice in one module is a
+static error.
+
+*Proposed:*
+- the words in a module can see each other in any order, so mutual
+  recursion needs nothing special;
+- nested modules use `/` for path segments: `json { util { .escape { … } } }`
+  declares `json/util.escape`;
+- references are relative to the current module, and are looked up there
+  first, then in each enclosing module; a leading `/` makes a reference
+  absolute, as in `exe /json/util.escape` or `/json/util:quote`.
+
+Formally, a word and a symbol are each a pair (path, name), kept in separate
+tables, and the sigils above are provisional surface syntax for them.
 
 ---
 
@@ -470,11 +660,31 @@ Ans(set p)(w, σ)    =  ⟦(w, σ′) | σ′ ∈ match(p, w, σ)⟧
 Ans(o₁ o₂)(w, σ)    =  Σ over (w′, σ′) ∈ Ans(o₁)(w, σ) of Ans(o₂)(w′, σ′)
 Ans(o₁ | o₂)(w, σ)  =  Ans(o₁)(w, σ) + Ans(o₂)(w, σ)
 Ans(o₁ ; o₂)(w, σ)  =  Ans(o₁)(w, σ)                     if non-empty, otherwise Ans(o₂)(w, σ)
+Ans(nop)(w, σ)      =  ⟦(w, σ)⟧
+Ans(( o ))(w, σ)    =  Ans(o)(w, σ)
+Ans({ o })(w, σ)    =  ⟦(w′, σ) | (w′, σ′) ∈ Ans(o)(w, ∅)⟧
+Ans(exe f)(w, σ)    =  Ans(Δ(f))(w, σ)                   for a { } body this is the block rule
 ```
 
-Without recursion, every program in the core terminates and every `Ans` is
-finite. Recursion (§11) will need fixpoints, and because `;` is not monotone
-it will need care there.
+Patterns with custom variables follow §5.3.
+
+**Recursion.** With `exe`, programs can recurse, and then these equations no
+longer pin down `Ans`. Because `;` is not monotone, they can have no least
+solution:
+
+```
+.p { exe .p ; get 1 }
+```
+
+The equation says `Ans(p)` equals itself if that is non-empty, and `{1}`
+otherwise. `{1}` satisfies it, but so does `{2}`, or any other non-empty
+set. The machine does something definite: `exe .p` recurses forever without
+an answer, so the right arm never runs and `p` has no answers.
+
+So **the meaning of a program is defined by the machine**: the answers it
+emits in finite time. The equations above become lemmas that hold for
+programs without recursion, where every program terminates and every `Ans`
+is finite.
 
 ---
 
@@ -484,6 +694,8 @@ it will need care there.
 
 ```
 κ ∈ Cont   ::=  halt | then(o, κ) | commit(ℓ, κ)
+             |  restore(σ, κ)                     leave a block
+             |  store(i, w, κ) | load(i, x, w, κ)   finish a custom variable's set or get rule
 θ ∈ Thread ::=  ⟨o, w, σ, κ⟩α                    run o on object w
              |  ⟨pass, w, σ, κ⟩α                 return (w, σ) to κ
 ν ∈ Node   ::=  θ
@@ -519,10 +731,32 @@ failed.
                                                            f(j) = [⟨pass, w, decode(j), κ⟩α·j]  if decode(j) ≠ ⊥
                                                            f(j) = []                            otherwise
 
+⟨nop, w, σ, κ⟩α             ↦  [⟨pass, w, σ, κ⟩α]
+⟨( o ), w, σ, κ⟩α           ↦  [⟨o, w, σ, κ⟩α]
+⟨{ o }, w, σ, κ⟩α           ↦  [⟨o, w, ∅, restore(σ, κ)⟩α]
+⟨pass, w, σ′, restore(σ, κ)⟩α ↦ [⟨pass, w, σ, κ⟩α]
+⟨exe f, w, σ, κ⟩α           ↦  [⟨Δ(f), w, σ, κ⟩α]          a { } body then resets σ by the block rule
+
 ⟨pass, w, σ, halt⟩α         ↦  []                          and emit the answer (w, σ)
 
 choose(n, f, π, i)α         ↦  f(π(i)) · [choose(n, f, π, i+1)α]   if i < n
                             ↦  []                                   if i = n
+```
+
+**Custom variables.** `set p` with custom occurrences i₁ … iₖ (left to
+right) runs as `set p′  write(i₁, x₁) … write(iₖ, xₖ)`, where `p′` replaces
+each occurrence with a fresh `?` variable xⱼ. `get p` runs as
+`read(i₁, x₁) … read(iₖ, xₖ)  get p′`. Here `write` and `read` are internal
+controls, and `K` is the kind of instance i:
+
+```
+⟨write(i, x), w, σ, κ⟩α        ↦  [⟨{ new_K }, σ(x), σ, store(i, w, κ)⟩α]              if i ∉ dom σ
+                               ↦  [⟨{ set_K }, [σ(x) σ(i)], σ, store(i, w, κ)⟩α]      if i ∈ dom σ
+⟨pass, s′, σ, store(i, w, κ)⟩α ↦  [⟨pass, w, σ[i ↦ s′], κ⟩α]
+
+⟨read(i, x), w, σ, κ⟩α         ↦  []                                                   if i ∉ dom σ
+                               ↦  [⟨{ get_K }, σ(i), σ, load(i, x, w, κ)⟩α]           if i ∈ dom σ
+⟨pass, r, σ, load(i, x, w, κ)⟩α ↦ [⟨pass, w, σ[x ↦ out][i ↦ s′], κ⟩α]   if r = [out s′], otherwise []
 ```
 
 **`set` is a single step.** Matching is no longer carried out by the
@@ -664,6 +898,20 @@ get p  set p   ≡  get p        (when σ(p) is defined, match(p, σ(p), σ) = {
 set p  get p   ≡  set p        (after matching, σ′(p) = w, so get rebuilds the same object)
 ```
 
+These hold when every variable in `p` is a `?` variable. With custom
+variables they hold only for well-behaved kinds (§5.3).
+
+**Blocks.**
+
+| Law | Holds? |
+|---|---|
+| `{ { o } } ≡ { o }` | yes |
+| `{ o₁ \| o₂ } ≡ { o₁ } \| { o₂ }` | yes |
+| `{ o₁ ; o₂ } ≡ { o₁ } ; { o₂ }` | yes: `{ o₁ }` has answers exactly when `o₁` does |
+| `{ o₁ o₂ } ≡ { o₁ } { o₂ }` | **no**: `o₂` sees `o₁`'s bindings only inside one block |
+| `{ get p } ≡ get p` | only if `p` has no variables |
+| `( o ) ≡ o` | yes, by definition |
+
 **Control.** Sequencing is associative. `|` is associative and commutative
 on multisets of answers. Sequencing distributes over `|` on both sides.
 `;` is associative but not commutative, and it does **not** distribute
@@ -682,15 +930,20 @@ over sequencing: in general `(a ; b) c ≠ (a c) ; (b c)`.
 | Program | Answers |
 |---|---|
 | `get 1 \| get 2` | object 1; object 2 |
-| `(get [1] set [?x]) ; get 2` | `?x = 1` (the right arm never runs) |
-| `get [1 2 3]  set ?x . [?y] . ?z` | 3: one per position of `?y` |
-| `get ^u2  set {?x} \. ?r` | 4: each element once, `?r` = the rest |
-| `get ^u2  set {?x} . ?r` | 8: each element twice, once with `?r = ^u2 ∖ {x}` and once with `?r = ^u2` |
-| `get ^u2  set {?x} \. {?y} \. ?r` | 12: ordered pairs with `x ≠ y` |
-| `get ^u2  set {?x ?y} . ?r` | 56: in general 4n(n−1) + 2n, including the 2n answers with `x = y` |
-| `set ?w  get {?w} . ^u2  set ^u2` | succeeds iff the object is a member of u2; one membership check, no search |
+| `(get [1] set [?/x]) ; get 2` | `?/x = 1` (the right arm never runs) |
+| `get [1 2 3]  set ?/x . [?/y] . ?/z` | 3: one per position of `?/y` |
+| `get ^u2  set {?/x} \. ?/r` | 4: each element once, `?/r` = the rest |
+| `get ^u2  set {?/x} . ?/r` | 8: each element twice, once with `?/r = ^u2 ∖ {x}` and once with `?/r = ^u2` |
+| `get ^u2  set {?/x} \. {?/y} \. ?/r` | 12: ordered pairs with `x ≠ y` |
+| `get ^u2  set {?/x ?/y} . ?/r` | 56: in general 4n(n−1) + 2n, including the 2n answers with `x = y` |
+| `set ?/w  get {?/w} . ^u2  set ^u2` | succeeds iff the object is a member of u2; one membership check, no search |
+| `get ?/y  set ?/x . ?/d` (with `?/x` bound) | one answer, d = y − x, if x ≤ y; otherwise none |
+| `get 1  set ?/x  { get ?/x }` | none: the block cannot see `?/x` |
+| `get [1 2]  { set ?/a . ?/b  get 1 }` | the object 1, three times |
+| `math { .inc { set ?/x  get ?/x . 1 } }`, then `get 9  exe math.inc` | 10 |
+| `get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a]` | `[1 2]` |
 
-Counting the 56: for x ≠ y there are 12 pairs, and `?r`
+Counting the 56: for x ≠ y there are 12 pairs, and `?/r`
 must contain the other two elements and may or may not contain x and y, so
 12 · 4 = 48 answers. For x = y there are 4 elements with 2 choices each,
 giving 8. The total is 56.
@@ -701,29 +954,53 @@ giving 8. The total is 56.
 
 **Deferred**
 
-- **`def` / `exe`.** Recursion with fixpoint semantics. The core terminates
-  today; recursion brings non-termination and the non-monotonicity of `;`.
 - **Shuffle on lists.** Expressible with recursion. Could become a primitive
   so that all 2ⁿ splits form one choice point.
-- **Random committed choice** (e.g. `!`): commit to one arm chosen by the
-  seed.
+- **Random committed choice.** Commit to one arm chosen by the seed. The
+  symbol `!` is free for it, since `!x` is now the custom kind `@mut`.
 - **Weights.** Generalise `perm` to a distribution over orderings, uniform
   by default. For weighted sampling without replacement, see
   Efraimidis–Spirakis. This affects only the order, never the answers.
 - **Collecting answers into a set** (Hehner's packaging). Like `;`, it has
   to wait for exhaustion.
-- **Special variables** (`@name/id`) and fresh symbols per scope.
+- **Floats** (§2).
+- **Dynamic calls** (`exe ?/f`): ruled out for now, possibly for good.
+- **Privacy and loading.** Fresh or private symbols (the old `&name` idea),
+  and `req` for loading a file as a module.
 
 **Open**
 
+- **Where a number's width lives.** If the width is part of the object and
+  equality ignores it, equal objects can behave differently:
+
+  ```
+  get 3^u2  set ?/x       x = 3^u2
+  get 3^u3  set ?/x       succeeds, since 3^u3 = 3^u2; x stays 3^u2
+  get ?/x . 1             fails: 3 + 1 overflows u2
+  ```
+
+  Swapping the first two lines makes the last one succeed. The options are:
+  - **A** *(recommended)*: the object is just the number, and `2^u2` is a
+    pattern meaning "2, which must be in `^u2`". Overflow is the same check
+    on a result, e.g. `get (?/x . 1)^u8`. An analyzer can require every
+    number pattern to carry a width.
+  - **B**: the object carries its width, and the runtime decides the width
+    of each result. This keeps "numbers carry their width" literally true,
+    but breaks substitutivity.
+- **Strings:** bytes or code points.
+- **Entry point:** a word given to the runner (e.g. `app.main`), or a
+  convention.
+- **Naming custom kinds across modules**, e.g. `@std.fifo/a`.
+- **`( )` words:** what they mean exactly, and how loop state works.
 - **Better plans.** Exact plans for constant set operands (e.g.
-  `{1} . ?r`, where the constant's elements are forced into that operand)
-  and for mixed operators within one level (e.g. `({?a} \. ?b) . ?c`, where
+  `{1} . ?/r`, where the constant's elements are forced into that operand)
+  and for mixed operators within one level (e.g. `({?/a} \. ?/b) . ?/c`, where
   an operand matches a subset rather than one element). Which other pattern
-  shapes have exact plans? What is the best relaxation for a given pattern, and how good a
-  bound M can be found cheaply? When are approximate plans acceptable?
+  shapes have exact plans? What is the best relaxation for a given pattern,
+  and how good a bound M can be found cheaply? When are approximate plans
+  acceptable?
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
-  (`^uₙ`), and whether numbers are atoms.
+  (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
   two descriptions.
 
