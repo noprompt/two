@@ -1243,6 +1243,21 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
+- **Repetition and regular expressions** (needs more thought). A
+  repetition stands for many values, so the two directions differ:
+  - `set` is fine: matching a finite string against a repetition has
+    finitely many answers, provided a repeated pattern can't match the
+    empty value over and over.
+  - `get` must not be undefined, but must not realize infinitely many values
+    either. Candidates: the unrealized set (`{…}` of a repetition as one
+    object, like `^u64` but infinite); the answers as a lazy, fair stream;
+    or finiteness through bounds. These may be the packaged and unpackaged
+    forms of the same thing.
+  - Alternation inside a repetition: "any element of a set" keeps logic out
+    of patterns; pattern disjunction is the alternative.
+  - Variables bind once, so a variable inside a repetition means "the same
+    piece repeated"; collecting every piece is a job for custom variables.
+  - No postfix operators; pattern functions are one option.
 - **`*` beyond numbers: rejected.** Every monoid has repetition
   (`3 * x = x . x . x`), and on numbers that is multiplication. But it does
   not make sense with `set`: against the empty list or string, `0 * x`
