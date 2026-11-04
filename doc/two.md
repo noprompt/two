@@ -13,6 +13,9 @@ This document fixes the core: objects, patterns, `get`/`set`, control
 symbols) and builtins. Weights, random committed choice, collecting answers and
 floats are deferred, and the open questions are collected in §11.
 
+For every pattern used with `get` and `set`, with answers produced by the
+interpreter, see `doc/patterns.md`.
+
 Notation is plain Unicode so it renders anywhere. Surface syntax is
 provisional; where it is undecided, the abstract syntax is used. Items marked
 *(proposed)* have been suggested but not yet confirmed.
@@ -178,6 +181,18 @@ x ≤ y, binding d = y − x. *(Proposed)* `max` as a further operator on
 numbers: associative, commutative, idempotent, with unit 0, so it is to
 numbers what `∪` is to sets. `max(x₁ … xₖ) = n` has (n+1)ᵏ − nᵏ answers,
 with an exact plan: group the answers by the first position holding n.
+
+**Inequality and non-membership.** `\.` fails on overlap, so used with
+`get` it expresses "not" for the two most common cases, on any objects:
+
+```
+get {?/x} \. {?/y}       succeeds iff x ≠ y
+get {?/x} \. ?/s         succeeds iff x ∉ s
+```
+
+Entries help in the same way: inserting `<k v>` into a set that already has
+the key `k` fails, so "update the entry, or insert it" is two mutually
+exclusive arms joined by `|`. Many uses of `;` become positive tests.
 
 **Admissible operators.** An operator is admissible only if every object has
 finitely many ways of being built by it. Because every type is finite, this
@@ -540,6 +555,28 @@ standalone negation: nothing turns success into failure.
 In a control position `{ … }` is a block; in a pattern position (after
 `get` or `set`) it is a set. The grammar always knows which, so this is not
 an ambiguity, though the surface syntax may add modifiers later.
+
+**Quantifiers** *(proposed)*. Three keywords say how many answers a control
+gives, echoing the `all`/`any`/`one` operators of the earliest draft:
+
+| Form | Answers |
+|---|---|
+| `all ( a \| b \| c )` | every answer of every arm: the default, so `all` is optional |
+| `any ( a \| b \| c )` | the answers of one arm, chosen by the seed; if it has none, another arm is tried |
+| `one ( o )` | the first answer of `o` in seeded order, and no other |
+
+```
+any ( get 1
+    | get 2
+    | get 3 )
+```
+
+`one` is what a fold over a set needs. `one ( set {?/e} \. ?/rest )` takes the
+set apart once, in an order chosen by the seed, so a fold such as a sum gives
+one answer in n steps instead of the same answer n! times, and nothing about
+the canonical order becomes visible. `one` does not replace `;`: `a ; b`
+keeps *all* of `a`'s answers. Whether `;` is still needed once positive tests
+(§3.3) and `any` exist is open (§11).
 
 ### 5.2 Blocks and calls
 
@@ -1078,6 +1115,19 @@ giving 8. The total is 56.
   shapes have exact plans? What is the best relaxation for a given pattern,
   and how good a bound M can be found cheaply? When are approximate plans
   acceptable?
+- **Is `;` still needed?** With `\.` tests (§3.3), entries and `any`, most
+  uses of `;` disappear. What only `;` can do is a general "otherwise": run
+  the second arm because the first found nothing, however complex the first
+  arm is.
+- **Ordered split** (an idea). `A ◁ B` would be `A ∪ B` where every element
+  of A precedes every element of B in canonical order, so `{?/x} ◁ ?/rest`
+  takes the least element. It satisfies the operator law (its splits are
+  list cuts), but it makes the canonical order observable, which `one`
+  avoids.
+- **Merge and assoc.** Right-biased merge of entries is associative, but its
+  inverse is infinite (an overridden value could have been anything), so it
+  cannot be an operator. `assoc` is definable as a word with `;` (or, with
+  entries, with `|`); `merge` is a fold, so it wants `one` or builtins.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between

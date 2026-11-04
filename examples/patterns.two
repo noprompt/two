@@ -1,0 +1,86 @@
+pat {
+  @fifo {
+    new { set ?/v  get [?/v] }
+    set { set [?/in ?/q]  get ?/q . [?/in] }
+    get { set [?/v] . ?/q  get [?/v ?/q] }
+  }
+
+  .num-get        { get 5 }
+  .num-set        { get 5  set 5 }
+  .num-set-fail   { get 5  set 6 }
+
+  .sym-get        { get :red }
+  .sym-set        { get :red  set :red }
+  .sym-set-fail   { get :red  set :blue }
+
+  .var-get        { get 7  set ?/x  get [?/x ?/x] }
+  .var-get-fail   { get ?/x }
+  .var-set        { get 7  set ?/x  get ?/x }
+  .var-set-twice  { get 7  set ?/x  get 8  set ?/x }
+
+  .list-get       { get [1 :red "hi"] }
+  .list-set       { get [1 2 3]  set [?/a ?/b ?/c]  get [?/c ?/b ?/a] }
+  .list-set-fail  { get [1 2]  set [?/a ?/b ?/c] }
+  .nil-get        { get [] }
+  .nil-set        { get []  set [] }
+
+  .cat-get        { get [1 2] . [3] . [] }
+  .cat-set        { get [1 2 3]  set ?/a . ?/b  get [?/a ?/b] }
+  .head-tail      { get [1 2 3]  set [?/h] . ?/t  get [?/h ?/t] }
+  .find           { get [1 2 1]  set ?/before . [1] . ?/after  get [?/before ?/after] }
+  .disj-list      { get [1 2] \. [3] }
+
+  .str-get        { get "ab" . "cd" }
+  .str-set        { get "[1 2]"  set "[" . ?/body . "]"  get ?/body }
+
+  .add-get        { get 2 . 3 }
+  .add-set        { get 3  set ?/a . ?/b  get [?/a ?/b] }
+  .dec            { get 5  set ?/x . 1  get ?/x }
+  .dec-zero       { get 0  set ?/x . 1  get ?/x }
+  .le             { get 5  set 2 . ?/d  get ?/d }
+  .not-le         { get 1  set 2 . ?/d  get ?/d }
+
+  .width-get      { get (250 . 5)^u8 }
+  .width-get-fail { get (250 . 10)^u8 }
+  .width-set      { get 200  set ?/n^u8  get ?/n }
+  .width-set-fail { get 300  set ?/n^u8  get ?/n }
+
+  .type-get       { get ^u2 }
+  .type-set       { get {0 1 2 3}  set ^u2 }
+
+  .set-get        { get {3 1 2 1} }
+  .set-set        { get {1 2}  set {?/x ?/y}  get [?/x ?/y] }
+  .set-same       { get {1}  set {?/x ?/y}  get [?/x ?/y] }
+  .empty-set      { get {}  set {} }
+
+  .union-get      { get {1 2} . {2 3} }
+  .union-set      { get {1 2}  set ?/a . ?/b  get [?/a ?/b] }
+  .member         { get 2  set ?/w  get {?/w} . {1 2 3}  set {1 2 3}  get :member }
+
+  .disj-get       { get {1} \. {2} }
+  .disj-get-fail  { get {1} \. {1} }
+  .disj-set       { get {1 2}  set ?/a \. ?/b  get [?/a ?/b] }
+  .pick           { get {1 2 3}  set {?/x} \. ?/rest  get [?/x ?/rest] }
+  .pick-union     { get {1 2}  set {?/x} . ?/rest  get [?/x ?/rest] }
+  .neq            { get [1 2]  set [?/x ?/y]  get {?/x} \. {?/y}  get :different }
+  .neq-fail       { get [1 1]  set [?/x ?/y]  get {?/x} \. {?/y}  get :different }
+  .not-in         { get 4  set ?/x  get {?/x} \. {1 2 3}  get :absent }
+  .not-in-fail    { get 2  set ?/x  get {?/x} \. {1 2 3}  get :absent }
+
+  .entry-get      { get <"a" 1> }
+  .entry-set      { get <"a" 1>  set <?/k ?/v>  get [?/k ?/v] }
+  .map-get        { get {<"a" 1>} . {<"b" 2>} }
+  .map-get-fail   { get {<"a" 1>} . {<"a" 2>} }
+  .map-set        { get {<"a" 1> <"b" 2> 3}  set {<"a" ?/v>} \. ?/rest  get [?/v ?/rest] }
+  .map-each       { get {<"a" 1> <"b" 2>}  set {<?/k ?/v>} \. ?/rest  get [?/k ?/v] }
+
+  .mut            { get [1 2]  set [@mut/x @mut/x]  get @mut/x }
+  .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
+  .read-unset     { get @mut/x }
+
+  .join {
+    get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]
+    set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]
+    get [?/name ?/dept]
+  }
+}

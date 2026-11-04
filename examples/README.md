@@ -42,6 +42,7 @@ not inside any module.
 | `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, **twice each** |
+| `patterns.two` | (one word per row of `doc/patterns.md`) | see `doc/patterns.md` |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
 | `hello.two` | `hello.main --quiet` | writes `hello, world` |
 | `cat.two` | `"some-file"` → `cat.main --quiet` | writes the file, or prints `[io:error …]`'s reason |

@@ -123,5 +123,8 @@ if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL sa
 firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main app.main --seed $s | head -1; done | sort -u | wc -l)
 if [ "$firsts" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL seeds: only $firsts distinct first answers"; fi
 
+# doc/patterns.md is generated from these runs and must be up to date.
+if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
