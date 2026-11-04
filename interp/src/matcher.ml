@@ -32,7 +32,8 @@ let rec kind_of = function
   | PNum _ | PWidth _ -> Some 0
   | PSym _ -> Some 1
   | PNil | PList1 _ -> Some 2
-  | PEmpty | PSet1 _ | PType _ -> Some 3
+  | PEntry _ -> Some 3
+  | PEmpty | PSet1 _ | PType _ -> Some 4
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ -> None
 
@@ -41,6 +42,16 @@ let classify q s =
   match Build.build q s with
   | Some v -> Some (fun e -> Obj.compare e v)
   | None -> (
+      match q with
+      | PEntry (kp, _) when Option.is_some (Build.build kp s) ->
+          (* Entries sort by key: a known key is a binary search. *)
+          let kv = Option.get (Build.build kp s) in
+          Some
+            (fun e ->
+              match e with
+              | Obj.Entry (k, _) -> Obj.compare k kv
+              | _ -> Stdlib.compare (Obj.rank e) 3)
+      | _ ->
       let items = match q with PList1 _ -> [ q ] | POp (Cat, ps) -> ps | _ -> [] in
       let rec known = function
         | PList1 g :: rest -> (
@@ -159,6 +170,9 @@ let rec m key p w s : sub Seq.t =
   | PList1 q, Obj.List [ x ] -> m key q x s
   | PEmpty, (Obj.Set _ | Obj.Range _) -> guard (Obj.is_empty w) s
   | PSet1 q, Obj.Set [| x |] -> m key q x s
+  | PEntry (kp, vp), Obj.Entry (k, v) ->
+      let* s' = m key kp k s in
+      m key vp v s'
   | PWidth (q, n), Obj.Num v ->
       if Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n) then m key q w s else Seq.empty
   | POp (_, ps), _

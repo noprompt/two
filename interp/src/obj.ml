@@ -8,20 +8,27 @@ type t =
   | Num of Z.t
   | Sym of string
   | List of t list
+  | Entry of t * t      (* <key value> *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
 
 exception Unsupported of string
 
+(* A set may not contain two entries with the same key (doc/two.md §2). *)
+exception Conflict
+
 let small_limit = Z.of_int 4096
 
-let rank = function Num _ -> 0 | Sym _ -> 1 | List _ -> 2 | Set _ | Range _ -> 3
+let rank = function Num _ -> 0 | Sym _ -> 1 | List _ -> 2 | Entry _ -> 3 | Set _ | Range _ -> 4
 
 let rec compare a b =
   match (a, b) with
   | Num x, Num y -> Z.compare x y
   | Sym x, Sym y -> String.compare x y
   | List xs, List ys -> compare_list xs ys
+  | Entry (k1, v1), Entry (k2, v2) ->
+      let c = compare k1 k2 in
+      if c <> 0 then c else compare v1 v2
   | Set xs, Set ys -> compare_array xs ys
   | Range (l1, h1, e1), Range (l2, h2, e2) ->
       let c = Z.compare l1 l2 in
@@ -56,7 +63,15 @@ and compare_list xs ys =
 
 let equal a b = compare a b = 0
 
-let set_of_list l = Set (Array.of_list (List.sort_uniq compare l))
+(* Entries sort by key, so entries sharing a key end up next to each other. *)
+let set_of_list l =
+  let a = Array.of_list (List.sort_uniq compare l) in
+  for i = 1 to Array.length a - 1 do
+    match (a.(i - 1), a.(i)) with
+    | Entry (k1, _), Entry (k2, _) when compare k1 k2 = 0 -> raise Conflict
+    | _ -> ()
+  done;
+  Set a
 
 (* Binary search over a sorted array with a monotone classifier [c]:
    negative before the wanted run, zero inside it, positive after it. *)
@@ -179,6 +194,7 @@ let rec to_string = function
       Buffer.add_char b '"';
       Buffer.contents b
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
+  | Entry (k, v) -> "<" ^ to_string k ^ " " ^ to_string v ^ ">"
   | Set xs -> "{" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ "}"
   | Range (lo, hi, ex) ->
       let n = Z.numbits hi in

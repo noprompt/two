@@ -54,6 +54,7 @@ c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
+           |  <u v>                           entry: the key u bound to the value v
 ```
 
 - **Symbols belong to a module.** `Sym = Path × Name`. `:true` written
@@ -67,12 +68,15 @@ w ∈ Obj  ::=  a
   is open.
 - **Floats** are deferred: `f64` is a finite set, but float addition is not
   associative and NaN ≠ NaN, so it cannot be `.`.
-- **Only sequences and sets.** Maps and other structures are built on top of
-  these and are not part of the core semantics. A map is a set of
-  `[key value]` pairs with distinct keys, for example the details of an
-  error: `[/mod:error {["key" "value"]}]`. Keeping keys distinct is a
-  convention, or the job of a custom kind. With indexing (below), looking up
-  a known key is a binary search, so maps need no special support.
+- **Maps are sets of entries.** There is no separate map kind. An entry
+  `<u v>` binds a key to a value, and the one rule is that **no set contains
+  two entries with the same key**. A "map" is a set whose elements are
+  entries, such as the details of an error:
+  `[/mod:error {<"key" "value">}]`. Sets may mix entries with anything else
+  (`{<"foo" "bar"> 1 :x}`), and an entry is also a value on its own.
+  Because of the rule, looking up a known key, `set {<?/k ?/v>} \. ?/rest`
+  with `?/k` bound, has at most one answer, and with indexing (below) it is
+  a binary search.
 - **Empty collections exist:** `[]` and `{}`.
 - **Equality is extensional:** sets are equal when they have the same
   members, however they are written or stored.
@@ -91,8 +95,8 @@ w ∈ Obj  ::=  a
 
 - **Canonical order.** There is a fixed total order on objects, used only as
   a reference for unranking. One choice is: numbers, then symbols (by path,
-  then name), then lists, then sets, with each group compared
-  lexicographically.
+  then name), then lists, then entries (by key, then value), then sets, with
+  each group compared lexicographically.
   The seeded permutations of §8 make the choice of order irrelevant to the
   answers.
 - **Indexing (an implementation guarantee).** Listed sets are kept in
@@ -103,6 +107,7 @@ w ∈ Obj  ::=  a
   - starts with known list elements, written as constants or as variables
     already bound when matching starts (all pairs `["key" …]`, or all
     `[k …]` for a bound `?/k`);
+  - is an entry with a known key (entries sort by key);
   - has a known kind (all lists, all numbers, …).
 
   An implementation finds that run by binary search, so matching never
@@ -124,6 +129,7 @@ x ∈ Var                                       ?/x   (the built-in kind ?)
 p ∈ Pat  ::=  a | c | x
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
+           |  <p q>                           entry
            |  p . p                           union
            |  p \. p                          disjoint union
 σ ∈ Sub  =  Var ⇀ Obj                         finite, always ground
@@ -156,7 +162,7 @@ sets.
 | Kind | Address | `p . q` builds | `p \. q` builds |
 |---|---|---|---|
 | list | position | catenation | catenation (positions never overlap) |
-| set | element | `A ∪ B` | `A ∪ B` if `A ∩ B = {}`, otherwise undefined |
+| set | element | `A ∪ B`, undefined if it would hold two entries with one key | `A ∪ B` if `A ∩ B = {}`, otherwise undefined |
 | number | (a number n is a list of n identical items) | `+`, undefined on overflow | the same as `.` |
 
 Both operands and the result must be of the same kind. Otherwise the
@@ -188,6 +194,7 @@ unbound, or when a build in §3.3 is undefined.
 σ(x)        = σ(x)                    if x ∈ dom σ
 σ([])       = []          σ([p])     = [σ(p)]
 σ({})       = {}          σ({p})     = {σ(p)}
+σ(<p q>)    = <σ(p) σ(q)>
 σ(p ⊙ q)    = build⊙(σ(p), σ(q))      (§3.3)
 ```
 
@@ -247,6 +254,7 @@ applies.
 (Unit)    [p] ≐ [w],            E ; σ  ⇒  p ≐ w, E ; σ
 (Empty)   {} ≐ {},              E ; σ  ⇒  E ; σ
 (Single)  {p} ≐ {w},            E ; σ  ⇒  p ≐ w, E ; σ
+(Entry)   <p q> ≐ <u v>,        E ; σ  ⇒  p ≐ u, q ≐ v, E ; σ
 (Op)      p₁ ⊙ … ⊙ pₖ ≐ w,      E ; σ  ⇒  p₁ ≐ w₁, …, pₖ ≐ wₖ, E ; σ
                                            for each (w₁, …, wₖ) ∈ splitₖ⊙(w)
 ```
@@ -1011,6 +1019,8 @@ over sequencing: in general `(a ; b) c ≠ (a c) ; (b c)`.
 | `get [1 2]  { set ?/a . ?/b  get 1 }` | the object 1, three times |
 | `math { .inc { set ?/x  get ?/x . 1 } }`, then `get 9  exe math.inc` | 10 |
 | `get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a]` | `[1 2]` |
+| `get {<"foo" "bar"> 1}  set {<"foo" ?/v>} \. ?/rest` | `?/v = "bar"`, `?/rest = {1}` |
+| `get {<"a" 1>} . {<"a" 2>}` | none: two entries with the key `"a"` |
 
 Counting the 56: for x ≠ y there are 12 pairs, and `?/r`
 must contain the other two elements and may or may not contain x and y, so

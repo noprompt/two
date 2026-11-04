@@ -8,7 +8,7 @@
    atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
    pat      ::= prim ( . prim )*   or   prim ( \. prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
-   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | ( pat ) *)
+   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat ) *)
 open Syntax
 open Lexer
 
@@ -69,6 +69,12 @@ and base s =
       let ps = items s RBRACE in
       advance s;
       if ps = [] then PEmpty else mk_op Cat (List.map (fun p -> PSet1 p) ps)
+  | LANGLE ->
+      advance s;
+      let k = pattern s in
+      let v = pattern s in
+      expect s RANGLE "> (an entry is <key value>)";
+      PEntry (k, v)
   | LPAREN ->
       advance s;
       let p = pattern s in

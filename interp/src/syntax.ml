@@ -16,6 +16,7 @@ type pat =
   | PList1 of pat                   (* [p] *)
   | PEmpty                          (* {} *)
   | PSet1 of pat                    (* {p} *)
+  | PEntry of pat * pat             (* <k v> *)
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * int             (* p^uN *)
 

@@ -90,6 +90,7 @@ let rec res_pat t m p =
   | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
   | PList1 q -> PList1 (res_pat t m q)
   | PSet1 q -> PSet1 (res_pat t m q)
+  | PEntry (k, v) -> PEntry (res_pat t m k, res_pat t m v)
   | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
   | PNum _ | PVar _ | PType _ | PNil | PEmpty -> p

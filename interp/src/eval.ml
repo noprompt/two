@@ -26,6 +26,7 @@ let abstract p =
         PVar f
     | PList1 q -> PList1 (go q)
     | PSet1 q -> PSet1 (go q)
+    | PEntry (k, v) -> PEntry (go k, go v)
     | POp (o, qs) -> POp (o, List.map go qs)
     | PWidth (q, w) -> PWidth (go q, w)
     | _ -> p

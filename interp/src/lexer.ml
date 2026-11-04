@@ -3,7 +3,7 @@
 open Syntax
 
 type tok =
-  | LBRACK | RBRACK | LBRACE | RBRACE | LPAREN | RPAREN
+  | LBRACK | RBRACK | LBRACE | RBRACE | LPAREN | RPAREN | LANGLE | RANGLE
   | BAR | SEMI | CAT | DISJ
   | QVAR of string                 (* ?/x *)
   | CVAR of name_ref * string      (* @kind/x *)
@@ -78,6 +78,8 @@ let tokenize src =
       | '{' -> incr i; push LBRACE
       | '}' -> incr i; push RBRACE
       | '(' -> incr i; push LPAREN
+      | '<' -> incr i; push LANGLE
+      | '>' -> incr i; push RANGLE
       | ')' -> incr i; push RPAREN
       | '|' -> incr i; push BAR
       | ';' -> incr i; push SEMI

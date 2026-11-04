@@ -8,7 +8,9 @@ module SMap = Map.Make (String)
 let var_key x = "?" ^ x
 let in_width n v = Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n)
 
-let rec build p (s : Obj.t SMap.t) =
+let rec build p s = try build_ p s with Obj.Conflict -> None
+
+and build_ p (s : Obj.t SMap.t) =
   let open Obj in
   match p with
   | PNum n -> Some (Num n)
@@ -19,6 +21,8 @@ let rec build p (s : Obj.t SMap.t) =
   | PList1 q -> Option.map (fun v -> List [ v ]) (build q s)
   | PEmpty -> Some (Set [||])
   | PSet1 q -> Option.map (fun v -> set_of_list [ v ]) (build q s)
+  | PEntry (k, v) -> (
+      match (build k s, build v s) with Some k, Some v -> Some (Entry (k, v)) | _ -> None)
   | PWidth (q, n) -> (
       match build q s with Some (Num v) when in_width n v -> Some (Num v) | _ -> None)
   | POp (op, qs) -> (

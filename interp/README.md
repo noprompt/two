@@ -47,7 +47,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/syntax.ml` | abstract syntax |
 | `src/lexer.ml`, `src/parser.ml` | hand-written lexer and recursive-descent parser |
 | `src/resolve.ml` | modules, words, symbols and kinds (§5.4) |
-| `src/obj.ml` | objects; sets are listed or described as ranges (`^u32`) |
+| `src/obj.ml` | objects; sets are listed or described as ranges (`^u32`); entries `<k v>`, at most one per key in a set |
 | `src/build.ml` | substitution (§3.4): build the object a pattern describes |
 | `src/matcher.ml` | matching (§4), with set indexing (§2) |
 | `src/eval.ml` | the interpreter (§5, §6), including custom variables (§5.3) |

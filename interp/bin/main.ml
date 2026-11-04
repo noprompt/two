@@ -44,7 +44,7 @@ let () =
     let input_obj =
       match Build.build input_pat Build.SMap.empty with
       | Some o -> o
-      | None -> failwith "the input must be a ground object"
+      | None -> failwith "the input must be a ground object (no variables, no two entries with one key)"
     in
     where := "--main";
     let word = Resolve.word tables (Parser.parse_word main) in

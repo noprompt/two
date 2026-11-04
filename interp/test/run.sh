@@ -98,6 +98,21 @@ n=$($TWO $FILES --main doc.lookup --stats --quiet --no-index --input-file "$big"
 if [ "$n" -ge 20000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL without the index, lookup examined only $n"; fi
 rm -f "$big"
 
+# Entries (doc/two.md §2): at most one entry per key in any set.
+check get-entry      '"bar"'                          --main doc.get-entry --input '["foo" {<"foo" "bar"> 1 :x}]'
+check get-missing    ''                               --main doc.get-entry --input '["nope" {<"foo" "bar"> 1 :x}]'
+check each           $'<"foo" "bar">\n1\n:x'          --main doc.each --input '{<"foo" "bar"> 1 :x}'
+check parts          '["x" 1]'                        --main doc.parts --input '<"x" 1>'
+check conflict       ''                               --main doc.conflict
+check agree          '{<"a" 1>}'                      --main doc.agree
+check dup-key-input  'error: the input must be a ground object (no variables, no two entries with one key)' --main doc.each --input '{<"a" 1> <"a" 2>}'
+entries=$(mktemp)
+echo "[\"k5000\" {$(seq 0 19999 | awk '{printf "<\"k%d\" %d> %d ", $1, $1, $1}')}]" > "$entries"
+check entry-lookup   '5000'                           --main doc.get-entry --input-file "$entries"
+n=$($TWO $FILES --main doc.get-entry --stats --quiet --input-file "$entries" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL entry lookup examined $n elements"; fi
+rm -f "$entries"
+
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then
   fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi

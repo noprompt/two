@@ -29,4 +29,9 @@ doc {
   .say        { get [1 2]  exe /io.print  set [?/a ?/b]  get ?/b }
   .lookup     { set [?/k ?/m]  get ?/m  set {[?/k ?/v]} \. ?/rest  get ?/v }
   .pairs-only { set {[?/a ?/b]} \. ?/rest  get [?/a ?/b] }
+  .get-entry  { set [?/k ?/m]  get ?/m  set {<?/k ?/v>} \. ?/rest  get ?/v }
+  .each       { set {?/e} \. ?/rest  get ?/e }
+  .parts      { set <?/k ?/v>  get [?/k ?/v] }
+  .conflict   { get {<"a" 1>} . {<"a" 2>} }
+  .agree      { get {<"a" 1>} . {<"a" 1>} }
 }
