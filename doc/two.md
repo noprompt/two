@@ -193,6 +193,20 @@ Overflow makes `get` fail, just as an overlap makes `\.` fail.
 **Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly
 when x ≤ y, binding d = y − x.
 
+**Multiplication `*`.** An infix pattern operator on numbers, binding
+tighter than `.`: `get 2 * 3 . 4` is 10. It is associative and commutative,
+with unit 1. `get` multiplies; `set ?/a * ?/b` against n finds every
+ordered factorization (six for 12, two for a prime). A product of 0 lets
+the other operands be anything up to their widths, so it is finite only
+because every number has a width. A constant times a variable is a
+coefficient, so a matching problem such as `set 10 * ?/q . ?/d^u4` is a
+linear equation, solved directly by division rather than by trying every
+split:
+
+```
+get 47  set 10 * ?/q . ?/d^u4  get max(?/d 9)  set 9      ?/q = 4, ?/d = 7
+```
+
 **`max(…)`.** A pattern function on numbers, written `max(p₁ … pₖ)` with
 no space between the name and the parenthesis. In general `name(` with no
 space is a pattern function; `max` is currently the only one. It is
@@ -309,7 +323,8 @@ For a k-ary flattened node, `splitₖ⊙(w)` is the set of k-tuples whose build 
 | list or string | into one contiguous piece | C(n+k−1, k−1) | (same as `.`) | C(n+k−1, k−1) |
 | set | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
 
-For `max` on a number n, each operand gets a number ≤ n and at least one
+For `*` on a number n > 0, the alternatives are the ordered factorizations
+of n into k factors. For `max` on a number n, each operand gets a number ≤ n and at least one
 gets n: (n+1)ᵏ − nᵏ alternatives. For `min` with operands of width b, each
 gets a number from n to 2ᵇ − 1 and at least one gets n: (2ᵇ − n)ᵏ − (2ᵇ − n − 1)ᵏ.
 
@@ -793,7 +808,26 @@ static error.
 Formally, a word and a symbol are each a pair (path, name), kept in separate
 tables, and the sigils above are provisional surface syntax for them.
 
-### 5.5 Builtins
+### 5.5 Layout
+
+Whitespace has no meaning, but programs share one layout, which
+`two --fmt` produces: one control per line, the opening bracket on the
+left, `|` and `;` lined up under it, and the closing bracket at the end of
+the last line, on the right (as in Hehner's style).
+
+```
+.word
+{  get 10
+   set ?/x
+|  get 11
+   set ?/y }
+```
+
+Groups nest the same way. A body with a single control stays on one line:
+`.f { get 1 }`. Compound items inside a literal are parenthesised, as in
+`[?/l (?/c . 1) ?/r]`, so the items are easy to tell apart.
+
+### 5.6 Builtins
 
 Some words are provided by the implementation. They live in root-level
 modules, are called like any other word (`exe /io.print`, or `exe io.print`,

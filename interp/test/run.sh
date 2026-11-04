@@ -147,6 +147,10 @@ check min-u3         $'[5 5]\n[5 6]\n[5 7]\n[6 5]\n[7 5]'  --main pat.min-set
 check default-over   ''                              --main pat.default-over
 check wider          '18446744073709551616'          --main pat.wider
 check_count from-default 3                           --main pat.from-default
+check mul-factors    $'[1 12]\n[12 1]\n[2 6]\n[3 4]\n[4 3]\n[6 2]'  --main pat.mul-set
+check divmod         '[9 2]'                         --main pat.divmod
+check zero-product   '0'                             --main pat.zero-product
+check precedence     '10'                            --main pat.precedence
 check largest        '9'                             --main top.largest --input '[3 9 4 1]'
 check top-two        '[9 4]'                         --main top.top-two --input '[3 9 4 1]'
 check top-two-dup    '[9 9]'                         --main top.top-two --input '[3 9 4 9 1]'
@@ -171,6 +175,13 @@ a=$($TWO $FILES --main app.main --seed 1 | head -1); b=$($TWO $FILES --main app.
 if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL same seed, different order"; fi
 firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main app.main --seed $s | head -1; done | sort -u | wc -l)
 if [ "$firsts" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL seeds: only $firsts distinct first answers"; fi
+
+# The formatter is idempotent, and examples/ is already formatted
+# (except patterns.two, a table of one-line programs).
+for f in ../examples/*.two; do
+  case "$f" in *patterns.two) continue;; esac
+  if $TWO --fmt "$f" | cmp -s - "$f"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $f is not formatted"; fi
+done
 
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi

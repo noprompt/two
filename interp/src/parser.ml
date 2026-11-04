@@ -7,7 +7,8 @@
    seq      ::= atom+
    atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
               | all atom | any atom | one atom
-   pat      ::= prim ( . prim )*   or   prim ( \. prim )*
+   pat      ::= term ( . term )*   or   term ( \. term )*
+   term     ::= prim ( * prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
    base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
               | max( pat+ ) | min( pat+ ) | char( pat )   (no space before the parenthesis) *)
@@ -31,7 +32,7 @@ let string_pat s str =
   | exception Obj.Bad_utf8 -> fail s "a string literal is not valid UTF-8"
 
 let rec pattern s =
-  let first = prim s in
+  let first = term s in
   let rec loop op acc =
     match (peek s).tok with
     | (CAT | DISJ) as t ->
@@ -40,10 +41,20 @@ let rec pattern s =
          | Some o' when o' <> o -> fail s "mixing . and \\. needs parentheses"
          | _ -> ());
         advance s;
-        loop (Some o) (prim s :: acc)
+        loop (Some o) (term s :: acc)
     | _ -> ( match op with None -> first | Some o -> mk_op o (List.rev acc))
   in
   loop None [ first ]
+
+(* * binds tighter than . and \. *)
+and term s =
+  let first = prim s in
+  let rec loop acc =
+    match (peek s).tok with
+    | STAR -> advance s; loop (prim s :: acc)
+    | _ -> ( match acc with [ p ] -> p | ps -> mk_op Mul (List.rev ps))
+  in
+  loop [ first ]
 
 and prim s =
   let b = base s in

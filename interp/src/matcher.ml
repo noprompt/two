@@ -35,7 +35,7 @@ let rec kind_of = function
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
   | PEmpty | PSet1 _ | PType _ -> Some 5
-  | POp ((Max | Min), _) -> Some 0
+  | POp ((Max | Min | Mul), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ -> None
 
@@ -144,6 +144,7 @@ let rec fixed_num s = function
         match op with
         | Max -> Some (List.fold_left Z.max Z.zero vs)
         | Min -> Some (List.fold_left Z.min (List.hd vs) vs)
+        | Mul -> Some (List.fold_left Z.mul Z.one vs)
         | Cat | Disj -> Some (List.fold_left Z.add Z.zero vs))
   | _ -> None
 
@@ -198,19 +199,33 @@ let linear s ps =
         match term q with Some (x, t) -> Some (x, Z.min t (top n)) | None -> None)
     | _ -> None
   in
+  (* c * x: the variable x with coefficient c *)
+  let scaled p =
+    match p with
+    | POp (Mul, qs) -> (
+        let fixed = List.map (fixed_num s) qs in
+        match List.filter_map (fun (q, f) -> if f = None then Some q else None) (List.combine qs fixed) with
+        | [ q ] -> (
+            let c = List.fold_left (fun a f -> match f with Some v -> Z.mul a v | None -> a) Z.one fixed in
+            match term q with
+            | Some (x, t) when Z.fits_int c && Z.sign c > 0 -> Some (x, Z.to_int c, t)
+            | _ -> None)
+        | _ -> None)
+    | _ -> ( match term p with Some (x, t) -> Some (x, 1, t) | None -> None)
+  in
   let rec go const terms = function
     | [] -> Some (const, terms)
     | p :: ps -> (
         match fixed_num s p with
         | Some c -> go (Z.add const c) terms ps
         | None -> (
-            match term p with
+            match scaled p with
             | None -> None
-            | Some (x, t) ->
+            | Some (x, k, t) ->
                 let terms =
                   match List.find_opt (fun (y, _, _) -> y = x) terms with
-                  | Some _ -> List.map (fun (y, a, u) -> if y = x then (y, a + 1, Z.min u t) else (y, a, u)) terms
-                  | None -> (x, 1, t) :: terms
+                  | Some _ -> List.map (fun (y, a, u) -> if y = x then (y, a + k, Z.min u t) else (y, a, u)) terms
+                  | None -> (x, k, t) :: terms
                 in
                 go const terms ps))
   in
@@ -238,7 +253,8 @@ let rec m key p w s : sub Seq.t =
       if Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n) then m key q w s else Seq.empty
   | POp (Max, ps), Obj.Num v -> m_max key ps v s
   | POp (Min, ps), Obj.Num v -> m_min key ps v s
-  | POp ((Max | Min), _), _ -> Seq.empty
+  | POp (Mul, ps), Obj.Num v -> m_mul key ps v s
+  | POp ((Max | Min | Mul), _), _ -> Seq.empty
   | POp (_, ps), _
     when List.exists
            (fun p -> match kind_of p with Some r -> r <> Obj.rank w | None -> false)
@@ -438,6 +454,76 @@ and m_min key ps v s =
           go free xs s
         else Seq.empty
 
+(* *: every way of writing v as a product of the operands, in order. A
+   product of 0 lets the other operands be anything up to their width. *)
+and m_mul key ps v s =
+  let top p =
+    let bits = match p with PWidth (_, n) -> n | _ -> Build.default_bits in
+    Z.pred (Z.shift_left Z.one bits)
+  in
+  let upto hi = Seq.unfold (fun i -> if Z.gt i hi then None else Some (i, Z.succ i)) Z.zero in
+  let divisors r =
+    (* the divisors of r > 0, in increasing order *)
+    let rec small d acc =
+      if Z.gt (Z.mul d d) r then acc
+      else small (Z.succ d) (if Z.equal (Z.erem r d) Z.zero then d :: acc else acc)
+    in
+    let lows = List.rev (small Z.one []) in
+    let highs = List.rev_map (fun d -> Z.ediv r d) lows in
+    let highs = match (List.rev lows, highs) with
+      | d :: _, h :: hs when Z.equal d h -> hs | _ -> highs in
+    List.to_seq (lows @ highs)
+  in
+  let fixed = List.map (fixed_num s) ps in
+  let f = List.fold_left (fun a x -> match x with Some v -> Z.mul a v | None -> a) Z.one fixed in
+  let free = List.filter_map (fun (p, x) -> if x = None then Some p else None) (List.combine ps fixed) in
+  (* tuples for the free operands whose product is r *)
+  let rec tuples r = function
+    | [] -> if Z.equal r Z.one || (Z.equal r Z.zero && false) then Seq.return [] else Seq.empty
+    | [ p ] ->
+        if Z.leq r (top p) then Seq.return [ r ] else Seq.empty
+    | p :: rest ->
+        if Z.equal r Z.zero then
+          let* x = upto (top p) in
+          if Z.equal x Z.zero then
+            let rec anything = function
+              | [] -> Seq.return []
+              | q :: qs -> let* y = upto (top q) in let* ys = anything qs in Seq.return (y :: ys)
+            in
+            let* ys = anything rest in
+            Seq.return (x :: ys)
+          else
+            let* ys = tuples Z.zero rest in
+            Seq.return (x :: ys)
+        else
+          let* x = Seq.filter (fun d -> Z.leq d (top p)) (divisors r) in
+          let* ys = tuples (Z.ediv r x) rest in
+          Seq.return (x :: ys)
+  in
+  let assign xs =
+    let rec go ps xs s =
+      match (ps, xs) with
+      | [], _ -> Seq.return s
+      | p :: ps', x :: xs' -> let* s' = m key p (Obj.Num x) s in go ps' xs' s'
+      | _ -> assert false
+    in
+    go free xs s
+  in
+  if Z.equal f Z.zero then
+    if not (Z.equal v Z.zero) then Seq.empty
+    else
+      let rec anything = function
+        | [] -> Seq.return []
+        | q :: qs -> let* y = upto (top q) in let* ys = anything qs in Seq.return (y :: ys)
+      in
+      let* xs = anything free in
+      assign xs
+  else if not (Z.equal (Z.erem v f) Z.zero) then Seq.empty
+  else if free = [] then guard (Z.equal v f) s
+  else
+    let* xs = tuples (Z.ediv v f) free in
+    assign xs
+
 (* Sets: singleton operands pick elements (the Pick rules); the remaining
    operands share what is left. *)
 and m_set key op ps w s =
@@ -465,7 +551,7 @@ and m_set key op ps w s =
             pick (i + 1) qs' covered s'
       in
       pick 0 singles [] s
-  | Max | Min -> Seq.empty
+  | Max | Min | Mul -> Seq.empty
 
 (* \. : every remaining element goes to exactly one rest operand. *)
 and share_disjoint key rests set s =

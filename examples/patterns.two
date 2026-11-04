@@ -43,7 +43,12 @@ pat {
   .dec-zero       { get 0  set ?/x . 1  get ?/x }
   .le             { get 5  set 2 . ?/d  get ?/d }
   .not-le         { get 1  set 2 . ?/d  get ?/d }
-  .divmod         { get 47  set ?/q . ?/q . ?/q . ?/q . ?/q . ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
+  .mul-get        { get 6 * 7 }
+  .mul-set        { get 12  set ?/a * ?/b  get [?/a ?/b] }
+  .mul-prime      { get 13  set ?/a * ?/b  get [?/a ?/b] }
+  .precedence     { get 2 * 3 . 4 }
+  .divmod         { get 47  set 5 * ?/q . ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
+  .zero-product   { get 0  set 3 * ?/x^u2  get ?/x }
 
   .width-get      { get (250 . 5)^u8 }
   .width-get-fail { get (250 . 10)^u8 }

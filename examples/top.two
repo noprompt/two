@@ -1,35 +1,62 @@
-top {
-  @max {
-    new { nop "the first value is the largest so far" }
-    set { set [?/x ?/m]  get max(?/x ?/m) }
-    get { set ?/m  get [?/m ?/m] }
-  }
+top
+{  @max
+   {  new
+      { nop "the first value is the largest so far" }
 
-  @max2 {
-    new { set ?/x  get [?/x] }
-    set {
-        set [?/x [?/a]]
-        ( get max(?/x ?/a)      set ?/x  get [?/x ?/a]
-        | get max(?/x . 1  ?/a)  set ?/a  get [?/a ?/x] )
-      | set [?/x [?/a ?/b]]
-        ( get max(?/x ?/a)      set ?/x  get [?/x ?/a]
-        | get max(?/x . 1  ?/a)  set ?/a  get max(?/x ?/b)  set ?/x  get [?/a ?/x]
-        | get max(?/x . 1  ?/b)  set ?/b  get [?/a ?/b] )
-    }
-    get { set ?/s  get [?/s ?/s] }
-  }
+      set
+      {  set [?/x ?/m]
+         get max(?/x ?/m) }
 
-  .walk (
-      set []
-    | set [@max/m] . @mut/rest
-      get @mut/rest  exe .walk
-  )
-  .largest { exe .walk  get @max/m }
+      get
+      {  set ?/m
+         get [?/m ?/m] } }
 
-  .walk2 (
-      set []
-    | set [@max2/top] . @mut/rest
-      get @mut/rest  exe .walk2
-  )
-  .top-two { exe .walk2  get @max2/top }
-}
+   @max2
+   {  new
+      {  set ?/x
+         get [?/x] }
+
+      set
+      {  set [?/x [?/a]]
+         (  get max(?/x ?/a)
+            set ?/x
+            get [?/x ?/a]
+         |  get max((?/x . 1) ?/a)
+            set ?/a
+            get [?/a ?/x] )
+      |  set [?/x [?/a ?/b]]
+         (  get max(?/x ?/a)
+            set ?/x
+            get [?/x ?/a]
+         |  get max((?/x . 1) ?/a)
+            set ?/a
+            get max(?/x ?/b)
+            set ?/x
+            get [?/a ?/x]
+         |  get max((?/x . 1) ?/b)
+            set ?/b
+            get [?/a ?/b] ) }
+
+      get
+      {  set ?/s
+         get [?/s ?/s] } }
+
+   .walk
+   (  set []
+   |  set [@max/m] . @mut/rest
+      get @mut/rest
+      exe .walk )
+
+   .largest
+   {  exe .walk
+      get @max/m }
+
+   .walk2
+   (  set []
+   |  set [@max2/top] . @mut/rest
+      get @mut/rest
+      exe .walk2 )
+
+   .top-two
+   {  exe .walk2
+      get @max2/top } }

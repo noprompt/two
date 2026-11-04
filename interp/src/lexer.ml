@@ -4,7 +4,7 @@ open Syntax
 
 type tok =
   | LBRACK | RBRACK | LBRACE | RBRACE | LPAREN | RPAREN | LANGLE | RANGLE
-  | BAR | SEMI | CAT | DISJ
+  | BAR | SEMI | CAT | DISJ | STAR
   | QVAR of string                 (* ?/x *)
   | CVAR of name_ref * string      (* @kind/x *)
   | KIND of string                 (* @kind   (declaration) *)
@@ -83,6 +83,7 @@ let tokenize src =
       | '>' -> incr i; push RANGLE
       | ')' -> incr i; push RPAREN
       | '|' -> incr i; push BAR
+      | '*' -> incr i; push STAR
       | ';' -> incr i; push SEMI
       | '\\' when peek 1 = '.' -> i := !i + 2; push DISJ
       | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))

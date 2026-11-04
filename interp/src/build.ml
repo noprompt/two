@@ -51,6 +51,9 @@ and build_ bits p (s : Obj.t SMap.t) =
             let pick = if op = Max then Z.max else Z.min in
             fits (List.fold_left (fun a -> function Num v -> pick a v | _ -> a) v0 vs)
         | _ when op = Max || op = Min -> None
+        | Num _ :: _ when op = Mul && List.for_all (function Num _ -> true | _ -> false) vs ->
+            fits (List.fold_left (fun a -> function Num v -> Z.mul a v | _ -> a) Z.one vs)
+        | _ when op = Mul -> None
         | Num _ :: _ when List.for_all (function Num _ -> true | _ -> false) vs ->
             fits (List.fold_left (fun a -> function Num v -> Z.add a v | _ -> a) Z.zero vs)
         | _ when vs <> [] && List.for_all (function Set _ -> true | _ -> false) vs ->

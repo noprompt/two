@@ -1,19 +1,19 @@
-rand {
-  .any-u32 {
-    nop "first answer: a uniformly random u32; all answers: every u32 once"
-    get ^u32  set {?/x} \. ?/rest
-    get ?/x
-  }
+rand
+{  .any-u32
+   {  nop "first answer: a uniformly random u32; all answers: every u32 once"
+      get ^u32
+      set {?/x} \. ?/rest
+      get ?/x }
 
-  .shuffle {
-    nop "first answer: a uniformly random ordering of the set"
-    exe sets.permutations
-  }
+   .shuffle
+   {  nop "first answer: a uniformly random ordering of the set"
+      exe sets.permutations }
 
-  .subset-sum {
-    set [?/s ?/target]
-    get ?/s  set ?/pick \. ?/rest
-    get ?/pick  exe sets.sum-once  set ?/target
-    get ?/pick
-  }
-}
+   .subset-sum
+   {  set [?/s ?/target]
+      get ?/s
+      set ?/pick \. ?/rest
+      get ?/pick
+      exe sets.sum-once
+      set ?/target
+      get ?/pick } }

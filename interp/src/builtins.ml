@@ -1,4 +1,4 @@
-(* Builtin words (doc/two.md §5.5): words in root-level modules, implemented
+(* Builtin words (doc/two.md §5.6): words in root-level modules, implemented
    natively. Each one takes the current object and returns its answers; an
    empty list is failure. Effects happen when the search reaches the call,
    once per branch that reaches it.

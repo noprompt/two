@@ -71,7 +71,7 @@ A string is its own kind of object, never equal to a list. `.` joins strings and
 
 ## Numbers with `.`
 
-On numbers, `.` is addition. `set` finds every way of writing the number as a sum, which also gives subtraction and comparison. A variable repeated k times is multiplication by k, so `divmod` divides 47 by 5: the matcher solves 5·q + d = 47 directly rather than trying every split.
+On numbers, `.` is addition. `set` finds every way of writing the number as a sum, which also gives subtraction and comparison.
 
 | Program | Answers |
 |---|---|
@@ -81,7 +81,19 @@ On numbers, `.` is addition. `set` finds every way of writing the number as a su
 | `get 0 set ?/x . 1 get ?/x` | none |
 | `get 5 set 2 . ?/d get ?/d` | `3` |
 | `get 1 set 2 . ?/d get ?/d` | none |
-| `get 47 set ?/q . ?/q . ?/q . ?/q . ?/q . ?/d^u3 get max(?/d 4) set 4 get [?/q ?/d]` | `[9 2]` |
+
+## Multiplication `*`
+
+`*` multiplies, and binds tighter than `.`. Matching against it finds every factorization, so it also divides: `5 * ?/q . ?/d` with d ≤ 4 is division with remainder, solved directly rather than by trying every split.
+
+| Program | Answers |
+|---|---|
+| `get 6 * 7` | `42` |
+| `get 12 set ?/a * ?/b get [?/a ?/b]` | `[1 12]`<br>`[12 1]`<br>`[2 6]`<br>`[3 4]`<br>`[4 3]`<br>`[6 2]` |
+| `get 13 set ?/a * ?/b get [?/a ?/b]` | `[1 13]`<br>`[13 1]` |
+| `get 2 * 3 . 4` | `10` |
+| `get 47 set 5 * ?/q . ?/d^u3 get max(?/d 4) set 4 get [?/q ?/d]` | `[9 2]` |
+| `get 0 set 3 * ?/x^u2 get ?/x` | `0` |
 
 ## Widths `^uN`
 

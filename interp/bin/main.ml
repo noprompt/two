@@ -1,10 +1,11 @@
 (* two: run a word of a Two program and print its answers.
 
-   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats] *)
+   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]
+   two --fmt FILE...      print the files in the standard layout *)
 open Twolib
 
 let usage =
-  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]"
+  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE..."
 
 let read_file f =
   let ic = open_in_bin f in
@@ -14,7 +15,7 @@ let read_file f =
 
 let () =
   let files = ref [] and main = ref None and input = ref "[]" in
-  let seed = ref 0 and first = ref None and quiet = ref false and stats = ref false in
+  let seed = ref 0 and first = ref None and quiet = ref false and stats = ref false and fmt = ref false in
   let rec args = function
     | "--main" :: w :: rest -> main := Some w; args rest
     | "--input" :: p :: rest -> input := p; args rest
@@ -24,11 +25,18 @@ let () =
     | "--quiet" :: rest -> quiet := true; args rest
     | "--no-index" :: rest -> Matcher.use_index := false; args rest
     | "--stats" :: rest -> stats := true; args rest
+    | "--fmt" :: rest -> fmt := true; args rest
     | f :: rest when String.length f > 0 && f.[0] <> '-' -> files := f :: !files; args rest
     | [] -> ()
     | a :: _ -> prerr_endline ("unknown argument " ^ a); prerr_endline usage; exit 2
   in
   args (List.tl (Array.to_list Sys.argv));
+  if !fmt then begin
+    (try
+       List.iter (fun f -> print_string (Format.program (Parser.parse_program (read_file f)))) (List.rev !files)
+     with Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "line %d: %s\n" l m; exit 1);
+    exit 0
+  end;
   let main = match !main with Some m -> m | None -> prerr_endline usage; exit 2 in
   let where = ref "" in
   try

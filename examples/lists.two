@@ -1,31 +1,40 @@
-list {
-  .reverse {
-      set []  get []
-    | set [?/x] . ?/xs
-      get ?/xs  exe .reverse  set ?/r
-      get ?/r . [?/x]
-  }
+list
+{  .reverse
+   {  set []
+      get []
+   |  set [?/x] . ?/xs
+      get ?/xs
+      exe .reverse
+      set ?/r
+      get ?/r . [?/x] }
 
-  .length {
-      set []  get 0^u32
-    | set [?/x] . ?/xs
-      get ?/xs  exe .length  set ?/n
-      get (?/n . 1)^u32
-  }
+   .length
+   {  set []
+      get 0^u32
+   |  set [?/x] . ?/xs
+      get ?/xs
+      exe .length
+      set ?/n
+      get (?/n . 1)^u32 }
 
-  .at-least-2 {
-    nop "keep the numbers that are 2 or more, in order"
-      set []  get []
-    | set [?/x] . ?/xs
-      get ?/xs  exe .at-least-2  set ?/kept
-      ( get max(?/x 2)      set ?/x  get [?/x] . ?/kept
-      | get max(?/x . 1  2)  set 2   get ?/kept )
-  }
+   .at-least-2
+   {  nop "keep the numbers that are 2 or more, in order"
+      set []
+      get []
+   |  set [?/x] . ?/xs
+      get ?/xs
+      exe .at-least-2
+      set ?/kept
+      (  get max(?/x 2)
+         set ?/x
+         get [?/x] . ?/kept
+      |  get max((?/x . 1) 2)
+         set 2
+         get ?/kept ) }
 
-  .member {
-    nop "[x xs] succeeds once for every occurrence of x in xs"
-    set [?/x ?/xs]
-    get ?/xs  set ?/before . [?/x] . ?/after
-    get ?/x
-  }
-}
+   .member
+   {  nop "[x xs] succeeds once for every occurrence of x in xs"
+      set [?/x ?/xs]
+      get ?/xs
+      set ?/before . [?/x] . ?/after
+      get ?/x } }

@@ -30,6 +30,8 @@ cd interp && dune build
 | `--no-index` | turn off set indexing (for comparison; the answers are the same) |
 | `--stats` | print how many set elements matching examined |
 
+`two --fmt FILE…` prints the files in the standard layout (`doc/two.md` §5.5).
+
 Every answer's object is printed on its own line.
 
 ```bash
@@ -53,7 +55,8 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/stream.ml` | lazy answer streams with fair interleaving |
 | `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
-| `src/builtins.ml` | builtin words (`io.print`, `io.write`, `io.read`, §5.5) |
+| `src/format.ml` | the formatter (`--fmt`) |
+| `src/builtins.ml` | builtin words (`io.print`, `io.write`, `io.read`, §5.6) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across
@@ -79,7 +82,12 @@ sets, or numbers) fails at once against an object of another kind.
 **Custom variables** are replaced by fresh `?` variables before matching or
 building, and their rules then run left to right as blocks (§5.3).
 
-## Quantifiers and `max`
+## Quantifiers, `*`, `max` and `min`
+
+`*` multiplies; matching enumerates ordered factorizations (divisors found
+by trial division), and a constant times a variable counts as a coefficient
+for the linear solver, so `10 * ?/q . ?/d^u4` is solved by division.
+
 
 `one o` keeps the first answer of `o`'s stream. `any ( a | b | c )` orders
 the arms with the seed and gives the answers of the first arm that has any
