@@ -125,6 +125,14 @@ pat {
   }
   .fold           { get {1 2 3 4}  exe .sum-once }
 
+  .in-known       { get {1 2 3}  set ?/s  get 2  set in(?/s) }
+  .in-later       { get [2 {1 2 3}]  set [in(?/s) ?/s]  get ?/s }
+  .in-not         { get [5 {1 2 3}]  set [in(?/s) ?/s]  get ?/s }
+  .in-get         { get in({1 2 3}) }
+  .in-get-pairs   { get [in({1 2}) in({:a :b})] }
+  .in-type        { get [1 2 3]  set [in(^u8) in(^u8) in(^u8)]  get :bytes }
+  .in-type-not    { get [1 2 300]  set [in(^u8) in(^u8) in(^u8)]  get :bytes }
+
   .join {
     get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]
     set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]

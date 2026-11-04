@@ -76,6 +76,7 @@ and atom p =
   | PNum n -> Z.to_string n
   | PStr a -> quote a
   | PChar q -> "char(" ^ pat q ^ ")"
+  | PIn q -> "in(" ^ pat q ^ ")"
   | PSym r -> name_ref ":" r
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x

@@ -94,6 +94,7 @@ let rec res_pat t m p =
   | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
   | PChar q -> PChar (res_pat t m q)
+  | PIn q -> PIn (res_pat t m q)
   | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
 
 let rec res_ctl t m c =

@@ -72,4 +72,5 @@ and build_ bits p (s : Obj.t SMap.t) =
                     if op = Disj && not (disjoint a b) then None else Some (union a b))
               (Some v) rest
         | _ -> None)
+  | PIn _ -> None
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"

@@ -37,7 +37,7 @@ let rec kind_of = function
   | PEmpty | PSet1 _ | PType _ -> Some 5
   | POp ((Max | Min | Mul | Add), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
-  | PVar _ | PCustom _ -> None
+  | PVar _ | PCustom _ | PIn _ -> None
 
 (* A monotone classifier for the elements that can match [q], if any. *)
 let classify q s =
@@ -231,12 +231,50 @@ let linear s ps =
   in
   go Z.zero [] ps
 
+(* in(S) whose S is not yet known: the check waits until the rest of the
+   match is done. Each waiting check is kept in a table and referenced from
+   the substitution, so it travels with its branch. *)
+exception Flounder of string
+
+let waiting : (int, pat * Obj.t) Hashtbl.t = Hashtbl.create 16
+let next_wait = ref 0
+let wait_prefix = "!in"
+
+let defer sp w s =
+  incr next_wait;
+  Hashtbl.replace waiting !next_wait (sp, w);
+  SMap.add (wait_prefix ^ string_of_int !next_wait) (Obj.Num (Z.of_int !next_wait)) s
+
+let member set w = Obj.is_set set && Obj.mem w set
+
+(* Retry the waiting checks once everything else has been matched. *)
+let settle s =
+  let pending = SMap.filter (fun k _ -> String.length k > 3 && String.sub k 0 3 = wait_prefix) s in
+  SMap.fold
+    (fun k v acc ->
+      match acc with
+      | None -> None
+      | Some s -> (
+          let id = match v with Obj.Num n -> Z.to_int n | _ -> 0 in
+          let sp, w = Hashtbl.find waiting id in
+          match Build.build sp s with
+          | Some set -> if member set w then Some (SMap.remove k s) else None
+          | None ->
+              raise
+                (Flounder
+                   "in(…) was used before its set was known: bind it earlier in the program or the pattern")))
+    pending (Some s)
+
 let rec m key p w s : sub Seq.t =
   match (p, w) with
   | PNum n, Obj.Num v -> guard (Z.equal n v) s
   | PSym r, Obj.Sym x -> guard (String.equal (sym_key r) x) s
   | PStr a, Obj.Str v -> guard (Obj.compare_str (Obj.str_of_array a) v = 0) s
   | PChar q, Obj.Str v when v.len = 1 -> m key q (Obj.Num (Z.of_int (Obj.str_get v 0))) s
+  | PIn sp, _ -> (
+      match Build.build sp s with
+      | Some set -> guard (member set w) s
+      | None -> Seq.return (defer sp w s))
   | PVar x, _ -> (
       match SMap.find_opt (var_key x) s with
       | Some v -> guard (Obj.equal v w) s
@@ -603,4 +641,4 @@ and match_all key ps part s =
   in
   go 0 ps s
 
-let match_pat = m
+let match_pat key p w s = Seq.filter_map settle (m key p w s)

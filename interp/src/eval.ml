@@ -27,6 +27,7 @@ let abstract p =
     | PList1 q -> PList1 (go q)
     | PSet1 q -> PSet1 (go q)
     | PChar q -> PChar (go q)
+    | PIn q -> PIn (go q)
     | PEntry (k, v) -> PEntry (go k, go v)
     | POp (o, qs) -> POp (o, List.map go qs)
     | PWidth (q, w) -> PWidth (go q, w)
@@ -34,6 +35,34 @@ let abstract p =
   in
   let p' = go p in
   (p', List.rev !occs)
+
+(* in(S) occurrences inside a pattern used with get. *)
+let rec has_in = function
+  | PIn _ -> true
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> has_in q
+  | PEntry (k, v) -> has_in k || has_in v
+  | POp (_, qs) -> List.exists has_in qs
+  | _ -> false
+
+let abstract_in p =
+  let ins = ref [] and n = ref 0 in
+  let rec go p =
+    match p with
+    | PIn sp ->
+        let f = "$" ^ string_of_int !n in
+        incr n;
+        ins := (f, sp) :: !ins;
+        PVar f
+    | PList1 q -> PList1 (go q)
+    | PSet1 q -> PSet1 (go q)
+    | PChar q -> PChar (go q)
+    | PWidth (q, w) -> PWidth (go q, w)
+    | PEntry (k, v) -> PEntry (go k, go v)
+    | POp (o, qs) -> POp (o, List.map go qs)
+    | _ -> p
+  in
+  let p' = go p in
+  (p', List.rev !ins)
 
 let clean occs s = List.fold_left (fun s (f, _, _) -> SMap.remove (Matcher.var_key f) s) s occs
 
@@ -63,6 +92,22 @@ let find_kind (prog : Resolve.program) k =
 let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
   | Nop _ -> Stream.single (w, s)
+  | Get p when has_in p ->
+      (* get in(S): each element of S, in seeded order. *)
+      let p', ins = abstract_in p in
+      let rec bind = function
+        | [] -> Seq.return s
+        | (f, sp) :: rest -> (
+            match Build.build sp s with
+            | Some set when Obj.is_set set ->
+                Seq.flat_map
+                  (fun e -> Seq.map (fun s' -> SMap.add (Matcher.var_key f) e s') (bind rest))
+                  (Matcher.candidates (child key 15 0) set (PVar f) s)
+            | _ -> Seq.empty)
+      in
+      let st = fair key (bind ins) in
+      Stream.bind_i st (fun j s' -> eval prog (Get p') w s' (child key 16 j))
+      |> Stream.map (fun (v, s'') -> (v, List.fold_left (fun s (f, _) -> SMap.remove (Matcher.var_key f) s) s'' ins))
   | Get p ->
       let p', occs = abstract p in
       Stream.bind_i (reads prog occs s key) (fun _ s' ->

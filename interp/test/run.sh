@@ -150,6 +150,10 @@ check_count from-default 3                           --main pat.from-default
 check mul-factors    $'[1 12]\n[12 1]\n[2 6]\n[3 4]\n[4 3]\n[6 2]'  --main pat.mul-set
 check divmod         '[9 2]'                         --main pat.divmod
 check zero-product   '0'                             --main pat.zero-product
+check in-flounder    'error: in(…) was used before its set was known: bind it earlier in the program or the pattern'  --main doc.flounder
+check in-later       '{1 2 3}'                       --main pat.in-later
+check in-get         $'1\n2\n3'                       --main pat.in-get
+check in-big         '5'                             --main doc.in-big
 check plus-lists     ''                              --main pat.plus-lists
 check dot-numbers    '5'                             --main pat.dot-numbers
 check precedence     '10'                            --main pat.precedence

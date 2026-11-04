@@ -230,6 +230,20 @@ As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the bo
 | `any ( get 1 set 2 \| get 3 )` | `3` |
 | `get {1 2 3 4} exe .sum-once` | `10` |
 
+## Membership `in(…)`
+
+`in(S)` is any element of the set S. Its argument is an input: with `set` it tests membership, and with `get` it gives each element as a separate answer. If S is not yet known when the match reaches it (as in `[in(?/s) ?/s]`), the check waits until the rest of the match is done; if S is still unknown then, that is an error, not a failure. Types are sets, so `in(^u8)` means "any byte".
+
+| Program | Answers |
+|---|---|
+| `get {1 2 3} set ?/s get 2 set in(?/s)` | `2` |
+| `get [2 {1 2 3}] set [in(?/s) ?/s] get ?/s` | `{1 2 3}` |
+| `get [5 {1 2 3}] set [in(?/s) ?/s] get ?/s` | none |
+| `get in({1 2 3})` | `1`<br>`2`<br>`3` |
+| `get [in({1 2}) in({:a :b})]` | `[1 pat:a]`<br>`[1 pat:b]`<br>`[2 pat:a]`<br>`[2 pat:b]` |
+| `get [1 2 3] set [in(^u8) in(^u8) in(^u8)] get :bytes` | `pat:bytes` |
+| `get [1 2 300] set [in(^u8) in(^u8) in(^u8)] get :bytes` | none |
+
 ## Putting them together
 
 A repeated variable joins two parts of a structure.

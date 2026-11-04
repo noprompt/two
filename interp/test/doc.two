@@ -39,5 +39,7 @@ doc {
   .char-set   { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }
   .unicode    { get "λx"  set char(?/c) . ?/rest  get [?/c "λx"] }
   .str-index  { get {"pear" "apple" 1 [2]}  set {"app" . ?/s} \. ?/rest  get "app" . ?/s }
+  .flounder   { get 2  set in(?/t) }
+  .in-big     { get 5  set in(^u64) }
   .max-big    { get 4000000000  set max(?/x 4000000000)  get ?/x }
 }

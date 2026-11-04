@@ -143,6 +143,7 @@ w ∈ Obj  ::=  a
 x ∈ Var                                       ?/x   (the built-in kind ?)
 p ∈ Pat  ::=  a | c | x
            |  "…" | char(p)                   string literal, one-character string with code point p
+           |  in(p)                           any element of the set p (p is an input)
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
            |  <p q>                           entry
@@ -264,6 +265,22 @@ it is, bind it and test it with `get`:
 is needed. Alternatively `set [?/d . 2]` matches exactly the elements of 2
 or more, once each, binding d to the amount above 2.
 
+**Membership `in(…)`.** `in(S)` is any element of the set `S`. Its argument
+is an **input**: an element says almost nothing about which set it came
+from (1 belongs to `{1}`, `{1 2}`, `{1 :a}`, …), so matching can never
+discover `S`, only test against it.
+
+- With `set`, `in(S)` succeeds when the object is a member of `S`, using the
+  index. `get [1 2 3]  set [in(^u8) in(^u8) in(^u8)]` checks three bytes.
+- With `get`, it gives each element of `S` as a separate answer, in seeded
+  order: `get [in({1 2}) in({:a :b})]` has four answers.
+- `S` must be known by the time the match reaches it, but it can be bound
+  later in the same pattern: in `set [in(?/s) ?/s]` the check waits until
+  `?/s` is bound. If `S` is still unknown when everything else has been
+  matched, that is an error, not a failure (logic programming calls this
+  *floundering*). With `get`, an unknown `S` makes the pattern undefined,
+  like an unbound variable.
+
 **Inequality and non-membership.** `\.` fails on overlap, so used with
 `get` it expresses "not" for the two most common cases, on any objects:
 
@@ -355,6 +372,8 @@ applies.
 (Check)   x ≐ w,                E ; σ  ⇒  E ; σ                           σ(x) = w
 (Str)     "…" ≐ "…",            E ; σ  ⇒  E ; σ                           the same text
 (Char)    char(p) ≐ "c",        E ; σ  ⇒  p ≐ c, E ; σ                    c the character's code point
+(In)      in(S) ≐ w,            E ; σ  ⇒  E ; σ                           σ(S) is a set holding w;
+                                                                          chosen only once σ(S) is defined
 (Nil)     [] ≐ [],              E ; σ  ⇒  E ; σ
 (Unit)    [p] ≐ [w],            E ; σ  ⇒  p ≐ w, E ; σ
 (Empty)   {} ≐ {},              E ; σ  ⇒  E ; σ
@@ -1253,8 +1272,9 @@ giving 8. The total is 56.
     object, like `^u64` but infinite); the answers as a lazy, fair stream;
     or finiteness through bounds. These may be the packaged and unpackaged
     forms of the same thing.
-  - Alternation inside a repetition: "any element of a set" keeps logic out
-    of patterns; pattern disjunction is the alternative.
+  - Alternation inside a repetition: "any element of a set", `in(S)` (now
+    in the language, §3.3), keeps logic out of patterns; pattern
+    disjunction is the alternative.
   - Variables bind once, so a variable inside a repetition means "the same
     piece repeated"; collecting every piece is a job for custom variables.
   - No postfix operators; pattern functions are one option.

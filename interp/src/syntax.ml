@@ -10,6 +10,7 @@ type pat =
   | PNum of Z.t
   | PStr of int array               (* "text": code points *)
   | PChar of pat                    (* char(p): a one-character string with code point p *)
+  | PIn of pat                      (* in(S): any element of the set S; S is an input *)
   | PSym of name_ref                (* :x  m:x  /a/b:x *)
   | PVar of string                  (* ?/x *)
   | PCustom of name_ref * string    (* @kind/name *)

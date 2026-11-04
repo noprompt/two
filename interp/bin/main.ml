@@ -66,5 +66,6 @@ let () =
       Printf.eprintf "%s:%d: %s\n" !where l m; exit 1
   | Resolve.Error m -> Printf.eprintf "error: %s\n" m; exit 1
   | Eval.Runtime m -> Printf.eprintf "runtime error: %s\n" m; exit 1
+  | Matcher.Flounder m -> Printf.eprintf "error: %s\n" m; exit 1
   | Obj.Unsupported m -> Printf.eprintf "unsupported: %s\n" m; exit 1
   | Failure m -> Printf.eprintf "error: %s\n" m; exit 1

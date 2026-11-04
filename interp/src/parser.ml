@@ -93,6 +93,13 @@ and base s =
       match ps with
       | [ p ] -> PChar p
       | _ -> fail s "char( takes exactly one pattern")
+  | FUNC "in" -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with
+      | [ p ] -> PIn p
+      | _ -> fail s "in( takes exactly one pattern")
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;
@@ -171,7 +178,7 @@ and atom s =
       Block c
   | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min"; "char" ]
+let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min"; "char"; "in" ]
 
 let rec decls s close =
   let rec go acc =

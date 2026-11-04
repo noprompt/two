@@ -48,6 +48,8 @@ SECTIONS = [
      ["elem-max", "elem-max-edge", "elem-max-fail", "elem-plus", "select"]),
     ("Quantifiers `all`, `any`, `one`", "`all` gives every answer (the default). `any` gives the answers of one arm, chosen by the seed, moving on to another arm if that one has none. `one` gives only the first answer. Which arm or answer is chosen depends on the seed; the answers shown are for seed 0. `one` makes a fold over a set give one answer instead of n! copies (`fold`, using the word `sum-once`).",
      ["all", "one", "one-pick", "any", "any-fallback", "fold"]),
+    ("Membership `in(…)`", "`in(S)` is any element of the set S. Its argument is an input: with `set` it tests membership, and with `get` it gives each element as a separate answer. If S is not yet known when the match reaches it (as in `[in(?/s) ?/s]`), the check waits until the rest of the match is done; if S is still unknown then, that is an error, not a failure. Types are sets, so `in(^u8)` means \"any byte\".",
+     ["in-known", "in-later", "in-not", "in-get", "in-get-pairs", "in-type", "in-type-not"]),
     ("Putting them together", "A repeated variable joins two parts of a structure.",
      ["join"]),
 ]
