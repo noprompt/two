@@ -84,9 +84,11 @@ building, and their rules then run left to right as blocks (§5.3).
 
 `one o` keeps the first answer of `o`'s stream. `any ( a | b | c )` orders
 the arms with the seed and gives the answers of the first arm that has any
-(a seeded chain of soft cuts). `max` is a pattern operator: building takes
+(a seeded chain of soft cuts). `max(…)` is a pattern function: building takes
 the larger number; matching enumerates tuples whose largest member is the
-object, and with one operand free it walks 0 .. n in swap-or-not order.
+object, and with one operand free it walks 0 .. n in swap-or-not order. It
+is written `max(…)`: a name followed directly by `(` lexes as a pattern
+function, so `max (` with a space is not the same thing.
 
 ## Decisions taken where the doc is open
 

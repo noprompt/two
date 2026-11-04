@@ -158,19 +158,31 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get [1 2 3] set [@fifo/q @fifo/q @fifo/q] get [@fifo/q @fifo/q]` | `[1 2]` |
 | `get @mut/x` | none |
 
-## Maximum `max`
+## Maximum `max(…)`
 
-`max` is the larger of two numbers. Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `(?/x . 1) max n` gives the numbers below n.
+`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?/x . 1  n)` gives the numbers below n.
 
 | Program | Answers |
 |---|---|
-| `get 3 max 5` | `5` |
-| `get ?/x max 5` | none |
-| `get 2 set ?/a max ?/b get [?/a ?/b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
-| `get 4 set ?/x max 4 get ?/x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
-| `get 4 set (?/x . 1) max 4 get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
-| `get [2 5] set [?/x ?/y] get ?/x max ?/y set ?/y get :le` | `pat:le` |
-| `get [5 2] set [?/x ?/y] get ?/x max ?/y set ?/y get :le` | none |
+| `get max(3 5)` | `5` |
+| `get max(?/x 5)` | none |
+| `get 2 set max(?/a ?/b) get [?/a ?/b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
+| `get 4 set max(?/x 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
+| `get 4 set max(?/x . 1 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
+| `get [2 5] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | `pat:le` |
+| `get [5 2] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | none |
+
+## Testing elements with `max(…)`
+
+As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.
+
+| Program | Answers |
+|---|---|
+| `get [5] set [max(?/x 2)] get ?/x` | `5` |
+| `get [2] set [max(?/x 2)] get ?/x` | `0`<br>`1`<br>`2` |
+| `get [1] set [max(?/x 2)] get ?/x` | none |
+| `get [5] set [?/d . 2] get ?/d` | `3` |
+| `get [3 1 2 0 5] set ?/before . [?/x] . ?/after get max(?/x 2) set ?/x get ?/x` | `2`<br>`3`<br>`5` |
 
 ## Quantifiers `all`, `any`, `one`
 

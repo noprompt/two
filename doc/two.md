@@ -179,23 +179,44 @@ Overflow makes `get` fail, just as an overlap makes `\.` fail.
 **Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly
 when x ≤ y, binding d = y − x.
 
-**`max`.** A pattern operator on numbers, written infix like `.`:
-associative, commutative, idempotent, with unit 0, so it is to numbers what
-`∪` is to sets. `get ?/x max ?/y` builds the larger number.
-`set ?/x₁ max … max ?/xₖ` against n finds every tuple whose largest member is
+**`max(…)`.** A pattern function on numbers, written `max(p₁ … pₖ)` with
+no space between the name and the parenthesis. In general `name(` with no
+space is a pattern function; `max` is currently the only one. It is
+associative, commutative and idempotent, with unit 0, so it is to numbers
+what `∪` is to sets. `get max(?/x ?/y)` builds the larger number.
+`set max(?/x₁ … ?/xₖ)` against n finds every tuple whose largest member is
 n: (n+1)ᵏ − nᵏ answers, numbered exactly by the first position holding n.
-Because max(x, n) = n exactly when x ≤ n, matching against `max` ranges over
-every number up to a limit:
+Because max(x, n) = n exactly when x ≤ n, matching against `max(…)` ranges
+over every number up to a limit:
 
 ```
-get 3 max 5                      5
-get 4  set ?/x max 4             ?/x = 0, 1, 2, 3, 4
-get 4  set (?/x . 1) max 4       ?/x = 0, 1, 2, 3          (strictly below)
-get ?/x max ?/y  set ?/y         succeeds iff x ≤ y
+get max(3 5)                      5
+get 4  set max(?/x 4)             ?/x = 0, 1, 2, 3, 4
+get 4  set max(?/x . 1  4)        ?/x = 0, 1, 2, 3          (strictly below)
+get max(?/x ?/y)  set ?/y         succeeds iff x ≤ y
 ```
 
 With one operand free, the numbers come out in seeded order, so
-`get n  set ?/x max n` is also "a random number up to n".
+`get n  set max(?/x n)` is also "a random number up to n".
+
+**Testing elements.** As a test on a single element, `set [max(?/x 2)]`
+keeps elements of 2 or more, but honestly gives several answers at the
+boundary, because 2 = max(x, 2) for x = 0, 1 and 2. To keep an element as
+it is, bind it and test it with `get`:
+
+```
+.at-least-2 {
+    set []  get []
+  | set [?/x] . ?/xs
+    get ?/xs  exe .at-least-2  set ?/kept
+    ( get max(?/x 2)      set ?/x  get [?/x] . ?/kept       x ≥ 2: keep it
+    | get max(?/x . 1  2)  set 2   get ?/kept )             x < 2: drop it
+}
+```
+
+`[3 1 2 0 5]` gives `[3 2 5]`. The two arms exclude each other, so no `;`
+is needed. Alternatively `set [?/d . 2]` matches exactly the elements of 2
+or more, once each, binding d to the amount above 2.
 
 **Inequality and non-membership.** `\.` fails on overlap, so used with
 `get` it expresses "not" for the two most common cases, on any objects:

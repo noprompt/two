@@ -78,13 +78,19 @@ pat {
   .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
   .read-unset     { get @mut/x }
 
-  .max-get        { get 3 max 5 }
-  .max-get-fail   { get ?/x max 5 }
-  .max-set        { get 2  set ?/a max ?/b  get [?/a ?/b] }
-  .upto           { get 4  set ?/x max 4  get ?/x }
-  .below          { get 4  set (?/x . 1) max 4  get ?/x }
-  .le-max         { get [2 5]  set [?/x ?/y]  get ?/x max ?/y  set ?/y  get :le }
-  .le-max-fail    { get [5 2]  set [?/x ?/y]  get ?/x max ?/y  set ?/y  get :le }
+  .max-get        { get max(3 5) }
+  .max-get-fail   { get max(?/x 5) }
+  .max-set        { get 2  set max(?/a ?/b)  get [?/a ?/b] }
+  .upto           { get 4  set max(?/x 4)  get ?/x }
+  .below          { get 4  set max(?/x . 1  4)  get ?/x }
+  .le-max         { get [2 5]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
+  .le-max-fail    { get [5 2]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
+
+  .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
+  .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }
+  .elem-max-fail  { get [1]  set [max(?/x 2)]  get ?/x }
+  .elem-plus      { get [5]  set [?/d . 2]  get ?/d }
+  .select         { get [3 1 2 0 5]  set ?/before . [?/x] . ?/after  get max(?/x 2)  set ?/x  get ?/x }
 
   .all            { all ( get 1 | get 2 ) }
   .one            { one ( get 1 | get 2 | get 3 ) }

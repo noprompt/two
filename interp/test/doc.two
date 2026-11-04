@@ -34,5 +34,5 @@ doc {
   .parts      { set <?/k ?/v>  get [?/k ?/v] }
   .conflict   { get {<"a" 1>} . {<"a" 2>} }
   .agree      { get {<"a" 1>} . {<"a" 1>} }
-  .max-big    { get 4000000000  set ?/x max 4000000000  get ?/x }
+  .max-big    { get 4000000000  set max(?/x 4000000000)  get ?/x }
 }

@@ -128,6 +128,7 @@ check any-fallback   '3'                             --main pat.any-fallback
 check fold           '10'                            --main pat.fold
 check upto           $'0\n1\n2\n3\n4'               --main pat.upto
 check below          $'0\n1\n2\n3'                  --main pat.below
+check at-least-2     '[3 2 5]'                       --main list.at-least-2 --input '[3 1 2 0 5]'
 check_count max-big  5                               --main doc.max-big --first 5
 
 # The soft cut cannot see past a left arm that recurses forever.

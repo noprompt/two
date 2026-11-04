@@ -15,6 +15,7 @@ type tok =
   | DOTNAME of string              (* .name *)
   | WREF of name_ref               (* a/b.name *)
   | IDENT of string
+  | FUNC of string                 (* name( with no space: a pattern function *)
   | EOF
 
 type token = { tok : tok; ws : bool; line : int }
@@ -130,7 +131,9 @@ let tokenize src =
           let s =
             read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.')
           in
-          push (classify_run !line s)
+          (match classify_run !line s with
+           | IDENT f when peek 0 = '(' -> incr i; push (FUNC f)
+           | t -> push t)
       | c -> err (Printf.sprintf "unexpected character %C" c)
   done;
   push EOF;

@@ -7,9 +7,10 @@
    seq      ::= atom+
    atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
               | all atom | any atom | one atom
-   pat      ::= prim ( . prim )*   or   prim ( \. prim )*   or   prim ( max prim )*
+   pat      ::= prim ( . prim )*   or   prim ( \. prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
-   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat ) *)
+   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
+              | max( pat+ )                  (no space between max and the parenthesis) *)
 open Syntax
 open Lexer
 
@@ -35,10 +36,10 @@ let rec pattern s =
   let first = prim s in
   let rec loop op acc =
     match (peek s).tok with
-    | (CAT | DISJ | IDENT "max") as t ->
-        let o = match t with CAT -> Cat | DISJ -> Disj | _ -> Max in
+    | (CAT | DISJ) as t ->
+        let o = if t = CAT then Cat else Disj in
         (match op with
-         | Some o' when o' <> o -> fail s "mixing ., \\. and max needs parentheses"
+         | Some o' when o' <> o -> fail s "mixing . and \\. needs parentheses"
          | _ -> ());
         advance s;
         loop (Some o) (prim s :: acc)
@@ -70,6 +71,12 @@ and base s =
       let ps = items s RBRACE in
       advance s;
       if ps = [] then PEmpty else mk_op Cat (List.map (fun p -> PSet1 p) ps)
+  | FUNC "max" ->
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      if ps = [] then fail s "max( needs at least one pattern" else mk_op Max ps
+  | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;
       let k = pattern s in

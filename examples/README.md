@@ -31,6 +31,7 @@ not inside any module.
 | `lists.two` | `[1 2 3]` → `list.reverse` | `[3 2 1]` |
 | | `[1 2 3]` → `list.length` | `3` |
 | | `[1 [1 2 1]]` → `list.member` | `1`, twice (one per occurrence) |
+| | `[3 1 2 0 5]` → `list.at-least-2` | `[3 2 5]` |
 | `sets.two` | `[{1} {1 2}]` → `sets.subset` | `[{1} {1 2}]` |
 | | `[{1 2} {2 3}]` → `sets.intersection` | `{2}`, once |
 | | `{1 2}` → `sets.powerset` | `{}`, `{1}`, `{2}`, `{1 2}` |
