@@ -125,6 +125,8 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
           match Resolve.SMap.find_opt (word_key r) prog.words with
           | Some (BBlock a) -> eval prog (Block a) w s (child key 5 0)
           | Some (BInline a) -> eval prog a w s (child key 5 1)
+          | Some (BNative k) ->
+              Stream.of_list (List.map (fun o -> (o, s)) ((Builtins.find k).run w))
           | None -> raise (Runtime ("unknown word " ^ word_key r)))
 
 (* get: run each occurrence's get rule, left to right. *)

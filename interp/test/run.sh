@@ -68,6 +68,9 @@ check widths         '2'                             --main doc.widths
 check decrement      '2'                             --main doc.decrement
 check_count pick-big 3                               --main doc.pick-big --first 3
 check mut            '2'                             --main doc.mut
+check say            $'[1 2]\n2'                     --main doc.say
+check hello          'hello, world'                  --main hello.main --quiet
+check_count trace    6                               --main hello.trace --quiet
 
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then

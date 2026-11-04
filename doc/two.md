@@ -9,8 +9,8 @@ bias**:
   order in which alternatives are tried. It never adds or removes answers.
 
 This document fixes the core: objects, patterns, `get`/`set`, control
-(`|`, `;`, blocks, `exe`), custom variables, and declarations (modules,
-words, symbols). Weights, random committed choice, collecting answers and
+(`|`, `;`, blocks, `exe`), custom variables, declarations (modules, words,
+symbols) and builtins. Weights, random committed choice, collecting answers and
 floats are deferred, and the open questions are collected in §11.
 
 Notation is plain Unicode so it renders anywhere. Surface syntax is
@@ -646,6 +646,34 @@ static error.
 Formally, a word and a symbol are each a pair (path, name), kept in separate
 tables, and the sigils above are provisional surface syntax for them.
 
+### 5.5 Builtins
+
+Some words are provided by the implementation. They live in root-level
+modules, are called like any other word (`exe /io.print`, or `exe io.print`,
+which reaches the root by the usual lookup), and cannot be redefined:
+declaring a module with a builtin module's name is an error.
+
+A builtin takes the current object and produces answers, like any control:
+none (failure), one, or several.
+
+| Word | Behaviour |
+|---|---|
+| `io.print` | prints the object and passes it through |
+| `io.write` | writes a list of byte codes as raw bytes and passes it through; fails on anything else |
+
+**Effects and search.** An effect happens when the search reaches the call,
+once for every branch that reaches it, including branches that fail later.
+Effects are not undone. Their order follows the search order, so although
+the seed never changes the *answers*, it does change the order in which
+*effects* happen. The reference semantics (§6) treats a builtin as its
+answers and ignores its effects.
+
+```
+hello { .trace { get {1 2 3}  exe sets.permutations  exe io.print } }
+```
+
+prints all six permutations, in an order set by the seed.
+
 ---
 
 ## 6. Reference semantics: answers
@@ -1003,6 +1031,9 @@ giving 8. The total is 56.
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
   two descriptions.
+- **Builtins.** Which ones to provide, and how effects should interact with
+  search: allowed anywhere (as now), only where a control has exactly one
+  answer, or collected and performed at the end.
 
 ---
 

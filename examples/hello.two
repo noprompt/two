@@ -1,0 +1,13 @@
+hello {
+  .main {
+    get "hello, world\n"
+    exe /io.write
+  }
+
+  .trace {
+    nop "prints each permutation as the search reaches it"
+    get {1 2 3}
+    exe sets.permutations
+    exe io.print
+  }
+}

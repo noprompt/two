@@ -30,7 +30,7 @@ type ctl =
   | Block of ctl                    (* { o } *)
   | Exe of name_ref
 
-type body = BBlock of ctl | BInline of ctl
+type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 
 type decl =
   | DModule of string * decl list

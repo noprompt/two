@@ -30,7 +30,11 @@ let collect t ~root_kinds decls =
     | DModule (n, ds) ->
         let m' = m @ [ n ] in
         if SSet.mem (path_key m') t.modules then
-          raise (Error ("module " ^ path_key m' ^ " is declared twice"));
+          raise
+            (Error
+               (if List.exists (fun (b : Builtins.t) -> path_key b.path = path_key m') Builtins.all
+                then "module " ^ path_key m' ^ " is a builtin module"
+                else "module " ^ path_key m' ^ " is declared twice"));
         t.modules <- SSet.add (path_key m') t.modules;
         List.iter (go m') ds
     | DWord (n, b) ->
@@ -112,6 +116,12 @@ let check_top decls =
 let program ~prelude decls =
   check_top decls;
   let t = { modules = SSet.singleton ""; raw_words = SMap.empty; raw_kinds = SMap.empty } in
+  List.iter
+    (fun (b : Builtins.t) ->
+      t.modules <- SSet.add (path_key b.path) t.modules;
+      let k = word_key { absolute = true; path = b.path; name = b.name } in
+      t.raw_words <- SMap.add k (b.path, BNative k) t.raw_words)
+    Builtins.all;
   collect t ~root_kinds:true prelude;
   collect t ~root_kinds:false decls;
   let words =
@@ -119,7 +129,8 @@ let program ~prelude decls =
       (fun (m, b) ->
         match b with
         | BBlock c -> BBlock (res_ctl t m c)
-        | BInline c -> BInline (res_ctl t m c))
+        | BInline c -> BInline (res_ctl t m c)
+        | BNative _ -> b)
       t.raw_words
   in
   let kinds =

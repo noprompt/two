@@ -26,6 +26,7 @@ cd interp && dune build
 | `--seed N` | the seed; it changes the order of answers, never the answers |
 | `--first N` | stop after N answers |
 | `--raw` | print lists of character codes as lists, not strings |
+| `--quiet` | don't print answers (for programs that print through `io`) |
 
 Every answer's object is printed on its own line.
 
@@ -49,6 +50,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/stream.ml` | lazy answer streams with fair interleaving |
 | `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
+| `src/builtins.ml` | builtin words (`io.print`, `io.write`, §5.5) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across

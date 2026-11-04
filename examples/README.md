@@ -43,6 +43,8 @@ not inside any module.
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, **twice each** |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
+| `hello.two` | `hello.main --quiet` | writes `hello, world` |
+| | `hello.trace --quiet` | prints the 6 permutations as the search reaches them |
 
 ## How it feels
 
