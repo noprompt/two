@@ -1258,6 +1258,22 @@ giving 8. The total is 56.
   - Variables bind once, so a variable inside a repetition means "the same
     piece repeated"; collecting every piece is a job for custom variables.
   - No postfix operators; pattern functions are one option.
+  - **A promising direction: `^p`, "the set of all values of `p`".** A
+    repetition then gives a type, like `^u32`:
+    `get ^("ab" . many("c"))` is the set `{"ab" "abc" "abcc" …}` as one
+    unrealized object, and membership is the usual Pick test,
+    `set {?/w} \. ?/rest` with `?/w` bound. Inside `p`, `.` is concatenation
+    of members (on set objects it would be union, which is why the type is
+    built from a pattern and not by combining sets). `p` may contain
+    constants, `.`, repetition and alternatives, but no variables: a free
+    variable would range over every value. Regular languages decide
+    everything the matching rules need (membership, `S ∖ {w}`, union with a
+    finite set, equality); only listing the members is infinite, so the
+    principle "every type is finite" would become "every test is finite".
+  - It works for lists as well as strings, which gives container types:
+    `^([1] . many([2 3]))` is `{[1] [1 2 3] [1 2 3 2 3] …}`, and with "an
+    element of" for one position, `^(many([in(^u8)]))` is every list of
+    bytes. Recursive types (a JSON value) would need named types.
 - **`*` beyond numbers: rejected.** Every monoid has repetition
   (`3 * x = x . x . x`), and on numbers that is multiplication. But it does
   not make sense with `set`: against the empty list or string, `0 * x`
