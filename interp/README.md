@@ -50,7 +50,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/stream.ml` | lazy answer streams with fair interleaving |
 | `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
-| `src/builtins.ml` | builtin words (`io.print`, `io.write`, §5.5) |
+| `src/builtins.ml` | builtin words (`io.print`, `io.write`, `io.read`, §5.5) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across

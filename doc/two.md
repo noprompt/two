@@ -660,6 +660,25 @@ none (failure), one, or several.
 |---|---|
 | `io.print` | prints the object and passes it through |
 | `io.write` | writes a list of byte codes as raw bytes and passes it through; fails on anything else |
+| `io.read` | given a file name, answers `[io:ok contents]` or `[io:error reason]` |
+
+**Errors are answers, not failures.** Failure already means "this does not
+hold here". An error means the call happened and the result is bad news, so
+it is returned as data, tagged with a symbol owned by the builtin's module.
+Success is tagged too, so both cases are matched the same way, and handling
+an error is ordinary case analysis:
+
+```
+exe /io.read
+( set [/io:ok ?/text]    get ?/text  exe /io.write
+| set [/io:error ?/why]  get ?/why   exe /io.print )
+```
+
+The risk is a caller that matches only the success shape: the error answer
+then fails to match, and the error silently becomes "no answer". An
+analyzer should warn when a word that can answer `io:error` is followed by
+a `set` that does not handle it, and a runner can report top-level answers
+that are errors.
 
 **Effects and search.** An effect happens when the search reaches the call,
 once for every branch that reaches it, including branches that fail later.

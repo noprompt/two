@@ -70,6 +70,8 @@ check_count pick-big 3                               --main doc.pick-big --first
 check mut            '2'                             --main doc.mut
 check say            $'[1 2]\n2'                     --main doc.say
 check hello          'hello, world'                  --main hello.main --quiet
+check cat            'meow'                          --main cat.main --quiet --input '"test/meow.txt"'
+check cat-missing    '"no-such-file: No such file or directory"' --main cat.main --quiet --input '"no-such-file"'
 check_count trace    6                               --main hello.trace --quiet
 
 # The soft cut cannot see past a left arm that recurses forever.

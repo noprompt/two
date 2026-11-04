@@ -1,0 +1,8 @@
+cat {
+  .main {
+    nop "input: a file name; writes the file, or prints the error"
+    exe /io.read
+    ( set [/io:ok ?/text]    get ?/text  exe /io.write
+    | set [/io:error ?/why]  get ?/why   exe /io.print )
+  }
+}
