@@ -10,7 +10,7 @@
    pat      ::= prim ( . prim )*   or   prim ( \. prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
    base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
-              | max( pat+ )                  (no space between max and the parenthesis) *)
+              | max( pat+ ) | min( pat+ )    (no space before the parenthesis) *)
 open Syntax
 open Lexer
 
@@ -71,11 +71,12 @@ and base s =
       let ps = items s RBRACE in
       advance s;
       if ps = [] then PEmpty else mk_op Cat (List.map (fun p -> PSet1 p) ps)
-  | FUNC "max" ->
+  | FUNC (("max" | "min") as f) ->
       advance s;
       let ps = items s RPAREN in
       advance s;
-      if ps = [] then fail s "max( needs at least one pattern" else mk_op Max ps
+      if ps = [] then fail s (f ^ "( needs at least one pattern")
+      else mk_op (if f = "max" then Max else Min) ps
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;
@@ -154,7 +155,7 @@ and atom s =
       Block c
   | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max" ]
+let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min" ]
 
 let rec decls s close =
   let rec go acc =

@@ -172,6 +172,20 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get [2 5] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | `pat:le` |
 | `get [5 2] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | none |
 
+## Minimum `min(…)` and the default width
+
+`min(…)` is the smallest of its numbers. Matching against it gives every number from a limit up to the top of the operand's width, so it is finite only because every number has a width. A number with no width written is checked against 64 bits.
+
+| Program | Answers |
+|---|---|
+| `get min(3 5)` | `3` |
+| `get 5 set min(?/a^u3 ?/b^u3) get [?/a ?/b]` | `[5 5]`<br>`[5 6]`<br>`[5 7]`<br>`[6 5]`<br>`[7 5]` |
+| `get 253 set min(?/x^u8 253) get ?/x` | `253`<br>`254`<br>`255` |
+| `get 18446744073709551613 set min(?/x 18446744073709551613) get ?/x` | `18446744073709551613`<br>`18446744073709551614`<br>`18446744073709551615` |
+| `get 18446744073709551615` | `18446744073709551615` |
+| `get 18446744073709551615 . 1` | none |
+| `get (18446744073709551615 . 1)^u65` | `18446744073709551616` |
+
 ## Testing elements with `max(…)`
 
 As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.

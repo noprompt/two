@@ -129,6 +129,10 @@ check fold           '10'                            --main pat.fold
 check upto           $'0\n1\n2\n3\n4'               --main pat.upto
 check below          $'0\n1\n2\n3'                  --main pat.below
 check at-least-2     '[3 2 5]'                       --main list.at-least-2 --input '[3 1 2 0 5]'
+check min-u3         $'[5 5]\n[5 6]\n[5 7]\n[6 5]\n[7 5]'  --main pat.min-set
+check default-over   ''                              --main pat.default-over
+check wider          '18446744073709551616'          --main pat.wider
+check_count from-default 3                           --main pat.from-default
 check largest        '9'                             --main top.largest --input '[3 9 4 1]'
 check top-two        '[9 4]'                         --main top.top-two --input '[3 9 4 1]'
 check top-two-dup    '[9 9]'                         --main top.top-two --input '[3 9 4 9 1]'

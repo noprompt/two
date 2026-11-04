@@ -34,7 +34,7 @@ let rec kind_of = function
   | PNil | PList1 _ -> Some 2
   | PEntry _ -> Some 3
   | PEmpty | PSet1 _ | PType _ -> Some 4
-  | POp (Max, _) -> Some 0
+  | POp ((Max | Min), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ -> None
 
@@ -109,13 +109,15 @@ let rec fixed_num s = function
   | PWidth (p, _) -> fixed_num s p
   | PVar x -> (
       match SMap.find_opt (var_key x) s with Some (Obj.Num v) -> Some v | _ -> None)
-  | POp (op, ps) ->
-      List.fold_left
-        (fun acc p ->
-          match (acc, fixed_num s p) with
-          | Some a, Some b -> Some (if op = Max then Z.max a b else Z.add a b)
-          | _ -> None)
-        (Some Z.zero) ps
+  | POp (op, ps) -> (
+      let vs = List.map (fixed_num s) ps in
+      if List.exists Option.is_none vs then None
+      else
+        let vs = List.map Option.get vs in
+        match op with
+        | Max -> Some (List.fold_left Z.max Z.zero vs)
+        | Min -> Some (List.fold_left Z.min (List.hd vs) vs)
+        | Cat | Disj -> Some (List.fold_left Z.add Z.zero vs))
   | _ -> None
 
 (* The elements of a set that might match [q]: a run found by the index, in
@@ -177,7 +179,8 @@ let rec m key p w s : sub Seq.t =
   | PWidth (q, n), Obj.Num v ->
       if Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n) then m key q w s else Seq.empty
   | POp (Max, ps), Obj.Num v -> m_max key ps v s
-  | POp (Max, _), _ -> Seq.empty
+  | POp (Min, ps), Obj.Num v -> m_min key ps v s
+  | POp ((Max | Min), _), _ -> Seq.empty
   | POp (_, ps), _
     when List.exists
            (fun p -> match kind_of p with Some r -> r <> Obj.rank w | None -> false)
@@ -273,6 +276,53 @@ and m_max key ps v s =
           go free xs s
         else Seq.empty
 
+(* min: every operand is at least v, and at least one equals v. An operand
+   can be no larger than its own width (64 bits by default), which is what
+   keeps the answers finite. *)
+and m_min key ps v s =
+  let top p =
+    let bits = match p with PWidth (_, n) -> n | _ -> Build.default_bits in
+    Z.pred (Z.shift_left Z.one bits)
+  in
+  let fixed = List.map (fixed_num s) ps in
+  if List.exists (function Some x -> Z.lt x v | None -> false) fixed then Seq.empty
+  else
+    let reached = List.exists (function Some x -> Z.equal x v | None -> false) fixed in
+    let free = List.filter_map (fun (p, f) -> if f = None then Some p else None) (List.combine ps fixed) in
+    let between p = (* v .. top p, in seeded order *)
+      let n = Z.succ (Z.sub (top p) v) in
+      if Z.sign n <= 0 then Seq.empty
+      else
+        let k = Hashtbl.hash (key, "min") in
+        Seq.map (fun i -> Z.add v (Prp.permute k n i))
+          (Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero)
+    in
+    match free with
+    | [] -> guard reached s
+    | [ p ] ->
+        if reached then
+          let* x = between p in
+          m key p (Obj.Num x) s
+        else m key p (Obj.Num v) s
+    | _ ->
+        let rec tuples = function
+          | [] -> Seq.return []
+          | p :: rest ->
+              let* x = between p in
+              let* xs = tuples rest in
+              Seq.return (x :: xs)
+        in
+        let* xs = tuples free in
+        if reached || List.exists (Z.equal v) xs then
+          let rec go ps xs s =
+            match (ps, xs) with
+            | [], _ -> Seq.return s
+            | p :: ps', x :: xs' -> let* s' = m key p (Obj.Num x) s in go ps' xs' s'
+            | _ -> assert false
+          in
+          go free xs s
+        else Seq.empty
+
 (* Sets: singleton operands pick elements (the Pick rules); the remaining
    operands share what is left. *)
 and m_set key op ps w s =
@@ -300,7 +350,7 @@ and m_set key op ps w s =
             pick (i + 1) qs' covered s'
       in
       pick 0 singles [] s
-  | Max -> Seq.empty
+  | Max | Min -> Seq.empty
 
 (* \. : every remaining element goes to exactly one rest operand. *)
 and share_disjoint key rests set s =

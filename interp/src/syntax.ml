@@ -4,7 +4,7 @@
    reference is absolute and [path] is the full module path. *)
 type name_ref = { absolute : bool; path : string list; name : string }
 
-type op = Cat (* . *) | Disj (* \. *) | Max (* max *)
+type op = Cat (* . *) | Disj (* \. *) | Max (* max( *) | Min (* min( *)
 
 type pat =
   | PNum of Z.t

@@ -86,6 +86,14 @@ pat {
   .le-max         { get [2 5]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
   .le-max-fail    { get [5 2]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
 
+  .min-get        { get min(3 5) }
+  .min-set        { get 5  set min(?/a^u3 ?/b^u3)  get [?/a ?/b] }
+  .from           { get 253  set min(?/x^u8 253)  get ?/x }
+  .from-default   { get 18446744073709551613  set min(?/x 18446744073709551613)  get ?/x }
+  .default-max    { get 18446744073709551615 }
+  .default-over   { get 18446744073709551615 . 1 }
+  .wider          { get (18446744073709551615 . 1)^u65 }
+
   .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
   .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }
   .elem-max-fail  { get [1]  set [max(?/x 2)]  get ?/x }

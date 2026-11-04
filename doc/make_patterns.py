@@ -40,6 +40,8 @@ SECTIONS = [
      ["mut", "fifo", "read-unset"]),
     ("Maximum `max(…)`", "`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?/x . 1  n)` gives the numbers below n.",
      ["max-get", "max-get-fail", "max-set", "upto", "below", "le-max", "le-max-fail"]),
+    ("Minimum `min(…)` and the default width", "`min(…)` is the smallest of its numbers. Matching against it gives every number from a limit up to the top of the operand's width, so it is finite only because every number has a width. A number with no width written is checked against 64 bits.",
+     ["min-get", "min-set", "from", "from-default", "default-max", "default-over", "wider"]),
     ("Testing elements with `max(…)`", "As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.",
      ["elem-max", "elem-max-edge", "elem-max-fail", "elem-plus", "select"]),
     ("Quantifiers `all`, `any`, `one`", "`all` gives every answer (the default). `any` gives the answers of one arm, chosen by the seed, moving on to another arm if that one has none. `one` gives only the first answer. Which arm or answer is chosen depends on the seed; the answers shown are for seed 0. `one` makes a fold over a set give one answer instead of n! copies (`fold`, using the word `sum-once`).",

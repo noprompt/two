@@ -93,7 +93,9 @@ function, so `max (` with a space is not the same thing.
 ## Decisions taken where the doc is open
 
 - **Number widths** follow option A: the width belongs to the pattern
-  (`0^u32`, `(?/n . 1)^u32`). Plain numbers are unbounded naturals.
+  (`0^u32`, `(?/n . 1)^u32`). A number is checked against its innermost
+  enclosing width, or 64 bits when none is written; `min(…)` uses each
+  free operand's width as its upper bound.
 - **Strings** are lists of bytes. A non-empty list of printable codes is
   displayed as a string; this is only a display convention.
 - **Entry point:** a word given with `--main`.

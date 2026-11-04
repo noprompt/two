@@ -65,7 +65,12 @@ w ∈ Obj  ::=  a
   `yaml:true` (§5.4).
 - **Numbers have a fixed number of bits.** Every number belongs to some
   `^uₙ = {0, …, 2ⁿ − 1}`, so every type is finite. Equality ignores width:
-  `get 2^u2  set 2^u3` succeeds. Where the width lives is open (§11).
+  `get 2^u2  set 2^u3` succeeds. A number is checked against its innermost
+  enclosing width, and against **64 bits** (the host's word size) when none
+  is written, so `get 18446744073709551615 . 1` fails but
+  `get (18446744073709551615 . 1)^u65` succeeds. Floats, when added, would
+  default to `f64` the same way. Where the width lives is open (§11); the
+  interpreter puts it in the pattern.
 - **Strings** *(proposed)* are shorthand for lists of character codes:
   `"true"` is `[116 114 117 101]`. Whether the codes are bytes or code points
   is open.
@@ -199,6 +204,18 @@ get max(?/x ?/y)  set ?/y         succeeds iff x ≤ y
 With one operand free, the numbers come out in seeded order, so
 `get n  set max(?/x n)` is also "a random number up to n".
 
+**`min(…)`.** The mirror image of `max(…)`: `get min(3 5)` is 3, and
+`set min(?/x₁ … ?/xₖ)` against n finds every tuple whose smallest member is
+n. A free operand ranges from n up to the top of its own width, so `min`
+is finite only because every number has a width; that is why it needs the
+default.
+
+```
+get min(3 5)                       3
+get 253  set min(?/x^u8 253)       ?/x = 253, 254, 255
+get 5  set min(?/a^u3 ?/b^u3)      [5 5] [5 6] [5 7] [6 5] [7 5]
+```
+
 **Testing elements.** As a test on a single element, `set [max(?/x 2)]`
 keeps elements of 2 or more, but honestly gives several answers at the
 boundary, because 2 = max(x, 2) for x = 0, 1 and 2. To keep an element as
@@ -283,7 +300,8 @@ For a k-ary flattened node, `splitₖ⊙(w)` is the set of k-tuples whose build 
 | set | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
 
 For `max` on a number n, each operand gets a number ≤ n and at least one
-gets n: (n+1)ᵏ − nᵏ alternatives.
+gets n: (n+1)ᵏ − nᵏ alternatives. For `min` with operands of width b, each
+gets a number from n to 2ᵇ − 1 and at least one gets n: (2ᵇ − n)ᵏ − (2ᵇ − n − 1)ᵏ.
 
 For k = 2 this gives n + 1 for lists, 3ⁿ for `.` on sets, and 2ⁿ
 for `\.` on sets.
