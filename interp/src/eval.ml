@@ -2,7 +2,7 @@
    lazy stream of answers (object, substitution) of a control. *)
 open Syntax
 
-module SMap = Matcher.SMap
+module SMap = Build.SMap
 
 type sub = Matcher.sub
 
@@ -35,42 +35,7 @@ let abstract p =
 
 let clean occs s = List.fold_left (fun s (f, _, _) -> SMap.remove (Matcher.var_key f) s) s occs
 
-let in_width n v = Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n)
-
-(* Substitution (§3.4): None when undefined. *)
-let rec build p s =
-  let open Obj in
-  match p with
-  | PNum n -> Some (Num n)
-  | PSym r -> Some (Sym (sym_key r))
-  | PVar x -> SMap.find_opt (Matcher.var_key x) s
-  | PType n -> Some (utype n)
-  | PNil -> Some (List [])
-  | PList1 q -> Option.map (fun v -> List [ v ]) (build q s)
-  | PEmpty -> Some (Set [])
-  | PSet1 q -> Option.map (fun v -> set_of_list [ v ]) (build q s)
-  | PWidth (q, n) -> (
-      match build q s with Some (Num v) when in_width n v -> Some (Num v) | _ -> None)
-  | POp (op, qs) -> (
-      let vs = List.map (fun q -> build q s) qs in
-      if List.exists Option.is_none vs then None
-      else
-        let vs = List.map Option.get vs in
-        match vs with
-        | List _ :: _ when List.for_all (function List _ -> true | _ -> false) vs ->
-            Some (List (List.concat_map (function List l -> l | _ -> []) vs))
-        | Num _ :: _ when List.for_all (function Num _ -> true | _ -> false) vs ->
-            Some (Num (List.fold_left (fun a -> function Num v -> Z.add a v | _ -> a) Z.zero vs))
-        | v :: rest when List.for_all is_set vs ->
-            List.fold_left
-              (fun acc b ->
-                match acc with
-                | None -> None
-                | Some a ->
-                    if op = Disj && not (disjoint a b) then None else Some (union a b))
-              (Some v) rest
-        | _ -> None)
-  | PCustom _ -> invalid_arg "build: custom variable not abstracted"
+let build = Build.build
 
 (* Collect up to [shuffle_limit] matches and shuffle them; pass larger
    matches on lazily. *)

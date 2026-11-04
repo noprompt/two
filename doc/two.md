@@ -68,8 +68,11 @@ w ∈ Obj  ::=  a
 - **Floats** are deferred: `f64` is a finite set, but float addition is not
   associative and NaN ≠ NaN, so it cannot be `.`.
 - **Only sequences and sets.** Maps and other structures are built on top of
-  these (for example, a map as a set of `[key value]` pairs with distinct
-  keys) and are not part of the core semantics.
+  these and are not part of the core semantics. A map is a set of
+  `[key value]` pairs with distinct keys, for example the details of an
+  error: `[/mod:error {["key" "value"]}]`. Keeping keys distinct is a
+  convention, or the job of a custom kind. With indexing (below), looking up
+  a known key is a binary search, so maps need no special support.
 - **Empty collections exist:** `[]` and `{}`.
 - **Equality is extensional:** sets are equal when they have the same
   members, however they are written or stored.
@@ -92,6 +95,23 @@ w ∈ Obj  ::=  a
   lexicographically.
   The seeded permutations of §8 make the choice of order irrelevant to the
   answers.
+- **Indexing (an implementation guarantee).** Listed sets are kept in
+  canonical order. Kinds come in blocks, and lists compare element by
+  element, so the elements that can match a singleton pattern `{q}` form
+  one contiguous run whenever `q`:
+  - is ground (exact lookup);
+  - starts with known list elements, written as constants or as variables
+    already bound when matching starts (all pairs `["key" …]`, or all
+    `[k …]` for a bound `?/k`);
+  - has a known kind (all lists, all numbers, …).
+
+  An implementation finds that run by binary search, so matching never
+  considers elements that cannot match: looking for a pair skips every
+  number, and looking up a known key in a map examines one element.
+  Indexing never changes the answers or their fairness, because it only
+  removes candidates that would fail. In terms of plans (§4.5), it is a
+  tighter relaxation for free. A lookup by a later position (`[?/k "value"]`)
+  gets no help from this order and would need a second index.
 
 ---
 
@@ -412,7 +432,9 @@ checks the shortcut against the table.
 
 This satisfies the plan law: an answer σ′ determines the value of every
 `zⱼ`, so it fixes r, and the canonical order fixes t. One choice point
-over every `(Op)` split is the crudest relax-and-reject plan.
+over every `(Op)` split is the crudest relax-and-reject plan. Indexing (§2)
+tightens any of them for free, by skipping elements that cannot match a
+singleton.
 
 | Tier | When | Acceptance rate |
 |---|---|---|

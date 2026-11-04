@@ -23,10 +23,13 @@ cd interp && dune build
 |---|---|
 | `--main m.word` | the word to run (required) |
 | `--input PATTERN` | the input object, written as a pattern without variables (default `[]`) |
+| `--input-file FILE` | the same, read from a file (for large inputs) |
 | `--seed N` | the seed; it changes the order of answers, never the answers |
 | `--first N` | stop after N answers |
 | `--raw` | print lists of character codes as lists, not strings |
 | `--quiet` | don't print answers (for programs that print through `io`) |
+| `--no-index` | turn off set indexing (for comparison; the answers are the same) |
+| `--stats` | print how many set elements matching examined |
 
 Every answer's object is printed on its own line.
 
@@ -45,7 +48,8 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/lexer.ml`, `src/parser.ml` | hand-written lexer and recursive-descent parser |
 | `src/resolve.ml` | modules, words, symbols and kinds (§5.4) |
 | `src/obj.ml` | objects; sets are listed or described as ranges (`^u32`) |
-| `src/matcher.ml` | matching (§4): all substitutions that rebuild the object |
+| `src/build.ml` | substitution (§3.4): build the object a pattern describes |
+| `src/matcher.ml` | matching (§4), with set indexing (§2) |
 | `src/eval.ml` | the interpreter (§5, §6), including custom variables (§5.3) |
 | `src/stream.ml` | lazy answer streams with fair interleaving |
 | `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
@@ -65,6 +69,13 @@ seed: an exact, fair plan. Larger matches are passed on in the order the
 matcher produces them. For large ranges such as `^u64`, the matcher walks
 elements in seeded swap-or-not order, so `get ^u64 set {?/x} \. ?/r` still
 starts with a uniformly random element.
+
+**Indexing.** Listed sets are sorted arrays. When a singleton `{q}` picks
+an element, the matcher works out which elements could match `q` (an exact
+value, a known prefix of list elements, or a kind) and binary-searches for
+that run. Looking up a known key among 40,000 elements examines one of
+them. Separately, an operator pattern whose operands can only be lists (or
+sets, or numbers) fails at once against an object of another kind.
 
 **Custom variables** are replaced by fresh `?` variables before matching or
 building, and their rules then run left to right as blocks (§5.3).

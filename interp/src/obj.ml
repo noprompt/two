@@ -1,6 +1,6 @@
 (* Objects (doc/two.md §2): numbers, symbols, lists and sets.
 
-   Sets are either listed ([Set], sorted, no duplicates) or described
+   Sets are either listed ([Set], a sorted array without duplicates) or described
    ([Range lo hi excluded]: the numbers lo..hi minus finitely many). Small
    ranges are always turned into listed sets, so a [Range] is always large. *)
 
@@ -8,7 +8,7 @@ type t =
   | Num of Z.t
   | Sym of string
   | List of t list
-  | Set of t list
+  | Set of t array
   | Range of Z.t * Z.t * Z.t list
 
 exception Unsupported of string
@@ -21,7 +21,8 @@ let rec compare a b =
   match (a, b) with
   | Num x, Num y -> Z.compare x y
   | Sym x, Sym y -> String.compare x y
-  | List xs, List ys | Set xs, Set ys -> compare_list xs ys
+  | List xs, List ys -> compare_list xs ys
+  | Set xs, Set ys -> compare_array xs ys
   | Range (l1, h1, e1), Range (l2, h2, e2) ->
       let c = Z.compare l1 l2 in
       if c <> 0 then c
@@ -31,6 +32,18 @@ let rec compare a b =
   | Set _, Range _ -> -1
   | Range _, Set _ -> 1
   | _ -> Stdlib.compare (rank a) (rank b)
+
+and compare_array xs ys =
+  let n = Array.length xs and m = Array.length ys in
+  let rec go i =
+    if i = n && i = m then 0
+    else if i = n then -1
+    else if i = m then 1
+    else
+      let c = compare xs.(i) ys.(i) in
+      if c <> 0 then c else go (i + 1)
+  in
+  go 0
 
 and compare_list xs ys =
   match (xs, ys) with
@@ -43,13 +56,31 @@ and compare_list xs ys =
 
 let equal a b = compare a b = 0
 
-let set_of_list l = Set (List.sort_uniq compare l)
+let set_of_list l = Set (Array.of_list (List.sort_uniq compare l))
+
+(* Binary search over a sorted array with a monotone classifier [c]:
+   negative before the wanted run, zero inside it, positive after it. *)
+let lower a c =
+  let lo = ref 0 and hi = ref (Array.length a) in
+  while !lo < !hi do
+    let mid = (!lo + !hi) / 2 in
+    if c a.(mid) < 0 then lo := mid + 1 else hi := mid
+  done;
+  !lo
+
+let upper a c =
+  let lo = ref 0 and hi = ref (Array.length a) in
+  while !lo < !hi do
+    let mid = (!lo + !hi) / 2 in
+    if c a.(mid) <= 0 then lo := mid + 1 else hi := mid
+  done;
+  !lo
 
 let rec zrange lo hi = if Z.gt lo hi then [] else lo :: zrange (Z.succ lo) hi
 
 (* Normal form for a described range. *)
 let rec range lo hi ex =
-  if Z.gt lo hi then Set []
+  if Z.gt lo hi then Set [||]
   else if List.exists (Z.equal lo) ex then
     range (Z.succ lo) hi (List.filter (fun e -> not (Z.equal e lo)) ex)
   else if List.exists (Z.equal hi) ex then
@@ -58,9 +89,10 @@ let rec range lo hi ex =
     let size = Z.sub (Z.succ (Z.sub hi lo)) (Z.of_int (List.length ex)) in
     if Z.leq size small_limit then
       Set
-        (List.filter_map
-           (fun v -> if List.exists (Z.equal v) ex then None else Some (Num v))
-           (zrange lo hi))
+        (Array.of_list
+           (List.filter_map
+              (fun v -> if List.exists (Z.equal v) ex then None else Some (Num v))
+              (zrange lo hi)))
     else Range (lo, hi, List.sort_uniq Z.compare ex)
 
 let utype n = range Z.zero (Z.pred (Z.shift_left Z.one n)) []
@@ -68,7 +100,7 @@ let utype n = range Z.zero (Z.pred (Z.shift_left Z.one n)) []
 let is_set = function Set _ | Range _ -> true | _ -> false
 
 let size = function
-  | Set xs -> Z.of_int (List.length xs)
+  | Set xs -> Z.of_int (Array.length xs)
   | Range (lo, hi, ex) -> Z.sub (Z.succ (Z.sub hi lo)) (Z.of_int (List.length ex))
   | _ -> invalid_arg "Obj.size"
 
@@ -76,26 +108,34 @@ let is_empty s = Z.equal (size s) Z.zero
 
 let mem x s =
   match (s, x) with
-  | Set xs, _ -> List.exists (equal x) xs
+  | Set xs, _ ->
+      let i = lower xs (fun e -> compare e x) in
+      i < Array.length xs && equal xs.(i) x
   | Range (lo, hi, ex), Num v ->
       Z.leq lo v && Z.leq v hi && not (List.exists (Z.equal v) ex)
   | _ -> false
 
 let remove x s =
   match (s, x) with
-  | Set xs, _ -> Set (List.filter (fun y -> not (equal x y)) xs)
+  | Set xs, _ ->
+      let i = lower xs (fun e -> compare e x) in
+      let n = Array.length xs in
+      if i < n && equal xs.(i) x then
+        Set (Array.append (Array.sub xs 0 i) (Array.sub xs (i + 1) (n - i - 1)))
+      else s
   | Range (lo, hi, ex), Num v when mem x s -> range lo hi (v :: ex)
   | _ -> s
 
 let elements = function
-  | Set xs -> xs
+  | Set xs -> Array.to_list xs
   | Range _ -> raise (Unsupported "listing every element of a large range")
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
   match (a, b) with
-  | Set xs, Set ys -> set_of_list (xs @ ys)
+  | Set xs, Set ys -> set_of_list (Array.to_list xs @ Array.to_list ys)
   | Range (lo, hi, ex), Set ys | Set ys, Range (lo, hi, ex) ->
+      let ys = Array.to_list ys in
       let inside = function Num v -> Z.leq lo v && Z.leq v hi | _ -> false in
       if List.for_all inside ys then
         range lo hi
@@ -107,7 +147,7 @@ let union a b =
 
 let disjoint a b =
   match (a, b) with
-  | Set xs, s | s, Set xs -> not (List.exists (fun x -> mem x s) xs)
+  | Set xs, s | s, Set xs -> not (Array.exists (fun x -> mem x s) xs)
   | _ -> raise (Unsupported "disjointness of two large ranges")
 
 (* Display. A non-empty list of printable character codes is shown as a
@@ -139,7 +179,7 @@ let rec to_string = function
       Buffer.add_char b '"';
       Buffer.contents b
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
-  | Set xs -> "{" ^ String.concat " " (List.map to_string xs) ^ "}"
+  | Set xs -> "{" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ "}"
   | Range (lo, hi, ex) ->
       let n = Z.numbits hi in
       let base =

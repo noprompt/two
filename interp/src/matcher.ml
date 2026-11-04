@@ -4,13 +4,60 @@
    variables must already have been replaced by fresh ? variables. *)
 open Syntax
 
-module SMap = Map.Make (String)
+module SMap = Build.SMap
 
 type sub = Obj.t SMap.t
 
 let ( let* ) s f = Seq.flat_map f s
 let guard b x = if b then Seq.return x else Seq.empty
-let var_key x = "?" ^ x
+let var_key = Build.var_key
+
+(* Indexing (doc/two.md §2). Listed sets are sorted, kinds come in blocks
+   and lists compare element by element, so the elements that can match a
+   singleton's pattern form one contiguous run when the pattern is ground,
+   or starts with known list elements, or has a known kind. That run is
+   found by binary search. [examined] counts candidates tried, for tests. *)
+let use_index = ref true
+let examined = ref 0
+
+let rec prefix_cmp l p =
+  match (l, p) with
+  | _, [] -> 0
+  | [], _ -> -1
+  | x :: l', y :: p' ->
+      let c = Obj.compare x y in
+      if c <> 0 then c else prefix_cmp l' p'
+
+let rec kind_of = function
+  | PNum _ | PWidth _ -> Some 0
+  | PSym _ -> Some 1
+  | PNil | PList1 _ -> Some 2
+  | PEmpty | PSet1 _ | PType _ -> Some 3
+  | POp (_, ps) -> List.find_map kind_of ps
+  | PVar _ | PCustom _ -> None
+
+(* A monotone classifier for the elements that can match [q], if any. *)
+let classify q s =
+  match Build.build q s with
+  | Some v -> Some (fun e -> Obj.compare e v)
+  | None -> (
+      let items = match q with PList1 _ -> [ q ] | POp (Cat, ps) -> ps | _ -> [] in
+      let rec known = function
+        | PList1 g :: rest -> (
+            match Build.build g s with Some v -> v :: known rest | None -> [])
+        | _ -> []
+      in
+      match known items with
+      | _ :: _ as prefix ->
+          Some
+            (fun e ->
+              match e with
+              | Obj.List l -> prefix_cmp l prefix
+              | _ -> Stdlib.compare (Obj.rank e) 2)
+      | [] -> (
+          match kind_of q with
+          | Some r -> Some (fun e -> Stdlib.compare (Obj.rank e) r)
+          | None -> None))
 
 (* Weak compositions of r into f parts, as lists of lengths. *)
 let rec compositions r f =
@@ -59,16 +106,28 @@ let rec fixed_num s = function
         (Some Z.zero) ps
   | _ -> None
 
-(* Elements of a set, in canonical order or (for a large range) in seeded
-   order. *)
-let candidates key set =
+(* The elements of a set that might match [q]: a run found by the index, in
+   canonical order, or (for a large range) every element in seeded order. *)
+let candidates key set q s =
+  let classifier = if !use_index then classify q s else None in
   match set with
-  | Obj.Set xs -> List.to_seq xs
+  | Obj.Set xs ->
+      let lo, hi =
+        match classifier with
+        | Some c -> (Obj.lower xs c, Obj.upper xs c)
+        | None -> (0, Array.length xs)
+      in
+      Seq.map (fun i -> incr examined; xs.(lo + i)) (Seq.init (hi - lo) Fun.id)
+  | Obj.Range _ when !use_index && Option.is_some (Build.build q s) ->
+      let v = Option.get (Build.build q s) in
+      incr examined;
+      if Obj.mem v set then Seq.return v else Seq.empty
   | Obj.Range (lo, hi, ex) ->
       let n = Z.succ (Z.sub hi lo) in
       Seq.filter_map
         (fun i ->
           let v = Z.add lo (Prp.permute key n i) in
+          incr examined;
           if List.exists (Z.equal v) ex then None else Some (Obj.Num v))
         (Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero)
   | _ -> Seq.empty
@@ -99,9 +158,15 @@ let rec m key p w s : sub Seq.t =
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
   | PEmpty, (Obj.Set _ | Obj.Range _) -> guard (Obj.is_empty w) s
-  | PSet1 q, Obj.Set [ x ] -> m key q x s
+  | PSet1 q, Obj.Set [| x |] -> m key q x s
   | PWidth (q, n), Obj.Num v ->
       if Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n) then m key q w s else Seq.empty
+  | POp (_, ps), _
+    when List.exists
+           (fun p -> match kind_of p with Some r -> r <> Obj.rank w | None -> false)
+           ps ->
+      (* An operand that can only be a list (say) never matches a number. *)
+      Seq.empty
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
   | POp (op, ps), (Obj.Set _ | Obj.Range _) -> m_set key op ps w s
@@ -165,7 +230,7 @@ and m_set key op ps w s =
         match qs with
         | [] -> share_disjoint key rests set s
         | q :: qs' ->
-            let* e = candidates (Hashtbl.hash (key, i)) set in
+            let* e = candidates (Hashtbl.hash (key, i)) set q s in
             let* s' = m key q e s in
             pick (i + 1) qs' (Obj.remove e set) s'
       in
@@ -175,7 +240,7 @@ and m_set key op ps w s =
         match qs with
         | [] -> share_union key rests w covered s
         | q :: qs' ->
-            let* e = candidates (Hashtbl.hash (key, i)) w in
+            let* e = candidates (Hashtbl.hash (key, i)) w q s in
             let* s' = m key q e s in
             let covered = if List.exists (Obj.equal e) covered then covered else e :: covered in
             pick (i + 1) qs' covered s'

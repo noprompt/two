@@ -74,6 +74,30 @@ check cat            'meow'                          --main cat.main --quiet --i
 check cat-missing    '"no-such-file: No such file or directory"' --main cat.main --quiet --input '"no-such-file"'
 check_count trace    6                               --main hello.trace --quiet
 
+# Indexing (doc/two.md §2): same answers with and without the index...
+same_without_index() {   # same_without_index NAME ARGS...
+  local name="$1"; shift
+  local a b
+  a=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort); b=$(timeout 20 $TWO $FILES --no-index "$@" 2>&1 | sort)
+  if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name: index changes the answers"; fi
+}
+same_without_index idx-staff        --main db.staff
+same_without_index idx-histogram    --main stats.histogram --input '[stats:a stats:b stats:a]'
+same_without_index idx-fifty-six    --main doc.fifty-six
+same_without_index idx-intersection --main sets.intersection --input '[{1 2} {2 3}]'
+same_without_index idx-pairs-only   --main doc.pairs-only --input '{1 2 :x [1 2] [3 4] [5 6 7] {1}}'
+check pairs-only     $'[1 2]\n[3 4]'                 --main doc.pairs-only --input '{1 2 :x [1 2] [3 4] [5 6 7] {1}}'
+
+# ...and a lookup by a known key in a large map-like set examines one element.
+big=$(mktemp)
+echo "[5000 {$(seq 0 19999 | awk '{printf "[%d %d] %d ", $1, $1*2, $1}')}]" > "$big"
+check lookup         '10000'                         --main doc.lookup --input-file "$big"
+n=$($TWO $FILES --main doc.lookup --stats --quiet --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lookup examined $n elements"; fi
+n=$($TWO $FILES --main doc.lookup --stats --quiet --no-index --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+if [ "$n" -ge 20000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL without the index, lookup examined only $n"; fi
+rm -f "$big"
+
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then
   fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi
