@@ -26,7 +26,6 @@ cd interp && dune build
 | `--input-file FILE` | the same, read from a file (for large inputs) |
 | `--seed N` | the seed; it changes the order of answers, never the answers |
 | `--first N` | stop after N answers |
-| `--raw` | print lists of character codes as lists, not strings |
 | `--quiet` | don't print answers (for programs that print through `io`) |
 | `--no-index` | turn off set indexing (for comparison; the answers are the same) |
 | `--stats` | print how many set elements matching examined |
@@ -47,7 +46,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/syntax.ml` | abstract syntax |
 | `src/lexer.ml`, `src/parser.ml` | hand-written lexer and recursive-descent parser |
 | `src/resolve.ml` | modules, words, symbols and kinds (§5.4) |
-| `src/obj.ml` | objects; sets are listed or described as ranges (`^u32`); entries `<k v>`, at most one per key in a set |
+| `src/obj.ml` | objects; strings (code points, sliced without copying); sets are listed or described as ranges (`^u32`); entries `<k v>`, at most one per key in a set |
 | `src/build.ml` | substitution (§3.4): build the object a pattern describes |
 | `src/matcher.ml` | matching (§4), with set indexing (§2) |
 | `src/eval.ml` | the interpreter (§5, §6), including custom variables (§5.3) |
@@ -96,8 +95,9 @@ function, so `max (` with a space is not the same thing.
   (`0^u32`, `(?/n . 1)^u32`). A number is checked against its innermost
   enclosing width, or 64 bits when none is written; `min(…)` uses each
   free operand's width as its upper bound.
-- **Strings** are lists of bytes. A non-empty list of printable codes is
-  displayed as a string; this is only a display convention.
+- **Strings** are their own kind: Unicode code points, stored as a view
+  into an array so that slicing shares storage. Source files, `io.read` and
+  `io.write` use UTF-8.
 - **Entry point:** a word given with `--main`.
 - **Precedence:** sequencing binds tighter than `|` and `;`; mixing `|` and
   `;` needs parentheses.
@@ -113,4 +113,4 @@ function, so `max (` with a space is not the same thing.
   of `^u64` is reported as unsupported.
 - No analyzer warnings yet: `?` variables in recursive `( )` words, `.`
   where `\.` was probably meant, wrong shapes from custom variable rules.
-- Code points (strings are bytes), floats, modules spread across `req`.
+- Floats, `\u` escapes in string literals, modules spread across `req`.

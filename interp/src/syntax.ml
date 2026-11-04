@@ -8,6 +8,8 @@ type op = Cat (* . *) | Disj (* \. *) | Max (* max( *) | Min (* min( *)
 
 type pat =
   | PNum of Z.t
+  | PStr of int array               (* "text": code points *)
+  | PChar of pat                    (* char(p): a one-character string with code point p *)
   | PSym of name_ref                (* :x  m:x  /a/b:x *)
   | PVar of string                  (* ?/x *)
   | PCustom of name_ref * string    (* @kind/name *)

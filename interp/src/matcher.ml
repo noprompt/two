@@ -31,9 +31,10 @@ let rec prefix_cmp l p =
 let rec kind_of = function
   | PNum _ | PWidth _ -> Some 0
   | PSym _ -> Some 1
-  | PNil | PList1 _ -> Some 2
-  | PEntry _ -> Some 3
-  | PEmpty | PSet1 _ | PType _ -> Some 4
+  | PStr _ | PChar _ -> Some 2
+  | PNil | PList1 _ -> Some 3
+  | PEntry _ -> Some 4
+  | PEmpty | PSet1 _ | PType _ -> Some 5
   | POp ((Max | Min), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ -> None
@@ -51,7 +52,7 @@ let classify q s =
             (fun e ->
               match e with
               | Obj.Entry (k, _) -> Obj.compare k kv
-              | _ -> Stdlib.compare (Obj.rank e) 3)
+              | _ -> Stdlib.compare (Obj.rank e) 4)
       | _ ->
       let items = match q with PList1 _ -> [ q ] | POp (Cat, ps) -> ps | _ -> [] in
       let rec known = function
@@ -59,13 +60,37 @@ let classify q s =
             match Build.build g s with Some v -> v :: known rest | None -> [])
         | _ -> []
       in
+      (* Strings that start with known text form one run too. *)
+      let rec text = function
+        | PStr a :: rest -> Array.to_list a @ text rest
+        | PChar g :: rest -> (
+            match Build.build g s with Some (Obj.Num c) when Z.fits_int c -> Z.to_int c :: text rest | _ -> [])
+        | _ -> []
+      in
+      let text_prefix = match q with POp (Cat, ps) -> text ps | PChar _ -> text [ q ] | _ -> [] in
       match known items with
+      | [] when text_prefix <> [] ->
+          let p = Array.of_list text_prefix in
+          let plen = Array.length p in
+          Some
+            (fun e ->
+              match e with
+              | Obj.Str v ->
+                  let n = min v.len plen in
+                  let rec go i =
+                    if i = n then if v.len < plen then -1 else 0
+                    else
+                      let c = Stdlib.compare (Obj.str_get v i) p.(i) in
+                      if c <> 0 then c else go (i + 1)
+                  in
+                  go 0
+              | _ -> Stdlib.compare (Obj.rank e) 2)
       | _ :: _ as prefix ->
           Some
             (fun e ->
               match e with
               | Obj.List l -> prefix_cmp l prefix
-              | _ -> Stdlib.compare (Obj.rank e) 2)
+              | _ -> Stdlib.compare (Obj.rank e) 3)
       | [] -> (
           match kind_of q with
           | Some r -> Some (fun e -> Stdlib.compare (Obj.rank e) r)
@@ -92,10 +117,12 @@ let rec zcompositions r f =
 
 let rec fixed_len s = function
   | PNil -> Some 0
-  | PList1 _ -> Some 1
+  | PList1 _ | PChar _ -> Some 1
+  | PStr a -> Some (Array.length a)
   | PVar x -> (
       match SMap.find_opt (var_key x) s with
       | Some (Obj.List l) -> Some (List.length l)
+      | Some (Obj.Str v) -> Some v.len
       | _ -> None)
   | POp ((Cat | Disj), ps) ->
       List.fold_left
@@ -193,6 +220,8 @@ let rec m key p w s : sub Seq.t =
   match (p, w) with
   | PNum n, Obj.Num v -> guard (Z.equal n v) s
   | PSym r, Obj.Sym x -> guard (String.equal (sym_key r) x) s
+  | PStr a, Obj.Str v -> guard (Obj.compare_str (Obj.str_of_array a) v = 0) s
+  | PChar q, Obj.Str v when v.len = 1 -> m key q (Obj.Num (Z.of_int (Obj.str_get v 0))) s
   | PVar x, _ -> (
       match SMap.find_opt (var_key x) s with
       | Some v -> guard (Obj.equal v w) s
@@ -217,6 +246,7 @@ let rec m key p w s : sub Seq.t =
       (* An operand that can only be a list (say) never matches a number. *)
       Seq.empty
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
+  | POp (_, ps), Obj.Str v -> m_str key ps v s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
   | POp (op, ps), (Obj.Set _ | Obj.Range _) -> m_set key op ps w s
   | PCustom _, _ -> invalid_arg "Matcher: custom variable not abstracted"
@@ -241,6 +271,30 @@ and m_list key ps arr s =
           in
           let piece = Obj.List (Array.to_list (Array.sub arr pos len)) in
           let* s' = m key p piece s in
+          go ps' fixed' comp' (pos + len) s'
+      | _ -> assert false
+    in
+    go ps fixed comp 0 s
+
+(* Strings: like lists, each operand takes one contiguous piece; pieces
+   share the string's storage. *)
+and m_str key ps v s =
+  let n = v.Obj.len in
+  let fixed = List.map (fixed_len s) ps in
+  let total = List.fold_left (fun a f -> a + Option.value f ~default:0) 0 fixed in
+  let free = List.length (List.filter Option.is_none fixed) in
+  let r = n - total in
+  if r < 0 then Seq.empty
+  else
+    let* comp = compositions r free in
+    let rec go ps fixed comp pos s =
+      match (ps, fixed) with
+      | [], _ -> guard (pos = n) s
+      | p :: ps', f :: fixed' ->
+          let len, comp' =
+            match f with Some l -> (l, comp) | None -> (List.hd comp, List.tl comp)
+          in
+          let* s' = m key p (Obj.Str (Obj.str_sub v pos len)) s in
           go ps' fixed' comp' (pos + len) s'
       | _ -> assert false
     in

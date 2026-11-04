@@ -56,6 +56,7 @@ a ∈ Atom  =  Sym ∪ Num                       symbols and numbers
 c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
+           |  "c₁ … cₙ"                        string of n ≥ 0 code points
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
            |  <u v>                           entry: the key u bound to the value v
 ```
@@ -71,9 +72,14 @@ w ∈ Obj  ::=  a
   `get (18446744073709551615 . 1)^u65` succeeds. Floats, when added, would
   default to `f64` the same way. Where the width lives is open (§11); the
   interpreter puts it in the pattern.
-- **Strings** *(proposed)* are shorthand for lists of character codes:
-  `"true"` is `[116 114 117 101]`. Whether the codes are bytes or code points
-  is open.
+- **Strings are their own kind.** A string is a sequence of Unicode code
+  points, written `"…"`, and is never equal to a list: `"ab"` is not
+  `[97 98]`. `.` on strings is concatenation, with the same splits as
+  lists. `char(p)` is a one-character string whose code point is the
+  number `p`, which connects strings to numbers:
+  `set char(?/c) . ?/rest` takes the first character's code point, and
+  `get char(65)` builds `"A"`. Reading and writing (`io.read`, `io.write`)
+  use UTF-8.
 - **Floats** are deferred: `f64` is a finite set, but float addition is not
   associative and NaN ≠ NaN, so it cannot be `.`.
 - **Maps are sets of entries.** There is no separate map kind. An entry
@@ -103,8 +109,8 @@ w ∈ Obj  ::=  a
 
 - **Canonical order.** There is a fixed total order on objects, used only as
   a reference for unranking. One choice is: numbers, then symbols (by path,
-  then name), then lists, then entries (by key, then value), then sets, with
-  each group compared lexicographically.
+  then name), then strings, then lists, then entries (by key, then value),
+  then sets, with each group compared lexicographically.
   The seeded permutations of §8 make the choice of order irrelevant to the
   answers.
 - **Indexing (an implementation guarantee).** Listed sets are kept in
@@ -115,6 +121,7 @@ w ∈ Obj  ::=  a
   - starts with known list elements, written as constants or as variables
     already bound when matching starts (all pairs `["key" …]`, or all
     `[k …]` for a bound `?/k`);
+  - is a string starting with known text (`"app" . ?/s`);
   - is an entry with a known key (entries sort by key);
   - has a known kind (all lists, all numbers, …).
 
@@ -135,6 +142,7 @@ w ∈ Obj  ::=  a
 ```
 x ∈ Var                                       ?/x   (the built-in kind ?)
 p ∈ Pat  ::=  a | c | x
+           |  "…" | char(p)                   string literal, one-character string with code point p
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
            |  <p q>                           entry
@@ -170,6 +178,7 @@ sets.
 | Kind | Address | `p . q` builds | `p \. q` builds |
 |---|---|---|---|
 | list | position | catenation | catenation (positions never overlap) |
+| string | position | concatenation | concatenation |
 | set | element | `A ∪ B`, undefined if it would hold two entries with one key | `A ∪ B` if `A ∩ B = {}`, otherwise undefined |
 | number | (a number n is a list of n identical items) | `+`, undefined on overflow | the same as `.` |
 
@@ -258,6 +267,7 @@ unbound, or when a build in §3.3 is undefined.
 
 ```
 σ(a)        = a
+σ("…")      = "…"         σ(char(p)) = the string of the one character with code point σ(p)
 σ(c)        = c
 σ(x)        = σ(x)                    if x ∈ dom σ
 σ([])       = []          σ([p])     = [σ(p)]
@@ -296,7 +306,7 @@ For a k-ary flattened node, `splitₖ⊙(w)` is the set of k-tuples whose build 
 
 | Kind, size n | `.`: each address goes… | Alternatives | `\.`: each address goes… | Alternatives |
 |---|---|---|---|---|
-| list | into one contiguous piece | C(n+k−1, k−1) | (same as `.`) | C(n+k−1, k−1) |
+| list or string | into one contiguous piece | C(n+k−1, k−1) | (same as `.`) | C(n+k−1, k−1) |
 | set | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
 
 For `max` on a number n, each operand gets a number ≤ n and at least one
@@ -322,6 +332,8 @@ applies.
 (Const)   c ≐ w,                E ; σ  ⇒  E ; σ                           w = c
 (Bind)    x ≐ w,                E ; σ  ⇒  E ; σ[x ↦ w]                    x ∉ dom σ
 (Check)   x ≐ w,                E ; σ  ⇒  E ; σ                           σ(x) = w
+(Str)     "…" ≐ "…",            E ; σ  ⇒  E ; σ                           the same text
+(Char)    char(p) ≐ "c",        E ; σ  ⇒  p ≐ c, E ; σ                    c the character's code point
 (Nil)     [] ≐ [],              E ; σ  ⇒  E ; σ
 (Unit)    [p] ≐ [w],            E ; σ  ⇒  p ≐ w, E ; σ
 (Empty)   {} ≐ {},              E ; σ  ⇒  E ; σ
@@ -794,8 +806,8 @@ none (failure), one, or several.
 | Word | Behaviour |
 |---|---|
 | `io.print` | prints the object and passes it through |
-| `io.write` | writes a list of byte codes as raw bytes and passes it through; fails on anything else |
-| `io.read` | given a file name, answers `[io:ok contents]` or `[io:error reason]` |
+| `io.write` | writes a string as UTF-8 and passes it through; fails on anything else |
+| `io.read` | given a file name, answers `[io:ok contents]` (a string) or `[io:error reason]` |
 
 **Errors are answers, not failures.** Failure already means "this does not
 hold here". An error means the call happened and the result is bad news, so
@@ -1171,7 +1183,6 @@ giving 8. The total is 56.
   - **B**: the object carries its width, and the runtime decides the width
     of each result. This keeps "numbers carry their width" literally true,
     but breaks substitutivity.
-- **Strings:** bytes or code points.
 - **Entry point:** a word given to the runner (e.g. `app.main`), or a
   convention.
 - **Naming custom kinds across modules**, e.g. `@std.fifo/a`.

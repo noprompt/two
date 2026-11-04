@@ -56,14 +56,18 @@ A list pattern has a fixed length; `[]` is the empty list.
 | `get [1 2 1] set ?/before . [1] . ?/after get [?/before ?/after]` | `[[1 2] []]`<br>`[[] [2 1]]` |
 | `get [1 2] \. [3]` | `[1 2 3]` |
 
-## Strings `"…"`
+## Strings `"…"` and `char(…)`
 
-A string is a list of character codes, so `.` works on strings too.
+A string is its own kind of object, never equal to a list. `.` joins strings and splits them, like lists. `char(p)` is the one-character string with code point p, so it connects strings and numbers.
 
 | Program | Answers |
 |---|---|
 | `get "ab" . "cd"` | `"abcd"` |
 | `get "[1 2]" set "[" . ?/body . "]" get ?/body` | `"1 2"` |
+| `get "ab" set [97 98]` | none |
+| `get char(955) . "x"` | `"λx"` |
+| `get "hi" set char(?/c) . ?/rest get [?/c ?/rest]` | `[104 "i"]` |
+| `get "abc" set ?/before . char(98) . ?/after get [?/before ?/after]` | `["a" "c"]` |
 
 ## Numbers with `.`
 

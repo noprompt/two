@@ -1,10 +1,10 @@
 (* two: run a word of a Two program and print its answers.
 
-   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--raw] [--quiet] [--no-index] [--stats] *)
+   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats] *)
 open Twolib
 
 let usage =
-  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--raw] [--quiet] [--no-index] [--stats]"
+  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]"
 
 let read_file f =
   let ic = open_in_bin f in
@@ -21,7 +21,6 @@ let () =
     | "--input-file" :: f :: rest -> input := read_file f; args rest
     | "--seed" :: n :: rest -> seed := int_of_string n; args rest
     | "--first" :: n :: rest -> first := Some (int_of_string n); args rest
-    | "--raw" :: rest -> Obj.raw := true; args rest
     | "--quiet" :: rest -> quiet := true; args rest
     | "--no-index" :: rest -> Matcher.use_index := false; args rest
     | "--stats" :: rest -> stats := true; args rest

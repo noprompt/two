@@ -20,6 +20,12 @@ and build_ bits p (s : Obj.t SMap.t) =
   let open Obj in
   match p with
   | PNum n -> fits n
+  | PStr a -> Some (Str (str_of_array a))
+  | PChar q -> (
+      match build q s with
+      | Some (Num c) when Z.fits_int c && is_char (Z.to_int c) ->
+          Some (Str (str_of_array [| Z.to_int c |]))
+      | _ -> None)
   | PSym r -> Some (Sym (sym_key r))
   | PVar x -> SMap.find_opt (var_key x) s
   | PType n -> Some (utype n)
@@ -37,6 +43,8 @@ and build_ bits p (s : Obj.t SMap.t) =
       else
         let vs = List.map Option.get vs in
         match vs with
+        | Str _ :: _ when List.for_all (function Str _ -> true | _ -> false) vs ->
+            Some (Str (str_concat (List.filter_map (function Str v -> Some v | _ -> None) vs)))
         | List _ :: _ when List.for_all (function List _ -> true | _ -> false) vs ->
             Some (List (List.concat_map (function List l -> l | _ -> []) vs))
         | Num v0 :: _ when (op = Max || op = Min) && List.for_all (function Num _ -> true | _ -> false) vs ->

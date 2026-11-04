@@ -19,7 +19,7 @@ not inside any module.
   object, and prints every answer.
 - **Standard kinds:** `@mut` is available everywhere (naming kinds across
   modules is still open).
-- **Strings** are lists of character codes (proposed in the doc).
+- **Strings** are their own kind of object (Unicode code points).
 - **Number widths** follow option A (the width belongs to the pattern), but
   only `lists.two` writes them out (`0^u32`, `(?/n . 1)^u32`), to show what
   that looks like.
@@ -62,7 +62,7 @@ not inside any module.
 |---|---|
 | `null`, `true`, `false` | `json:null`, `json:true`, `json:false` |
 | number | a number (non-negative integers only: no fractions, exponents or negatives yet) |
-| string | `[json:string text]`, tagged so it can't be confused with an array |
+| string | a string |
 | array | a list |
 | object | a set of entries `{<key value> …}`, where each key is text |
 
@@ -91,8 +91,9 @@ Writing it showed:
   (in `.array` and `.object`), and a `?` variable reused within one word
   compared instead of rebinding (in `.members`). Both were found only by
   running it, which makes a strong case for the analyzer.
-- **Speed.** A 2.5 KB document decodes in about 0.6 s; most of the time
-  goes into rebuilding lists one character at a time.
+- **Speed.** A 2.5 KB document decodes in about 0.35 s. With strings as
+  lists of character codes it took 0.6 s; real strings slice without
+  copying. Building a string one character at a time still copies.
 
 ## How it feels
 

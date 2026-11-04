@@ -93,7 +93,8 @@ let rec res_pat t m p =
   | PEntry (k, v) -> PEntry (res_pat t m k, res_pat t m v)
   | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
-  | PNum _ | PVar _ | PType _ | PNil | PEmpty -> p
+  | PChar q -> PChar (res_pat t m q)
+  | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
 
 let rec res_ctl t m c =
   match c with

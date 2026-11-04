@@ -7,10 +7,15 @@
 type t =
   | Num of Z.t
   | Sym of string
+  | Str of str           (* a string: Unicode code points *)
   | List of t list
   | Entry of t * t      (* <key value> *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
+
+(* A string is a view into an array of code points, so slicing shares
+   storage and costs nothing. *)
+and str = { cps : int array; off : int; len : int }
 
 exception Unsupported of string
 
@@ -19,12 +24,67 @@ exception Conflict
 
 let small_limit = Z.of_int 4096
 
-let rank = function Num _ -> 0 | Sym _ -> 1 | List _ -> 2 | Entry _ -> 3 | Set _ | Range _ -> 4
+let rank = function
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ -> 5
+
+let str_of_array a = { cps = a; off = 0; len = Array.length a }
+let str_sub v i n = { v with off = v.off + i; len = n }
+let str_get v i = v.cps.(v.off + i)
+let str_to_array v = Array.sub v.cps v.off v.len
+
+let str_concat vs =
+  let n = List.fold_left (fun a v -> a + v.len) 0 vs in
+  let a = Array.make n 0 in
+  let _ =
+    List.fold_left (fun pos v -> Array.blit v.cps v.off a pos v.len; pos + v.len) 0 vs
+  in
+  str_of_array a
+
+let compare_str x y =
+  let n = min x.len y.len in
+  let rec go i =
+    if i = n then Stdlib.compare x.len y.len
+    else
+      let c = Stdlib.compare (str_get x i) (str_get y i) in
+      if c <> 0 then c else go (i + 1)
+  in
+  go 0
+
+(* UTF-8 *)
+exception Bad_utf8
+
+let utf8_decode s =
+  let n = String.length s in
+  let out = ref [] and i = ref 0 in
+  let byte k = if !i + k < n then Char.code s.[!i + k] else raise Bad_utf8 in
+  let cont k = let b = byte k in if b land 0xC0 <> 0x80 then raise Bad_utf8 else b land 0x3F in
+  while !i < n do
+    let b = byte 0 in
+    if b < 0x80 then (out := b :: !out; incr i)
+    else if b land 0xE0 = 0xC0 then (out := ((b land 0x1F) lsl 6) lor cont 1 :: !out; i := !i + 2)
+    else if b land 0xF0 = 0xE0 then
+      (out := ((b land 0x0F) lsl 12) lor (cont 1 lsl 6) lor cont 2 :: !out; i := !i + 3)
+    else if b land 0xF8 = 0xF0 then
+      (out := ((b land 0x07) lsl 18) lor (cont 1 lsl 12) lor (cont 2 lsl 6) lor cont 3 :: !out;
+       i := !i + 4)
+    else raise Bad_utf8
+  done;
+  Array.of_list (List.rev !out)
+
+let utf8_encode v =
+  let b = Buffer.create v.len in
+  for i = 0 to v.len - 1 do
+    Buffer.add_utf_8_uchar b (Uchar.of_int (str_get v i))
+  done;
+  Buffer.contents b
+
+let is_char c = (c >= 0 && c < 0xD800) || (c > 0xDFFF && c <= 0x10FFFF)
 
 let rec compare a b =
   match (a, b) with
   | Num x, Num y -> Z.compare x y
   | Sym x, Sym y -> String.compare x y
+  | Str x, Str y -> compare_str x y
   | List xs, List ys -> compare_list xs ys
   | Entry (k1, v1), Entry (k2, v2) ->
       let c = compare k1 k2 in
@@ -165,34 +225,27 @@ let disjoint a b =
   | Set xs, s | s, Set xs -> not (Array.exists (fun x -> mem x s) xs)
   | _ -> raise (Unsupported "disjointness of two large ranges")
 
-(* Display. A non-empty list of printable character codes is shown as a
-   string; this is only a display convention. *)
-let raw = ref false
-
-let is_text xs =
-  (not !raw) && xs <> []
-  && List.for_all
-       (function
-         | Num v -> Z.leq (Z.of_int 32) v && Z.leq v (Z.of_int 126)
-         | _ -> false)
-       xs
+(* Display. *)
+let quote v =
+  let b = Buffer.create (v.len + 2) in
+  Buffer.add_char b '"';
+  for i = 0 to v.len - 1 do
+    match str_get v i with
+    | 0x22 -> Buffer.add_string b "\\\""
+    | 0x5C -> Buffer.add_string b "\\\\"
+    | 0x0A -> Buffer.add_string b "\\n"
+    | 0x09 -> Buffer.add_string b "\\t"
+    | 0x0D -> Buffer.add_string b "\\r"
+    | c when c < 0x20 -> Buffer.add_string b (Printf.sprintf "\\u{%x}" c)
+    | c -> Buffer.add_utf_8_uchar b (Uchar.of_int c)
+  done;
+  Buffer.add_char b '"';
+  Buffer.contents b
 
 let rec to_string = function
   | Num n -> Z.to_string n
   | Sym s -> s
-  | List xs when is_text xs ->
-      let b = Buffer.create 16 in
-      Buffer.add_char b '"';
-      List.iter
-        (function
-          | Num v ->
-              let c = Char.chr (Z.to_int v) in
-              if c = '"' || c = '\\' then Buffer.add_char b '\\';
-              Buffer.add_char b c
-          | _ -> ())
-        xs;
-      Buffer.add_char b '"';
-      Buffer.contents b
+  | Str v -> quote v
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
   | Entry (k, v) -> "<" ^ to_string k ^ " " ^ to_string v ^ ">"
   | Set xs -> "{" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ "}"

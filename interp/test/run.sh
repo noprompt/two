@@ -39,7 +39,7 @@ check staff          $'["ada" db:math]\n["grace" db:navy]' --main db.staff
 check encode         '"[null, [true]]"'              --main json.encode --input '[json:null [json:true]]'
 check decode         '[json:ok [json:null [json:true]]]' --main json.decode --input '"[null, [true]]"'
 check roundtrip      '"[false, [], [null, true]]"'   --main json.roundtrip --input '"[false, [], [null, true]]"'
-check json-object    '[json:ok {<"a" [1 {<"b" json:null>}]> <"c" [json:string "hi"]>}]' --main json.decode --input '"{\"a\": [1, {\"b\": null}], \"c\": \"hi\"}"'
+check json-object    '[json:ok {<"a" [1 {<"b" json:null>}]> <"c" "hi">}]' --main json.decode --input '"{\"a\": [1, {\"b\": null}], \"c\": \"hi\"}"'
 check json-lines     '[json:error [3 3] "expected a value"]'   --main json.decode --input '"[true,\n  false,\n  oops]"'
 check json-dup       '[json:error [1 10] "duplicate key"]'     --main json.decode --input '"{\"a\": 1, \"a\": 2}"'
 check json-unterm    '[json:error [1 1] "unterminated array"]' --main json.decode --input '"[1, 2"'
@@ -49,10 +49,10 @@ check json-key       '[json:error [1 2] "expected a string key"]' --main json.de
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
 check json-fraction  '[json:error [1 2] "fractions are not supported"]' --main json.decode --input '"1.5"'
 check json-trailing  '[json:error [1 5] "unexpected text after the value"]' --main json.decode --input '"[1] x"'
-check json-escape    '[json:ok [json:string "tab\\q"]]'      --main json.decode --input '"\"tab\\\\q\""'
+check json-escape    '[json:ok "tab\\q"]'      --main json.decode --input '"\"tab\\\\q\""'
 check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode --input '{<"k" [1 2]>}'
 check json-digits    '"18446744073709551615"'                  --main json.encode --input '18446744073709551615'
-check json-quote     '"[\"a \\\"q\\\"\"]"'                  --main json.encode --input '[[json:string "a \"q\""]]'
+check json-quote     '"[\"a \\\"q\\\"\"]"'                  --main json.encode --input '["a \"q\""]'
 check histogram      '{[stats:a 2] [stats:b 1]}'     --main stats.histogram --input '[stats:a stats:b stats:a]'
 check histogram-empty ''                             --main stats.histogram --input '[]'
 check subset-sum     $'{1 4}\n{2 3}'                 --main rand.subset-sum --input '[{1 2 3 4} 5]'
@@ -152,6 +152,15 @@ check top-two        '[9 4]'                         --main top.top-two --input 
 check top-two-dup    '[9 9]'                         --main top.top-two --input '[3 9 4 9 1]'
 check top-two-one    '[7]'                           --main top.top-two --input '[7]'
 check_count max-big  5                               --main doc.max-big --first 5
+
+# Strings are their own kind: never equal to lists, and char( bridges to numbers.
+check str-not-list   ''                              --main doc.str-list
+check char-get       '"A"'                           --main doc.char-get
+check char-set       '[104 "i"]'                     --main doc.char-set
+check unicode        '[955 "λx"]'                    --main doc.unicode
+check str-index      '"apple"'                       --main doc.str-index
+n=$($TWO $FILES --main doc.str-index --stats --quiet 2>&1 >/dev/null | awk '/examined/ {print $2}')
+if [ "$n" -le 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL string prefix lookup examined $n elements"; fi
 
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then

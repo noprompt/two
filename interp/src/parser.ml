@@ -10,7 +10,7 @@
    pat      ::= prim ( . prim )*   or   prim ( \. prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
    base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
-              | max( pat+ ) | min( pat+ )    (no space before the parenthesis) *)
+              | max( pat+ ) | min( pat+ ) | char( pat )   (no space before the parenthesis) *)
 open Syntax
 open Lexer
 
@@ -25,12 +25,10 @@ let fail s msg = raise (Error ((peek s).line, msg))
 let expect s t what =
   if (peek s).tok = t then advance s else fail s ("expected " ^ what)
 
-let string_pat str =
-  let codes =
-    List.init (String.length str) (fun i ->
-        PList1 (PNum (Z.of_int (Char.code str.[i]))))
-  in
-  match codes with [] -> PNil | _ -> mk_op Cat codes
+let string_pat s str =
+  match Obj.utf8_decode str with
+  | a -> PStr a
+  | exception Obj.Bad_utf8 -> fail s "a string literal is not valid UTF-8"
 
 let rec pattern s =
   let first = prim s in
@@ -56,7 +54,7 @@ and prim s =
 and base s =
   match (peek s).tok with
   | NUM n -> advance s; PNum n
-  | STR str -> advance s; string_pat str
+  | STR str -> advance s; string_pat s str
   | QVAR x -> advance s; PVar x
   | CVAR (k, x) -> advance s; PCustom (k, x)
   | SYM r -> advance s; PSym r
@@ -77,6 +75,13 @@ and base s =
       advance s;
       if ps = [] then fail s (f ^ "( needs at least one pattern")
       else mk_op (if f = "max" then Max else Min) ps
+  | FUNC "char" -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with
+      | [ p ] -> PChar p
+      | _ -> fail s "char( takes exactly one pattern")
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;
@@ -155,7 +160,7 @@ and atom s =
       Block c
   | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min" ]
+let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min"; "char" ]
 
 let rec decls s close =
   let rec go acc =

@@ -8,24 +8,12 @@
 
 type t = { path : string list; name : string; run : Obj.t -> Obj.t list }
 
-let bytes_of = function
-  | Obj.List xs ->
-      let b = Buffer.create (List.length xs) in
-      if
-        List.for_all
-          (function
-            | Obj.Num v when Z.sign v >= 0 && Z.lt v (Z.of_int 256) ->
-                Buffer.add_char b (Char.chr (Z.to_int v));
-                true
-            | _ -> false)
-          xs
-      then Some (Buffer.contents b)
-      else None
-  | _ -> None
-
 let ok v = Obj.List [ Obj.Sym "io:ok"; v ]
 let error why = Obj.List [ Obj.Sym "io:error"; why ]
-let text s = Obj.List (List.init (String.length s) (fun i -> Obj.Num (Z.of_int (Char.code s.[i]))))
+let text s =
+  match Obj.utf8_decode s with
+  | a -> Obj.Str (Obj.str_of_array a)
+  | exception Obj.Bad_utf8 -> Obj.Str (Obj.str_of_array (Array.init (String.length s) (fun i -> Char.code s.[i])))
 
 let all =
   [
@@ -34,15 +22,17 @@ let all =
       name = "read";
       run =
         (fun o ->
-          match bytes_of o with
-          | None -> [ error (text "io.read expects a file name") ]
-          | Some path -> (
+          match o with
+          | Obj.Str path -> (
               try
-                let ic = open_in_bin path in
+                let ic = open_in_bin (Obj.utf8_encode path) in
                 let s = really_input_string ic (in_channel_length ic) in
                 close_in ic;
-                [ ok (text s) ]
-              with Sys_error m -> [ error (text m) ]));
+                match Obj.utf8_decode s with
+                | a -> [ ok (Obj.Str (Obj.str_of_array a)) ]
+                | exception Obj.Bad_utf8 -> [ error (text "the file is not valid UTF-8") ]
+              with Sys_error m -> [ error (text m) ])
+          | _ -> [ error (text "io.read expects a file name") ]);
     };
     {
       path = [ "io" ];
@@ -57,9 +47,9 @@ let all =
       name = "write";
       run =
         (fun o ->
-          match bytes_of o with
-          | Some s -> print_string s; flush stdout; [ o ]
-          | None -> []);
+          match o with
+          | Obj.Str v -> print_string (Obj.utf8_encode v); flush stdout; [ o ]
+          | _ -> []);
     };
   ]
 

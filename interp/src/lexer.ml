@@ -111,6 +111,7 @@ let tokenize src =
                   (match src.[!i + 1] with
                    | 'n' -> Buffer.add_char b '\n'
                    | 't' -> Buffer.add_char b '\t'
+                   | 'r' -> Buffer.add_char b '\r'
                    | ch -> Buffer.add_char b ch);
                   i := !i + 2;
                   go ()

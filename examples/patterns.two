@@ -32,6 +32,10 @@ pat {
 
   .str-get        { get "ab" . "cd" }
   .str-set        { get "[1 2]"  set "[" . ?/body . "]"  get ?/body }
+  .str-not-list   { get "ab"  set [97 98] }
+  .char-get       { get char(955) . "x" }
+  .char-set       { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }
+  .char-split     { get "abc"  set ?/before . char(98) . ?/after  get [?/before ?/after] }
 
   .add-get        { get 2 . 3 }
   .add-set        { get 3  set ?/a . ?/b  get [?/a ?/b] }
