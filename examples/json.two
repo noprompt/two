@@ -1,0 +1,38 @@
+json {
+  .encode {
+      set :null   get "null"
+    | set :true   get "true"
+    | set :false  get "false"
+    | set []      get "[]"
+    | set [?/x] . ?/xs
+      get ?/x   exe .encode  set ?/head
+      get ?/xs  exe .tail    set ?/rest
+      get "[" . ?/head . ?/rest . "]"
+  }
+
+  .tail {
+      set []  get ""
+    | set [?/x] . ?/xs
+      get ?/x   exe .encode  set ?/head
+      get ?/xs  exe .tail    set ?/rest
+      get ", " . ?/head . ?/rest
+  }
+
+  .decode {
+      set "null"   get :null
+    | set "true"   get :true
+    | set "false"  get :false
+    | set "[]"     get []
+    | set "[" . ?/body . "]"
+      get ?/body  exe .items
+  }
+
+  .items {
+      exe .decode  set ?/x
+      get [?/x]
+    | set ?/first . ", " . ?/more
+      get ?/first  exe .decode  set ?/x
+      get ?/more   exe .items   set ?/xs
+      get [?/x] . ?/xs
+  }
+}

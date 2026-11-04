@@ -1,0 +1,88 @@
+# Example programs
+
+Hypothetical programs written against `doc/two.md` as it stands, to get a
+feel for the language. There is no interpreter yet, so none of these have
+run; the expected answers below are worked by hand.
+
+## Assumptions beyond the doc
+
+- **Precedence:** sequencing binds tighter than `|` and `;`. Mixing `|` and
+  `;` needs parentheses.
+- **Entry point:** the runner is given a word (e.g. `app.main`) and an input
+  object, and prints every answer.
+- **Standard kinds:** `@mut` is available everywhere (naming kinds across
+  modules is still open).
+- **Strings** are lists of character codes (proposed in the doc).
+- **Number widths** follow option A (the width belongs to the pattern), but
+  only `lists.two` writes them out (`0^u32`, `(?/n . 1)^u32`), to show what
+  that looks like.
+
+## What each file shows
+
+| File | Program | Expected answers |
+|---|---|---|
+| `lists.two` | `[1 2 3]` → `list.reverse` | `[3 2 1]` |
+| | `[1 2 3]` → `list.length` | `3` |
+| | `[1 [1 2 1]]` → `list.member` | `1`, twice (one per occurrence) |
+| `sets.two` | `[{1} {1 2}]` → `sets.subset` | `[{1} {1 2}]` |
+| | `[{1 2} {2 3}]` → `sets.intersection` | `{2}`, once |
+| | `{1 2}` → `sets.powerset` | `{}`, `{1}`, `{2}`, `{1 2}` |
+| | `{1 2 3}` → `sets.permutations` | all 6 orderings |
+| | `{1 2 3}` → `sets.sum` | `6`, **six times** |
+| `db.two` | `db.staff` | `["ada" db:math]`, `["grace" db:navy]` |
+| `json.two` | `[:null [:true]]` → `json.encode` | `"[null, [true]]"` |
+| | `"[null, [true]]"` → `json.decode` | `[json:null [json:true]]` |
+| `stats.two` | `[:a :b :a]` → `stats.histogram` | `{[:a 2] [:b 1]}` |
+| `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
+| | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, **twice each** |
+| `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
+
+## How it feels
+
+**What works well**
+
+- **`set` as `let`.** `exe .f  set ?/r` reads as "call f, name the
+  result", and destructuring, binding and testing are the same thing.
+- **Case analysis with `|`.** Every arm runs, the ones whose patterns don't
+  match fail, and nothing is hidden (`json.encode`).
+- **Relational definitions.** `sets.intersection` and `db.staff` say what
+  the answer *is*, and the search finds it. The join in `db.staff` is just a
+  variable used twice.
+- **Parsing by matching.** `json.decode` splits the string at every `", "`
+  and lets the wrong splits fail. It mirrors `json.encode` almost line for
+  line.
+- **`\.` as an enumerator.** `set ?/sub \. ?/rest` is the power set and
+  `set {?/x} \. ?/rest` is a lazy Fisher–Yates shuffle, so seeded random
+  sampling needs no special code (`rand.two`).
+- **Loops through custom variables.** `stats.walk` is a `( )` word that
+  keeps all its loop state in `@tally/h` and `@mut/rest`, which answers the
+  open question about loop state in practice.
+
+**What rubs**
+
+1. **Folding over a set multiplies answers.** Taking a set apart with Pick
+   visits every order, so `sets.sum` returns 6 six times, and
+   `rand.subset-sum` returns each subset |subset|! times. It's honest, but
+   it makes every fold over a set factorial. This is the strongest argument
+   so far for the deferred "collect answers into a set" operator, or for a
+   way to take a set apart in one canonical order.
+2. **`( )` loops can't use `?` variables.** A `?` variable binds once, so in
+   a loop the second iteration compares instead of rebinding.
+   `stats.walk` works only because it uses custom variables throughout. An
+   analyzer should flag `?` variables in recursive `( )` words.
+3. **Empty input leaves a custom variable unreadable.** `new` runs only on
+   the first `set`, so `stats.histogram` on `[]` never writes `@tally/h`, and
+   the final `get` fails instead of returning `{}`.
+4. **Choosing `.` or `\.` is easy to get wrong.** `{?/x} . ?/rest` yields
+   every element twice. An analyzer could warn when a singleton is united
+   with a rest variable using `.`.
+5. **Every rest must be named.** With no anonymous variables, patterns
+   accumulate names that are never used (`?/other-people`, `?/before`).
+6. **Words aren't bidirectional, only patterns are.** `json.decode` has to be
+   written by hand; it can't be derived by running `json.encode` backwards.
+7. **No comments at declaration level.** `nop` is a control, so it only fits
+   inside bodies.
+8. **Widths are noisy.** `(?/n . 1)^u32` on every arithmetic step adds up
+   quickly (`list.length`).
+9. **No "first answer only" inside the language.** Taking one answer (as in
+   `rand.shuffle`) is up to whoever consumes the answers.

@@ -1,0 +1,22 @@
+list {
+  .reverse {
+      set []  get []
+    | set [?/x] . ?/xs
+      get ?/xs  exe .reverse  set ?/r
+      get ?/r . [?/x]
+  }
+
+  .length {
+      set []  get 0^u32
+    | set [?/x] . ?/xs
+      get ?/xs  exe .length  set ?/n
+      get (?/n . 1)^u32
+  }
+
+  .member {
+    nop "[x xs] succeeds once for every occurrence of x in xs"
+    set [?/x ?/xs]
+    get ?/xs  set ?/before . [?/x] . ?/after
+    get ?/x
+  }
+}

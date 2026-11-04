@@ -1,0 +1,36 @@
+sets {
+  .subset {
+    nop "[a b] succeeds when a is a subset of b: a ∪ b = b"
+    set [?/a ?/b]
+    get ?/a . ?/b  set ?/b
+    get [?/a ?/b]
+  }
+
+  .intersection {
+    nop "[a b] gives a ∩ b: a common part i whose leftovers are disjoint"
+    set [?/i \. ?/x  ?/i \. ?/y]
+    get ?/x \. ?/y
+    get ?/i
+  }
+
+  .powerset {
+    nop "every subset exactly once; with . instead of \. it would be 3^n answers"
+    set ?/sub \. ?/rest
+    get ?/sub
+  }
+
+  .permutations {
+      set {}  get []
+    | set {?/x} \. ?/rest
+      get ?/rest  exe .permutations  set ?/p
+      get [?/x] . ?/p
+  }
+
+  .sum {
+    nop "honest, so {1 2 3} gives 6 six times: once per order of picking"
+      set {}  get 0
+    | set {?/x} \. ?/rest
+      get ?/rest  exe .sum  set ?/n
+      get ?/x . ?/n
+  }
+}
