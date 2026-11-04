@@ -1,38 +1,194 @@
 json {
+  .decode {
+    nop "text → [json:ok value] or [json:error [line column] message]"
+    set ?/text
+    get [1 1 ?/text]  exe .value
+    ( set [:error ?/at ?/msg]  get [:error ?/at ?/msg]
+    | set [:ok ?/v ?/s]
+      get ?/s  exe .ws
+      ( set [?/l ?/c []]            get [:ok ?/v]
+      | set [?/l ?/c [?/ch] . ?/r]  get [:error [?/l ?/c] "unexpected text after the value"] ) )
+  }
+
+  .ws {
+    nop "[line column rest] with leading whitespace skipped"
+    ( set [?/l ?/c [32] . ?/r]  get [?/l ?/c . 1 ?/r]  exe .ws
+    | set [?/l ?/c [9] . ?/r]   get [?/l ?/c . 1 ?/r]  exe .ws
+    | set [?/l ?/c [13] . ?/r]  get [?/l ?/c . 1 ?/r]  exe .ws
+    | set [?/l ?/c [10] . ?/r]  get [?/l . 1  1 ?/r]   exe .ws )
+    ; nop "no more whitespace"
+  }
+
+  .value {
+    nop "[line column rest] → [:ok value state] or [:error position message]"
+    exe .ws
+    ( ( set [?/l ?/c "null" . ?/r]   get [:ok :null [?/l ?/c . 4 ?/r]]
+      | set [?/l ?/c "true" . ?/r]   get [:ok :true [?/l ?/c . 4 ?/r]]
+      | set [?/l ?/c "false" . ?/r]  get [:ok :false [?/l ?/c . 5 ?/r]]
+      | set [?/l ?/c "\"" . ?/r]     get [?/l ?/c . 1 ?/r [] [?/l ?/c]]  exe .string
+      | set [?/l ?/c "[" . ?/r]      get [?/l ?/c . 1 ?/r [?/l ?/c]]     exe .array
+      | set [?/l ?/c "{" . ?/r]      get [?/l ?/c . 1 ?/r [?/l ?/c]]     exe .object
+      | set [?/l ?/c [?/ch] . ?/r]   get ?/ch  set 48 . ?/d  get max(?/d 9)  set 9
+        get [?/l ?/c . 1 ?/r ?/d]  exe .number
+      | set [?/l ?/c "-" . ?/r]      get [:error [?/l ?/c] "negative numbers are not supported"] )
+    ; ( set [?/l ?/c []]             get [:error [?/l ?/c] "unexpected end of input"]
+      | set [?/l ?/c [?/ch] . ?/r]   get [:error [?/l ?/c] "expected a value"] ) )
+  }
+
+  .number {
+    nop "[line column rest value-so-far]"
+    ( set [?/l ?/c [?/ch] . ?/r ?/acc]
+      get ?/ch  set 48 . ?/d  get max(?/d 9)  set 9
+      get ?/acc  exe .ten  set ?/tens
+      get [?/l ?/c . 1 ?/r ?/tens . ?/d]  exe .number
+    | set [?/l ?/c "." . ?/r ?/acc]  get [:error [?/l ?/c] "fractions are not supported"]
+    | set [?/l ?/c "e" . ?/r ?/acc]  get [:error [?/l ?/c] "exponents are not supported"]
+    | set [?/l ?/c "E" . ?/r ?/acc]  get [:error [?/l ?/c] "exponents are not supported"] )
+    ; ( set [?/l ?/c ?/r ?/acc]  get [:ok ?/acc [?/l ?/c ?/r]] )
+  }
+
+  .ten { set ?/x  get ?/x . ?/x . ?/x . ?/x . ?/x . ?/x . ?/x . ?/x . ?/x . ?/x }
+
+  .string {
+    nop "[line column rest text-so-far start], just after the opening quote"
+    ( set [?/l ?/c "\"" . ?/r ?/acc ?/start]  get [:ok [:string ?/acc] [?/l ?/c . 1 ?/r]]
+    | set [?/l ?/c "\\" . [?/e] . ?/r ?/acc ?/start]
+      ( get ?/e  set 34   get ?/acc . [34]
+      | get ?/e  set 92   get ?/acc . [92]
+      | get ?/e  set 47   get ?/acc . [47]
+      | get ?/e  set 110  get ?/acc . [10]
+      | get ?/e  set 116  get ?/acc . [9]
+      | get ?/e  set 114  get ?/acc . [13] )
+      set ?/acc2
+      get [?/l ?/c . 2 ?/r ?/acc2 ?/start]  exe .string
+    | set [?/l ?/c [?/ch] . ?/r ?/acc ?/start]
+      get {?/ch} \. {34 92}  get max(?/ch 32)  set ?/ch
+      get [?/l ?/c . 1 ?/r ?/acc . [?/ch] ?/start]  exe .string )
+    ; ( set [?/l ?/c "\\" . [?/e] . ?/r ?/acc ?/start]  get [:error [?/l ?/c] "unknown escape"]
+      | set [?/l ?/c [?/ch] . ?/r ?/acc ?/start]
+        get {?/ch} \. {92}  get [:error [?/l ?/c] "control character in string"]
+      | set [?/l ?/c "\\" ?/acc ?/start]  get [:error ?/start "unterminated string"]
+      | set [?/l ?/c [] ?/acc ?/start]    get [:error ?/start "unterminated string"] )
+  }
+
+  .array {
+    nop "[line column rest start], just after ["
+    set [?/l ?/c ?/r ?/start]
+    get [?/l ?/c ?/r]  exe .ws
+    ( ( set [?/l2 ?/c2 "]" . ?/r2]  get [:ok [] [?/l2 ?/c2 . 1 ?/r2]] )
+    ; ( set ?/s  get [?/s [] ?/start]  exe .elements ) )
+  }
+
+  .elements {
+    set [?/s ?/acc ?/start]
+    get ?/s  exe .value
+    ( set [:error ?/at ?/msg]  get [:error ?/at ?/msg]
+    | set [:ok ?/v ?/s2]
+      get ?/s2  exe .ws
+      ( ( set [?/l ?/c "," . ?/r]  get [[?/l ?/c . 1 ?/r] ?/acc . [?/v] ?/start]  exe .elements
+        | set [?/l ?/c "]" . ?/r]  get [:ok ?/acc . [?/v] [?/l ?/c . 1 ?/r]]
+        | set [?/l ?/c []]         get [:error ?/start "unterminated array"] )
+      ; ( set [?/l ?/c ?/r]  get [:error [?/l ?/c] "expected , or ]"] ) ) )
+  }
+
+  .object {
+    nop "[line column rest start], just after {"
+    set [?/l ?/c ?/r ?/start]
+    get [?/l ?/c ?/r]  exe .ws
+    ( ( set [?/l2 ?/c2 "}" . ?/r2]  get [:ok {} [?/l2 ?/c2 . 1 ?/r2]] )
+    ; ( set ?/s  get [?/s {} ?/start]  exe .members ) )
+  }
+
+  .members {
+    set [?/s ?/acc ?/start]
+    get ?/s  exe .ws  set [?/kl ?/kc ?/kr]
+    ( ( set [?/l ?/c "\"" . ?/r]  get [?/l ?/c . 1 ?/r [] [?/l ?/c]]  exe .string )
+    ; ( set [?/l ?/c ?/r]  get [:error [?/l ?/c] "expected a string key"] ) )
+    ( set [:error ?/at ?/msg]  get [:error ?/at ?/msg]
+    | set [:ok [:string ?/k] ?/s2]
+      get ?/s2  exe .ws
+      ( ( set [?/l2 ?/c2 ":" . ?/r2]  get [?/l2 ?/c2 . 1 ?/r2]  exe .value  set ?/res
+          get [?/res ?/k ?/acc ?/start [?/kl ?/kc]]  exe .member )
+      ; ( set [?/l2 ?/c2 ?/r2]  get [:error [?/l2 ?/c2] "expected :"] ) ) )
+  }
+
+  .member {
+    nop "add one key/value pair, then expect , or }"
+    set [?/res ?/k ?/acc ?/start ?/keypos]
+    get ?/res
+    ( set [:error ?/at ?/msg]  get [:error ?/at ?/msg]
+    | set [:ok ?/v ?/s]
+      ( ( get {<?/k ?/v>} \. ?/acc  set ?/acc2
+          get ?/s  exe .ws
+          ( ( set [?/l ?/c "," . ?/r]  get [[?/l ?/c . 1 ?/r] ?/acc2 ?/start]  exe .members
+            | set [?/l ?/c "}" . ?/r]  get [:ok ?/acc2 [?/l ?/c . 1 ?/r]]
+            | set [?/l ?/c []]         get [:error ?/start "unterminated object"] )
+          ; ( set [?/l ?/c ?/r]  get [:error [?/l ?/c] "expected , or }"] ) ) )
+      ; ( get [:error ?/keypos "duplicate key"] ) ) )
+  }
+
   .encode {
+    nop "value → text"
       set :null   get "null"
     | set :true   get "true"
     | set :false  get "false"
-    | set []      get "[]"
-    | set [?/x] . ?/xs
-      get ?/x   exe .encode  set ?/head
-      get ?/xs  exe .tail    set ?/rest
-      get "[" . ?/head . ?/rest . "]"
-  }
-
-  .tail {
-      set []  get ""
-    | set [?/x] . ?/xs
-      get ?/x   exe .encode  set ?/head
-      get ?/xs  exe .tail    set ?/rest
-      get ", " . ?/head . ?/rest
-  }
-
-  .decode {
-      set "null"   get :null
-    | set "true"   get :true
-    | set "false"  get :false
-    | set "[]"     get []
-    | set "[" . ?/body . "]"
-      get ?/body  exe .items
+    | set [:string ?/t]  get ?/t  exe .quote
+    | set ?/n . 0  get ?/n  exe .digits
+    | set []  get "[]"
+    | set [?/x] . ?/xs  get {?/x} \. {:string}
+      get ?/x   exe .encode  set ?/first
+      get ?/xs  exe .items   set ?/more
+      get "[" . ?/first . ?/more . "]"
+    | set {}  get "{}"
+    | one ( set {<?/k ?/v>} \. ?/rest )
+      get [?/k ?/v]  exe .pair   set ?/first
+      get ?/rest     exe .pairs  set ?/more
+      get "{" . ?/first . ?/more . "}"
   }
 
   .items {
-      exe .decode  set ?/x
-      get [?/x]
-    | set ?/first . ", " . ?/more
-      get ?/first  exe .decode  set ?/x
-      get ?/more   exe .items   set ?/xs
-      get [?/x] . ?/xs
+      set []  get ""
+    | set [?/x] . ?/xs
+      get ?/x   exe .encode  set ?/first
+      get ?/xs  exe .items   set ?/more
+      get ", " . ?/first . ?/more
+  }
+
+  .pair { set [?/k ?/v]  get ?/k  exe .quote  set ?/key  get ?/v  exe .encode  set ?/val  get ?/key . ": " . ?/val }
+
+  .pairs {
+      set {}  get ""
+    | one ( set {<?/k ?/v>} \. ?/rest )
+      get [?/k ?/v]  exe .pair   set ?/first
+      get ?/rest     exe .pairs  set ?/more
+      get ", " . ?/first . ?/more
+  }
+
+  .quote { exe .escape  set ?/e  get "\"" . ?/e . "\"" }
+
+  .escape {
+      set []  get []
+    | set [34] . ?/r  get ?/r  exe .escape  set ?/e  get "\\\"" . ?/e
+    | set [92] . ?/r  get ?/r  exe .escape  set ?/e  get "\\\\" . ?/e
+    | set [10] . ?/r  get ?/r  exe .escape  set ?/e  get "\\n" . ?/e
+    | set [9] . ?/r   get ?/r  exe .escape  set ?/e  get "\\t" . ?/e
+    | set [13] . ?/r  get ?/r  exe .escape  set ?/e  get "\\r" . ?/e
+    | set [?/ch] . ?/r  get {?/ch} \. {9 10 13 34 92}
+      get ?/r  exe .escape  set ?/e  get [?/ch] . ?/e
+  }
+
+  .digits {
+    nop "a number in decimal: n = 10·q + d, solved by matching"
+      set ?/n  get max(?/n 9)  set 9  get [?/n . 48]
+    | set ?/n  get max(?/n 10)  set ?/n
+      get ?/n  set ?/q . ?/q . ?/q . ?/q . ?/q . ?/q . ?/q . ?/q . ?/q . ?/q . ?/d^u4
+      get max(?/d 9)  set 9
+      get ?/q  exe .digits  set ?/front
+      get ?/front . [?/d . 48]
+  }
+
+  .roundtrip {
+    exe .decode  set [:ok ?/v]
+    get ?/v  exe .encode
   }
 }

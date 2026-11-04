@@ -39,8 +39,10 @@ not inside any module.
 | | `{1 2 3}` → `sets.sum` | `6`, **six times** |
 | | `{1 2 3}` → `sets.sum-once` | `6`, once (uses `one`) |
 | `db.two` | `db.staff` | `["ada" db:math]`, `["grace" db:navy]` |
-| `json.two` | `[:null [:true]]` → `json.encode` | `"[null, [true]]"` |
-| | `"[null, [true]]"` → `json.decode` | `[json:null [json:true]]` |
+| `json.two` | `"{\"a\": [1, {\"b\": null}]}"` → `json.decode` | `[json:ok {<"a" [1 {<"b" json:null>}]>}]` |
+| | `"[true,\n  false,\n  oops]"` → `json.decode` | `[json:error [3 3] "expected a value"]` |
+| | `"{\"a\": 1, \"a\": 2}"` → `json.decode` | `[json:error [1 10] "duplicate key"]` |
+| | `{<"k" [1 2]>}` → `json.encode` | `"{\"k\": [1, 2]}"` |
 | `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, once each |
@@ -51,6 +53,46 @@ not inside any module.
 | `hello.two` | `hello.main --quiet` | writes `hello, world` |
 | `cat.two` | `"some-file"` → `cat.main --quiet` | writes the file, or prints `[io:error …]`'s reason |
 | | `hello.trace --quiet` | prints the 6 permutations as the search reaches them |
+
+## The JSON codec
+
+`json.two` is a moderately serious codec. JSON values are represented as:
+
+| JSON | Two |
+|---|---|
+| `null`, `true`, `false` | `json:null`, `json:true`, `json:false` |
+| number | a number (non-negative integers only: no fractions, exponents or negatives yet) |
+| string | `[json:string text]`, tagged so it can't be confused with an array |
+| array | a list |
+| object | a set of entries `{<key value> …}`, where each key is text |
+
+`json.decode` answers `[json:ok value]` or `[json:error [line column]
+message]`. The parser threads a state `[line column rest]` through every
+word, and each step answers `[:ok value state]` or `[:error position
+message]`, so errors are propagated by explicit case analysis. It reports
+unterminated arrays, objects and strings (at their opening position),
+missing `,` `]` `}` and `:`, non-string keys, duplicate keys (at the key),
+control characters, unknown escapes, and trailing text.
+
+`json.encode` turns a value back into text. Numbers are written in decimal
+by solving n = 10·q + d with a pattern. Object keys come out in an order
+chosen by the seed (`one` takes one entry at a time).
+
+Writing it showed:
+
+- **`;` earns its keep as "otherwise".** Every "expected …" error is the
+  second arm of a soft cut: try every valid form, and if none applies,
+  report what was expected. Positive tests can't easily say "none of the
+  above".
+- **Error propagation is explicit and repetitive.** Every call is followed
+  by `( set [:error …] get [:error …] | set [:ok …] … )`, much like Go's
+  `if err != nil`.
+- **Both traps from below bit again.** `;` captured a whole sequence twice
+  (in `.array` and `.object`), and a `?` variable reused within one word
+  compared instead of rebinding (in `.members`). Both were found only by
+  running it, which makes a strong case for the analyzer.
+- **Speed.** A 2.5 KB document decodes in about 0.6 s; most of the time
+  goes into rebuilding lists one character at a time.
 
 ## How it feels
 
@@ -106,3 +148,7 @@ not inside any module.
     `(set [?/k ?/t] (A)) ; (B)`, and `B` runs without `?/k` and `?/t`.
     The first version of `stats.two` had exactly this bug; the fix is
     `set [?/k ?/t] ( (A) ; (B) )`. Found by running it.
+11. **Reusing a `?` variable within a word compares instead of rebinding.**
+    `.members` in `json.two` first matched the key's position into
+    `?/l ?/c ?/r` and later the `:`'s position into the same names, so the
+    second match silently failed. Found by running it.

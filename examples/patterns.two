@@ -39,6 +39,7 @@ pat {
   .dec-zero       { get 0  set ?/x . 1  get ?/x }
   .le             { get 5  set 2 . ?/d  get ?/d }
   .not-le         { get 1  set 2 . ?/d  get ?/d }
+  .divmod         { get 47  set ?/q . ?/q . ?/q . ?/q . ?/q . ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
 
   .width-get      { get (250 . 5)^u8 }
   .width-get-fail { get (250 . 10)^u8 }

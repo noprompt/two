@@ -160,6 +160,35 @@ let rec assignments elems choices =
       let* rest = assignments es choices in
       Seq.return ((e, c) :: rest)
 
+(* A sum of constants and unbound variables (possibly with widths), as
+   (constant, [(variable, coefficient, largest value)]). *)
+let linear s ps =
+  let top bits = Z.pred (Z.shift_left Z.one bits) in
+  let rec term p =
+    match p with
+    | PVar x when not (SMap.mem (var_key x) s) -> Some (x, top Build.default_bits)
+    | PWidth (q, n) -> (
+        match term q with Some (x, t) -> Some (x, Z.min t (top n)) | None -> None)
+    | _ -> None
+  in
+  let rec go const terms = function
+    | [] -> Some (const, terms)
+    | p :: ps -> (
+        match fixed_num s p with
+        | Some c -> go (Z.add const c) terms ps
+        | None -> (
+            match term p with
+            | None -> None
+            | Some (x, t) ->
+                let terms =
+                  match List.find_opt (fun (y, _, _) -> y = x) terms with
+                  | Some _ -> List.map (fun (y, a, u) -> if y = x then (y, a + 1, Z.min u t) else (y, a, u)) terms
+                  | None -> (x, 1, t) :: terms
+                in
+                go const terms ps))
+  in
+  go Z.zero [] ps
+
 let rec m key p w s : sub Seq.t =
   match (p, w) with
   | PNum n, Obj.Num v -> guard (Z.equal n v) s
@@ -217,8 +246,40 @@ and m_list key ps arr s =
     in
     go ps fixed comp 0 s
 
-(* Numbers: a number n is a list of n identical items, so . is +. *)
+(* Numbers: a number n is a list of n identical items, so . is +. A sum in
+   which the same unbound variable appears more than once is a linear
+   equation (10·q + d = n); it is solved directly instead of by trying
+   every split. *)
 and m_num key ps v s =
+  match linear s ps with
+  | Some (const, terms) when List.exists (fun (_, a, _) -> a > 1) terms ->
+      m_linear (Z.sub v const) terms s
+  | _ -> m_num_split key ps v s
+
+(* Enumerate every variable but the one with the largest range, each over
+   its possible values, and solve for that one by exact division. *)
+and m_linear r terms s =
+  if Z.sign r < 0 then Seq.empty
+  else
+    let terms = List.sort (fun (_, _, t1) (_, _, t2) -> Z.compare t1 t2) terms in
+    let solve, rest = (List.nth terms (List.length terms - 1), List.rev (List.tl (List.rev terms))) in
+    let rec go terms r s =
+      match terms with
+      | [] ->
+          let x, a, top = solve in
+          let a = Z.of_int a in
+          if Z.equal (Z.erem r a) Z.zero && Z.leq (Z.ediv r a) top then
+            Seq.return (SMap.add (var_key x) (Obj.Num (Z.ediv r a)) s)
+          else Seq.empty
+      | (x, a, top) :: more ->
+          let a = Z.of_int a in
+          let hi = Z.min top (Z.ediv r a) in
+          let* v = Seq.unfold (fun i -> if Z.gt i hi then None else Some (i, Z.succ i)) Z.zero in
+          go more (Z.sub r (Z.mul a v)) (SMap.add (var_key x) (Obj.Num v) s)
+    in
+    go rest r s
+
+and m_num_split key ps v s =
   let fixed = List.map (fixed_num s) ps in
   let total = List.fold_left (fun a f -> Z.add a (Option.value f ~default:Z.zero)) Z.zero fixed in
   let free = List.length (List.filter Option.is_none fixed) in
