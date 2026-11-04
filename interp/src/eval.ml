@@ -85,6 +85,18 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   | Soft (a, b) ->
       Stream.ifte (eval prog a w s (child key 4 0)) (lazy (eval prog b w s (child key 4 1)))
   | Group a -> eval prog a w s key
+  | One a -> Stream.first (eval prog a w s (child key 12 0))
+  | Any a ->
+      (* The arms of the |s directly inside, tried in a seeded order; the
+         first arm with any answer gives all of its answers. *)
+      let rec arms = function Alt (x, y) -> arms x @ arms y | c -> [ c ] in
+      let body = match a with Group c -> c | c -> c in
+      let ordered = Prp.shuffle (child key 13 0) (List.mapi (fun i c -> (i, c)) (arms body)) in
+      let rec chain = function
+        | [] -> Stream.Nil
+        | (i, c) :: rest -> Stream.ifte (eval prog c w s (child key 14 i)) (lazy (chain rest))
+      in
+      chain ordered
   | Block a -> Stream.map (fun (w', _) -> (w', s)) (eval prog a w SMap.empty key)
   | Exe r ->
       Stream.delay (fun () ->

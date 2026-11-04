@@ -6,7 +6,8 @@
    ctl      ::= seq ( | seq )*   or   seq ( ; seq )*     (mixing needs parentheses)
    seq      ::= atom+
    atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
-   pat      ::= prim ( . prim )*   or   prim ( \. prim )*
+              | all atom | any atom | one atom
+   pat      ::= prim ( . prim )*   or   prim ( \. prim )*   or   prim ( max prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
    base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat ) *)
 open Syntax
@@ -34,10 +35,10 @@ let rec pattern s =
   let first = prim s in
   let rec loop op acc =
     match (peek s).tok with
-    | (CAT | DISJ) as t ->
-        let o = if t = CAT then Cat else Disj in
+    | (CAT | DISJ | IDENT "max") as t ->
+        let o = match t with CAT -> Cat | DISJ -> Disj | _ -> Max in
         (match op with
-         | Some o' when o' <> o -> fail s "mixing . and \\. needs parentheses"
+         | Some o' when o' <> o -> fail s "mixing ., \\. and max needs parentheses"
          | _ -> ());
         advance s;
         loop (Some o) (prim s :: acc)
@@ -91,7 +92,7 @@ and items s close =
   go []
 
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "exe") | LPAREN | LBRACE -> true
+  | IDENT ("get" | "set" | "nop" | "exe" | "all" | "any" | "one") | LPAREN | LBRACE -> true
   | _ -> false
 
 let rec control s =
@@ -125,6 +126,9 @@ and atom s =
   | IDENT "get" -> advance s; Get (pattern s)
   | IDENT "set" -> advance s; Set (pattern s)
   | IDENT "nop" -> advance s; Nop (pattern s)
+  | IDENT "all" -> advance s; atom s
+  | IDENT "any" -> advance s; Any (atom s)
+  | IDENT "one" -> advance s; One (atom s)
   | IDENT "exe" -> (
       advance s;
       match (peek s).tok with
@@ -141,9 +145,9 @@ and atom s =
       let c = control s in
       expect s RBRACE "}";
       Block c
-  | _ -> fail s "expected get, set, nop, exe, ( or {"
+  | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new" ]
+let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max" ]
 
 let rec decls s close =
   let rec go acc =

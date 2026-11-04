@@ -38,6 +38,10 @@ SECTIONS = [
      ["entry-get", "entry-set", "map-get", "map-get-fail", "map-set", "map-each"]),
     ("Custom variables `@kind/name`", "Writing and reading run the kind's `new`, `set` and `get` rules, left to right. `@mut` is built in; `@fifo` is declared at the top of `examples/patterns.two`.",
      ["mut", "fifo", "read-unset"]),
+    ("Maximum `max`", "`max` is the larger of two numbers. Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `(?/x . 1) max n` gives the numbers below n.",
+     ["max-get", "max-get-fail", "max-set", "upto", "below", "le-max", "le-max-fail"]),
+    ("Quantifiers `all`, `any`, `one`", "`all` gives every answer (the default). `any` gives the answers of one arm, chosen by the seed, moving on to another arm if that one has none. `one` gives only the first answer. Which arm or answer is chosen depends on the seed; the answers shown are for seed 0. `one` makes a fold over a set give one answer instead of n! copies (`fold`, using the word `sum-once`).",
+     ["all", "one", "one-pick", "any", "any-fallback", "fold"]),
     ("Putting them together", "A repeated variable joins two parts of a structure.",
      ["join"]),
 ]

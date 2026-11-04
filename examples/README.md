@@ -36,12 +36,13 @@ not inside any module.
 | | `{1 2}` → `sets.powerset` | `{}`, `{1}`, `{2}`, `{1 2}` |
 | | `{1 2 3}` → `sets.permutations` | all 6 orderings |
 | | `{1 2 3}` → `sets.sum` | `6`, **six times** |
+| | `{1 2 3}` → `sets.sum-once` | `6`, once (uses `one`) |
 | `db.two` | `db.staff` | `["ada" db:math]`, `["grace" db:navy]` |
 | `json.two` | `[:null [:true]]` → `json.encode` | `"[null, [true]]"` |
 | | `"[null, [true]]"` → `json.decode` | `[json:null [json:true]]` |
 | `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
-| | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, **twice each** |
+| | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, once each |
 | `patterns.two` | (one word per row of `doc/patterns.md`) | see `doc/patterns.md` |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
 | `hello.two` | `hello.main --quiet` | writes `hello, world` |
@@ -73,10 +74,10 @@ not inside any module.
 
 1. **Folding over a set multiplies answers.** Taking a set apart with Pick
    visits every order, so `sets.sum` returns 6 six times, and
-   `rand.subset-sum` returns each subset |subset|! times. It's honest, but
-   it makes every fold over a set factorial. This is the strongest argument
-   so far for the deferred "collect answers into a set" operator, or for a
-   way to take a set apart in one canonical order.
+   `rand.subset-sum` returned each subset |subset|! times. It's honest,
+   but it makes every fold over a set factorial. **Now fixed with `one`:**
+   `sets.sum-once` takes the set apart once, in an order chosen by the seed,
+   and `rand.subset-sum` uses it.
 2. **`( )` loops can't use `?` variables.** A `?` variable binds once, so in
    a loop the second iteration compares instead of rebinding.
    `stats.walk` works only because it uses custom variables throughout. An
@@ -95,8 +96,8 @@ not inside any module.
    inside bodies.
 8. **Widths are noisy.** `(?/n . 1)^u32` on every arithmetic step adds up
    quickly (`list.length`).
-9. **No "first answer only" inside the language.** Taking one answer (as in
-   `rand.shuffle`) is up to whoever consumes the answers.
+9. **No "first answer only" inside the language.** *Now there is:* `one ( o )`
+   gives the first answer of `o`, in seeded order.
 10. **`;` captures the whole sequence on its left.** Sequencing binds
     tighter than `;`, so `set [?/k ?/t] (A) ; (B)` means
     `(set [?/k ?/t] (A)) ; (B)`, and `B` runs without `?/k` and `?/t`.

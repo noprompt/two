@@ -106,6 +106,8 @@ let rec res_ctl t m c =
   | Group a -> Group (res_ctl t m a)
   | Block a -> Block (res_ctl t m a)
   | Exe r -> Exe (resolve_word t m r)
+  | One a -> One (res_ctl t m a)
+  | Any a -> Any (res_ctl t m a)
 
 let check_top decls =
   List.iter

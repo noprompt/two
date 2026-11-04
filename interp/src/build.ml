@@ -33,6 +33,9 @@ and build_ p (s : Obj.t SMap.t) =
         match vs with
         | List _ :: _ when List.for_all (function List _ -> true | _ -> false) vs ->
             Some (List (List.concat_map (function List l -> l | _ -> []) vs))
+        | Num _ :: _ when op = Max && List.for_all (function Num _ -> true | _ -> false) vs ->
+            Some (Num (List.fold_left (fun a -> function Num v -> Z.max a v | _ -> a) Z.zero vs))
+        | _ when op = Max -> None
         | Num _ :: _ when List.for_all (function Num _ -> true | _ -> false) vs ->
             Some (Num (List.fold_left (fun a -> function Num v -> Z.add a v | _ -> a) Z.zero vs))
         | _ when vs <> [] && List.for_all (function Set _ -> true | _ -> false) vs ->

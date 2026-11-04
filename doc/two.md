@@ -176,11 +176,26 @@ generator, so every count and plan for lists applies to numbers: `set ?/x . 1`
 against n gives n − 1 (and fails on 0), and `set ?/x . ?/y` has n + 1 answers.
 Overflow makes `get` fail, just as an overlap makes `\.` fail.
 
-**Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly when
-x ≤ y, binding d = y − x. *(Proposed)* `max` as a further operator on
-numbers: associative, commutative, idempotent, with unit 0, so it is to
-numbers what `∪` is to sets. `max(x₁ … xₖ) = n` has (n+1)ᵏ − nᵏ answers,
-with an exact plan: group the answers by the first position holding n.
+**Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly
+when x ≤ y, binding d = y − x.
+
+**`max`.** A pattern operator on numbers, written infix like `.`:
+associative, commutative, idempotent, with unit 0, so it is to numbers what
+`∪` is to sets. `get ?/x max ?/y` builds the larger number.
+`set ?/x₁ max … max ?/xₖ` against n finds every tuple whose largest member is
+n: (n+1)ᵏ − nᵏ answers, numbered exactly by the first position holding n.
+Because max(x, n) = n exactly when x ≤ n, matching against `max` ranges over
+every number up to a limit:
+
+```
+get 3 max 5                      5
+get 4  set ?/x max 4             ?/x = 0, 1, 2, 3, 4
+get 4  set (?/x . 1) max 4       ?/x = 0, 1, 2, 3          (strictly below)
+get ?/x max ?/y  set ?/y         succeeds iff x ≤ y
+```
+
+With one operand free, the numbers come out in seeded order, so
+`get n  set ?/x max n` is also "a random number up to n".
 
 **Inequality and non-membership.** `\.` fails on overlap, so used with
 `get` it expresses "not" for the two most common cases, on any objects:
@@ -245,6 +260,9 @@ For a k-ary flattened node, `splitₖ⊙(w)` is the set of k-tuples whose build 
 |---|---|---|---|---|
 | list | into one contiguous piece | C(n+k−1, k−1) | (same as `.`) | C(n+k−1, k−1) |
 | set | to a non-empty subset of the k operands | (2ᵏ − 1)ⁿ | to exactly one operand | kⁿ |
+
+For `max` on a number n, each operand gets a number ≤ n and at least one
+gets n: (n+1)ᵏ − nᵏ alternatives.
 
 For k = 2 this gives n + 1 for lists, 3ⁿ for `.` on sets, and 2ⁿ
 for `\.` on sets.
@@ -544,6 +562,7 @@ o ∈ Op  ::=  get p          replace the object with σ(p)
           |  ( o )          grouping; means exactly o
           |  { o }          block: o runs in a fresh scope (§5.2)
           |  exe f          call the word f, which must be a literal name (§5.4)
+          |  all o | any o | one o     quantifiers (below)
 ```
 
 `|` and `;` are associative, and so is sequencing. `;` is deterministic: the
@@ -556,8 +575,9 @@ In a control position `{ … }` is a block; in a pattern position (after
 `get` or `set`) it is a set. The grammar always knows which, so this is not
 an ambiguity, though the surface syntax may add modifiers later.
 
-**Quantifiers** *(proposed)*. Three keywords say how many answers a control
-gives, echoing the `all`/`any`/`one` operators of the earliest draft:
+**Quantifiers.** Three keywords say how many answers a control gives,
+echoing the `all`/`any`/`one` operators of the earliest draft. Each applies
+to the control directly after it:
 
 | Form | Answers |
 |---|---|
@@ -577,6 +597,15 @@ one answer in n steps instead of the same answer n! times, and nothing about
 the canonical order becomes visible. `one` does not replace `;`: `a ; b`
 keeps *all* of `a`'s answers. Whether `;` is still needed once positive tests
 (§3.3) and `any` exist is open (§11).
+
+```
+Ans(one o)(w, σ)              =  the first answer of o in seeded order, if any
+Ans(any (o₁ | … | oₖ))(w, σ)  =  Ans(oᵢ)(w, σ) for the first arm, in a seeded order of
+                                 the arms, whose answers are non-empty
+```
+
+`one` and `any` are not monotone, like `;`, and for the same reason a
+recursive left arm that never answers blocks them.
 
 ### 5.2 Blocks and calls
 

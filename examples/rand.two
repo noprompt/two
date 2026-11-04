@@ -13,7 +13,7 @@ rand {
   .subset-sum {
     set [?/s ?/target]
     get ?/s  set ?/pick \. ?/rest
-    get ?/pick  exe sets.sum  set ?/target
+    get ?/pick  exe sets.sum-once  set ?/target
     get ?/pick
   }
 }

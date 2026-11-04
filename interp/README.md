@@ -80,6 +80,14 @@ sets, or numbers) fails at once against an object of another kind.
 **Custom variables** are replaced by fresh `?` variables before matching or
 building, and their rules then run left to right as blocks (§5.3).
 
+## Quantifiers and `max`
+
+`one o` keeps the first answer of `o`'s stream. `any ( a | b | c )` orders
+the arms with the seed and gives the answers of the first arm that has any
+(a seeded chain of soft cuts). `max` is a pattern operator: building takes
+the larger number; matching enumerates tuples whose largest member is the
+object, and with one operand free it walks 0 .. n in swap-or-not order.
+
 ## Decisions taken where the doc is open
 
 - **Number widths** follow option A: the width belongs to the pattern

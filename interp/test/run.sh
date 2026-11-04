@@ -41,7 +41,8 @@ check decode         '[json:null [json:true]]'       --main json.decode --input 
 check roundtrip      '[json:false [] [json:null json:true]]' --main json.decode --input '"[false, [], [null, true]]"'
 check histogram      '{[stats:a 2] [stats:b 1]}'     --main stats.histogram --input '[stats:a stats:b stats:a]'
 check histogram-empty ''                             --main stats.histogram --input '[]'
-check subset-sum     $'{1 4}\n{1 4}\n{2 3}\n{2 3}'   --main rand.subset-sum --input '[{1 2 3 4} 5]'
+check subset-sum     $'{1 4}\n{2 3}'                 --main rand.subset-sum --input '[{1 2 3 4} 5]'
+check sum-once       '6'                             --main sets.sum-once --input '{1 2 3}'
 check_count any-u32  5                               --main rand.any-u32 --first 5
 check_count main     6                               --main app.main
 
@@ -112,6 +113,22 @@ check entry-lookup   '5000'                           --main doc.get-entry --inp
 n=$($TWO $FILES --main doc.get-entry --stats --quiet --input-file "$entries" 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL entry lookup examined $n elements"; fi
 rm -f "$entries"
+
+# Quantifiers: one gives exactly one answer and any the answers of one arm,
+# for every seed; max ranges over everything up to the limit.
+for s in 1 2 3 4 5 6 7 8; do
+  n=$($TWO $FILES --main pat.one --seed $s | wc -l)
+  if [ "$n" -eq 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one (seed $s): $n answers"; fi
+  out=$($TWO $FILES --main pat.any --seed $s | sort | tr '\n' ' ')
+  if [ "$out" == "[1 2] [1] [] " ] || [ "$out" == "pat:other " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL any (seed $s): $out"; fi
+done
+firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main pat.one --seed $s; done | sort -u | wc -l)
+if [ "$firsts" -ge 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one ignores the seed"; fi
+check any-fallback   '3'                             --main pat.any-fallback
+check fold           '10'                            --main pat.fold
+check upto           $'0\n1\n2\n3\n4'               --main pat.upto
+check below          $'0\n1\n2\n3'                  --main pat.below
+check_count max-big  5                               --main doc.max-big --first 5
 
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then

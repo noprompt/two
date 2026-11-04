@@ -78,6 +78,27 @@ pat {
   .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
   .read-unset     { get @mut/x }
 
+  .max-get        { get 3 max 5 }
+  .max-get-fail   { get ?/x max 5 }
+  .max-set        { get 2  set ?/a max ?/b  get [?/a ?/b] }
+  .upto           { get 4  set ?/x max 4  get ?/x }
+  .below          { get 4  set (?/x . 1) max 4  get ?/x }
+  .le-max         { get [2 5]  set [?/x ?/y]  get ?/x max ?/y  set ?/y  get :le }
+  .le-max-fail    { get [5 2]  set [?/x ?/y]  get ?/x max ?/y  set ?/y  get :le }
+
+  .all            { all ( get 1 | get 2 ) }
+  .one            { one ( get 1 | get 2 | get 3 ) }
+  .one-pick       { get {1 2 3}  one ( set {?/x} \. ?/rest )  get [?/x ?/rest] }
+  .any            { any ( ( get [1 2]  set ?/a . ?/b  get ?/a ) | get :other ) }
+  .any-fallback   { any ( get 1  set 2 | get 3 ) }
+  .sum-once {
+      set {}  get 0
+    | one ( set {?/x} \. ?/rest )
+      get ?/rest  exe .sum-once  set ?/n
+      get ?/x . ?/n
+  }
+  .fold           { get {1 2 3 4}  exe .sum-once }
+
   .join {
     get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]
     set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]

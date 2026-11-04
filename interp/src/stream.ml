@@ -30,6 +30,12 @@ let rec ifte a b =
   | Cons _ -> a
   | Delay r -> Delay (lazy (ifte (Lazy.force r) b))
 
+(* The first answer only. *)
+let rec first = function
+  | Nil -> Nil
+  | Cons (x, _) -> Cons (x, lazy Nil)
+  | Delay r -> Delay (lazy (first (Lazy.force r)))
+
 let rec map f = function
   | Nil -> Nil
   | Cons (x, r) -> Cons (f x, lazy (map f (Lazy.force r)))

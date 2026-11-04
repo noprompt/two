@@ -4,7 +4,7 @@
    reference is absolute and [path] is the full module path. *)
 type name_ref = { absolute : bool; path : string list; name : string }
 
-type op = Cat (* . *) | Disj (* \. *)
+type op = Cat (* . *) | Disj (* \. *) | Max (* max *)
 
 type pat =
   | PNum of Z.t
@@ -30,6 +30,8 @@ type ctl =
   | Group of ctl                    (* ( o ) *)
   | Block of ctl                    (* { o } *)
   | Exe of name_ref
+  | One of ctl                      (* one o: the first answer, by the seed *)
+  | Any of ctl                      (* any ( a | b ): the answers of one arm *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 

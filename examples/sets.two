@@ -26,6 +26,14 @@ sets {
       get [?/x] . ?/p
   }
 
+  .sum-once {
+    nop "one: take the set apart once, so {1 2 3} gives 6 once"
+      set {}  get 0
+    | one ( set {?/x} \. ?/rest )
+      get ?/rest  exe .sum-once  set ?/n
+      get ?/x . ?/n
+  }
+
   .sum {
     nop "honest, so {1 2 3} gives 6 six times: once per order of picking"
       set {}  get 0

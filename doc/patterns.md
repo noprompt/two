@@ -158,6 +158,33 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get [1 2 3] set [@fifo/q @fifo/q @fifo/q] get [@fifo/q @fifo/q]` | `[1 2]` |
 | `get @mut/x` | none |
 
+## Maximum `max`
+
+`max` is the larger of two numbers. Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `(?/x . 1) max n` gives the numbers below n.
+
+| Program | Answers |
+|---|---|
+| `get 3 max 5` | `5` |
+| `get ?/x max 5` | none |
+| `get 2 set ?/a max ?/b get [?/a ?/b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
+| `get 4 set ?/x max 4 get ?/x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
+| `get 4 set (?/x . 1) max 4 get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
+| `get [2 5] set [?/x ?/y] get ?/x max ?/y set ?/y get :le` | `pat:le` |
+| `get [5 2] set [?/x ?/y] get ?/x max ?/y set ?/y get :le` | none |
+
+## Quantifiers `all`, `any`, `one`
+
+`all` gives every answer (the default). `any` gives the answers of one arm, chosen by the seed, moving on to another arm if that one has none. `one` gives only the first answer. Which arm or answer is chosen depends on the seed; the answers shown are for seed 0. `one` makes a fold over a set give one answer instead of n! copies (`fold`, using the word `sum-once`).
+
+| Program | Answers |
+|---|---|
+| `all ( get 1 \| get 2 )` | `1`<br>`2` |
+| `one ( get 1 \| get 2 \| get 3 )` | `1` |
+| `get {1 2 3} one ( set {?/x} \. ?/rest ) get [?/x ?/rest]` | `[1 {2 3}]` |
+| `any ( ( get [1 2] set ?/a . ?/b get ?/a ) \| get :other )` | `pat:other` |
+| `any ( get 1 set 2 \| get 3 )` | `3` |
+| `get {1 2 3 4} exe .sum-once` | `10` |
+
 ## Putting them together
 
 A repeated variable joins two parts of a structure.
