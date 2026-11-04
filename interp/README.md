@@ -1,0 +1,91 @@
+# two: a reference interpreter
+
+A big-step interpreter for the language described in `doc/two.md`, written
+in OCaml.
+
+## Building and running
+
+Needs OCaml (4.14 or later), dune and Zarith. On Debian or Ubuntu:
+
+```bash
+sudo apt-get install ocaml-nox ocaml-dune ocaml-findlib libzarith-ocaml-dev
+```
+
+```bash
+cd interp && dune build
+```
+
+```bash
+./_build/default/bin/main.exe ../examples/*.two --main sets.permutations --input '{1 2 3}'
+```
+
+| Option | Meaning |
+|---|---|
+| `--main m.word` | the word to run (required) |
+| `--input PATTERN` | the input object, written as a pattern without variables (default `[]`) |
+| `--seed N` | the seed; it changes the order of answers, never the answers |
+| `--first N` | stop after N answers |
+| `--raw` | print lists of character codes as lists, not strings |
+
+Every answer's object is printed on its own line.
+
+```bash
+./test/run.sh
+```
+
+runs every example in `examples/` and the examples from `doc/two.md` §10
+(in `test/doc.two`), comparing answers as multisets.
+
+## How it works
+
+| File | Role |
+|---|---|
+| `src/syntax.ml` | abstract syntax |
+| `src/lexer.ml`, `src/parser.ml` | hand-written lexer and recursive-descent parser |
+| `src/resolve.ml` | modules, words, symbols and kinds (§5.4) |
+| `src/obj.ml` | objects; sets are listed or described as ranges (`^u32`) |
+| `src/matcher.ml` | matching (§4): all substitutions that rebuild the object |
+| `src/eval.ml` | the interpreter (§5, §6), including custom variables (§5.3) |
+| `src/stream.ml` | lazy answer streams with fair interleaving |
+| `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
+| `src/prelude.ml` | kinds available everywhere (`@mut`) |
+
+**Big-step with fair interleaving.** `eval` returns the lazy stream of a
+control's answers. `|` interleaves its arms, sequencing interleaves across
+answers, and `exe` inserts a suspension, so a branch that recurses forever
+cannot starve the others (as in miniKanren). This gives the "no jamming"
+property of the BFS machine in §7 without an explicit queue, though the
+exact order differs.
+
+**Fairness within a `set`.** The matcher produces answers lazily. If a
+`set` has at most 2000 answers, they are collected and shuffled with the
+seed: an exact, fair plan. Larger matches are passed on in the order the
+matcher produces them. For large ranges such as `^u64`, the matcher walks
+elements in seeded swap-or-not order, so `get ^u64 set {?/x} \. ?/r` still
+starts with a uniformly random element.
+
+**Custom variables** are replaced by fresh `?` variables before matching or
+building, and their rules then run left to right as blocks (§5.3).
+
+## Decisions taken where the doc is open
+
+- **Number widths** follow option A: the width belongs to the pattern
+  (`0^u32`, `(?/n . 1)^u32`). Plain numbers are unbounded naturals.
+- **Strings** are lists of bytes. A non-empty list of printable codes is
+  displayed as a string; this is only a display convention.
+- **Entry point:** a word given with `--main`.
+- **Precedence:** sequencing binds tighter than `|` and `;`; mixing `|` and
+  `;` needs parentheses.
+- **Kinds:** a kind is found in the current module or an enclosing one, and
+  the prelude's kinds are at the root.
+
+## Not yet done
+
+- The exact plans of §4.5 (counting and decoding without enumerating). The
+  matcher enumerates, which is correct but slower.
+- Large ranges are supported only where an element is picked (`{p} \. q`,
+  `{p} . q`) and in simple unions; anything that would list every element
+  of `^u64` is reported as unsupported.
+- No analyzer warnings yet: `?` variables in recursive `( )` words, `.`
+  where `\.` was probably meant, wrong shapes from custom variable rules.
+- Code points (strings are bytes), floats, modules spread across `req`.

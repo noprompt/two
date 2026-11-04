@@ -3,3 +3,4 @@
 .cpcache/*
 .lsp/*
 hs/.stack-work/*__pycache__/
+_build/

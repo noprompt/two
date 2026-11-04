@@ -3,9 +3,8 @@ stats {
     new { set ?/k  get {[?/k 1]} }
     set {
       set [?/k ?/t]
-      ( get ?/t  set {[?/k ?/n]} \. ?/rest  get {[?/k ?/n . 1]} \. ?/rest )
-      ;
-      ( get {[?/k 1]} \. ?/t )
+      ( ( get ?/t  set {[?/k ?/n]} \. ?/rest  get {[?/k ?/n . 1]} \. ?/rest )
+      ; ( get {[?/k 1]} \. ?/t ) )
     }
     get { set ?/t  get [?/t ?/t] }
   }

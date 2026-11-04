@@ -1,0 +1,210 @@
+(* Recursive-descent parser.
+
+   program  ::= decl*
+   decl     ::= name { decl* }  |  .name { ctl }  |  .name ( ctl )
+              | @kind { new { ctl }  set { ctl }  get { ctl } }
+   ctl      ::= seq ( | seq )*   or   seq ( ; seq )*     (mixing needs parentheses)
+   seq      ::= atom+
+   atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
+   pat      ::= prim ( . prim )*   or   prim ( \. prim )*
+   prim     ::= base [ ^uN ]        (no space before ^uN: a width)
+   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | ( pat ) *)
+open Syntax
+open Lexer
+
+exception Error of int * string
+
+type st = { toks : token array; mutable pos : int }
+
+let peek s = s.toks.(s.pos)
+let advance s = s.pos <- s.pos + 1
+let fail s msg = raise (Error ((peek s).line, msg))
+
+let expect s t what =
+  if (peek s).tok = t then advance s else fail s ("expected " ^ what)
+
+let string_pat str =
+  let codes =
+    List.init (String.length str) (fun i ->
+        PList1 (PNum (Z.of_int (Char.code str.[i]))))
+  in
+  match codes with [] -> PNil | _ -> mk_op Cat codes
+
+let rec pattern s =
+  let first = prim s in
+  let rec loop op acc =
+    match (peek s).tok with
+    | (CAT | DISJ) as t ->
+        let o = if t = CAT then Cat else Disj in
+        (match op with
+         | Some o' when o' <> o -> fail s "mixing . and \\. needs parentheses"
+         | _ -> ());
+        advance s;
+        loop (Some o) (prim s :: acc)
+    | _ -> ( match op with None -> first | Some o -> mk_op o (List.rev acc))
+  in
+  loop None [ first ]
+
+and prim s =
+  let b = base s in
+  match (peek s).tok with
+  | TYPE n when not (peek s).ws -> advance s; PWidth (b, n)
+  | _ -> b
+
+and base s =
+  match (peek s).tok with
+  | NUM n -> advance s; PNum n
+  | STR str -> advance s; string_pat str
+  | QVAR x -> advance s; PVar x
+  | CVAR (k, x) -> advance s; PCustom (k, x)
+  | SYM r -> advance s; PSym r
+  | TYPE n -> advance s; PType n
+  | LBRACK ->
+      advance s;
+      let ps = items s RBRACK in
+      advance s;
+      if ps = [] then PNil else mk_op Cat (List.map (fun p -> PList1 p) ps)
+  | LBRACE ->
+      advance s;
+      let ps = items s RBRACE in
+      advance s;
+      if ps = [] then PEmpty else mk_op Cat (List.map (fun p -> PSet1 p) ps)
+  | LPAREN ->
+      advance s;
+      let p = pattern s in
+      expect s RPAREN ")";
+      p
+  | _ -> fail s "expected a pattern"
+
+and items s close =
+  let rec go acc =
+    if (peek s).tok = close then List.rev acc
+    else if (peek s).tok = EOF then fail s "unexpected end of input"
+    else go (pattern s :: acc)
+  in
+  go []
+
+let starts_atom = function
+  | IDENT ("get" | "set" | "nop" | "exe") | LPAREN | LBRACE -> true
+  | _ -> false
+
+let rec control s =
+  let first = sequence s in
+  let rec loop op acc =
+    match (peek s).tok with
+    | (BAR | SEMI) as t ->
+        (match op with
+         | Some o when o <> t -> fail s "mixing | and ; needs parentheses"
+         | _ -> ());
+        advance s;
+        loop (Some t) (sequence s :: acc)
+    | _ -> (
+        match op, List.rev acc with
+        | None, _ -> first
+        | Some t, c :: cs ->
+            List.fold_left
+              (fun a b -> if t = BAR then Alt (a, b) else Soft (a, b))
+              c cs
+        | Some _, [] -> assert false)
+  in
+  loop None [ first ]
+
+and sequence s =
+  let a = atom s in
+  let rec go acc = if starts_atom (peek s).tok then go (Seq (acc, atom s)) else acc in
+  go a
+
+and atom s =
+  match (peek s).tok with
+  | IDENT "get" -> advance s; Get (pattern s)
+  | IDENT "set" -> advance s; Set (pattern s)
+  | IDENT "nop" -> advance s; Nop (pattern s)
+  | IDENT "exe" -> (
+      advance s;
+      match (peek s).tok with
+      | DOTNAME n -> advance s; Exe { absolute = false; path = []; name = n }
+      | WREF r -> advance s; Exe r
+      | _ -> fail s "expected a word after exe")
+  | LPAREN ->
+      advance s;
+      let c = control s in
+      expect s RPAREN ")";
+      Group c
+  | LBRACE ->
+      advance s;
+      let c = control s in
+      expect s RBRACE "}";
+      Block c
+  | _ -> fail s "expected get, set, nop, exe, ( or {"
+
+let keywords = [ "get"; "set"; "nop"; "exe"; "new" ]
+
+let rec decls s close =
+  let rec go acc =
+    if (peek s).tok = close then List.rev acc
+    else if (peek s).tok = EOF then fail s "unexpected end of input"
+    else go (decl s :: acc)
+  in
+  go []
+
+and decl s =
+  match (peek s).tok with
+  | IDENT n when not (List.mem n keywords) ->
+      advance s;
+      expect s LBRACE "{ after a module name";
+      let ds = decls s RBRACE in
+      advance s;
+      DModule (n, ds)
+  | DOTNAME n -> (
+      advance s;
+      match (peek s).tok with
+      | LBRACE ->
+          advance s;
+          let c = control s in
+          expect s RBRACE "}";
+          DWord (n, BBlock c)
+      | LPAREN ->
+          advance s;
+          let c = control s in
+          expect s RPAREN ")";
+          DWord (n, BInline c)
+      | _ -> fail s "expected { or ( after a word name")
+  | KIND k ->
+      advance s;
+      expect s LBRACE "{ after a kind name";
+      let rules = Hashtbl.create 3 in
+      let rec go () =
+        match (peek s).tok with
+        | RBRACE -> advance s
+        | IDENT (("new" | "set" | "get") as r) ->
+            advance s;
+            expect s LBRACE "{";
+            let c = control s in
+            expect s RBRACE "}";
+            Hashtbl.replace rules r c;
+            go ()
+        | _ -> fail s "expected new, set or get"
+      in
+      go ();
+      let rule r =
+        match Hashtbl.find_opt rules r with
+        | Some c -> c
+        | None -> fail s (Printf.sprintf "kind @%s has no %s rule" k r)
+      in
+      DKind (k, rule "new", rule "set", rule "get")
+  | _ -> fail s "expected a module, .word or @kind declaration"
+
+let parse_program src =
+  let s = { toks = tokenize src; pos = 0 } in
+  decls s EOF
+
+let parse_pattern src =
+  let s = { toks = tokenize src; pos = 0 } in
+  let p = pattern s in
+  if (peek s).tok <> EOF then fail s "trailing input after pattern";
+  p
+
+let parse_word src =
+  match tokenize src with
+  | [| { tok = WREF r; _ }; { tok = EOF; _ } |] -> r
+  | _ -> raise (Error (1, "expected a word such as app.main: " ^ src))

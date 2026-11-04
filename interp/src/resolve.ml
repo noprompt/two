@@ -1,0 +1,136 @@
+(* Name resolution (doc/two.md §5.4).
+
+   Words, symbols and kinds are resolved relative to the module they are
+   written in: first that module, then each enclosing module. A leading /
+   makes a reference absolute. After resolution every name_ref is absolute. *)
+open Syntax
+
+module SMap = Map.Make (String)
+module SSet = Set.Make (String)
+
+exception Error of string
+
+type kind = { knew : ctl; kset : ctl; kget : ctl }
+type program = { words : body SMap.t; kinds : kind SMap.t }
+
+let rec ancestors m =
+  m :: (match List.rev m with [] -> [] | _ :: rest -> ancestors (List.rev rest))
+
+let show r = (if r.absolute then "/" else "") ^ path_key r.path
+
+type tables = {
+  mutable modules : SSet.t;
+  mutable raw_words : (string list * body) SMap.t;
+  mutable raw_kinds : (string list * ctl * ctl * ctl) SMap.t;
+}
+
+let collect t ~root_kinds decls =
+  let rec go m d =
+    match d with
+    | DModule (n, ds) ->
+        let m' = m @ [ n ] in
+        if SSet.mem (path_key m') t.modules then
+          raise (Error ("module " ^ path_key m' ^ " is declared twice"));
+        t.modules <- SSet.add (path_key m') t.modules;
+        List.iter (go m') ds
+    | DWord (n, b) ->
+        if m = [] then raise (Error ("word ." ^ n ^ " must be inside a module"));
+        let k = word_key { absolute = true; path = m; name = n } in
+        if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
+        t.raw_words <- SMap.add k (m, b) t.raw_words
+    | DKind (n, a, b, c) ->
+        if m = [] && not root_kinds then
+          raise (Error ("kind @" ^ n ^ " must be inside a module"));
+        let k = kind_key { absolute = true; path = m; name = n } in
+        if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
+        t.raw_kinds <- SMap.add k (m, a, b, c) t.raw_kinds
+  in
+  List.iter (go []) decls
+
+let find_in t m r ~exists ~what =
+  let candidate a = { absolute = true; path = a @ r.path; name = r.name } in
+  if r.absolute then
+    let c = { r with absolute = true } in
+    if exists c then c
+    else raise (Error (Printf.sprintf "unknown %s %s" what (show r ^ r.name)))
+  else
+    match List.find_opt (fun a -> exists (candidate a)) (ancestors m) with
+    | Some a -> candidate a
+    | None ->
+        raise
+          (Error
+             (Printf.sprintf "unknown %s %s (from module %s)" what
+                (path_key r.path ^ (if r.path = [] then "" else "/") ^ r.name)
+                (if m = [] then "/" else path_key m)))
+  [@@ocaml.warning "-27"]
+
+let resolve_word t m r =
+  find_in t m r ~what:"word" ~exists:(fun c -> SMap.mem (word_key c) t.raw_words)
+
+let resolve_kind t m r =
+  find_in t m r ~what:"kind" ~exists:(fun c -> SMap.mem (kind_key c) t.raw_kinds)
+
+let resolve_sym t m r =
+  if r.path = [] && not r.absolute then { r with absolute = true; path = m }
+  else
+    let mod_exists c = SSet.mem (path_key c.path) t.modules in
+    let c =
+      find_in t m { r with name = r.name } ~what:"module for symbol"
+        ~exists:mod_exists
+    in
+    c
+
+let rec res_pat t m p =
+  match p with
+  | PSym r -> PSym (resolve_sym t m r)
+  | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
+  | PList1 q -> PList1 (res_pat t m q)
+  | PSet1 q -> PSet1 (res_pat t m q)
+  | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
+  | PWidth (q, n) -> PWidth (res_pat t m q, n)
+  | PNum _ | PVar _ | PType _ | PNil | PEmpty -> p
+
+let rec res_ctl t m c =
+  match c with
+  | Get p -> Get (res_pat t m p)
+  | Set p -> Set (res_pat t m p)
+  | Nop _ -> c
+  | Seq (a, b) -> Seq (res_ctl t m a, res_ctl t m b)
+  | Alt (a, b) -> Alt (res_ctl t m a, res_ctl t m b)
+  | Soft (a, b) -> Soft (res_ctl t m a, res_ctl t m b)
+  | Group a -> Group (res_ctl t m a)
+  | Block a -> Block (res_ctl t m a)
+  | Exe r -> Exe (resolve_word t m r)
+
+let check_top decls =
+  List.iter
+    (function
+      | DModule _ -> ()
+      | _ -> raise (Error "only modules may appear at the top level"))
+    decls
+
+let program ~prelude decls =
+  check_top decls;
+  let t = { modules = SSet.singleton ""; raw_words = SMap.empty; raw_kinds = SMap.empty } in
+  collect t ~root_kinds:true prelude;
+  collect t ~root_kinds:false decls;
+  let words =
+    SMap.map
+      (fun (m, b) ->
+        match b with
+        | BBlock c -> BBlock (res_ctl t m c)
+        | BInline c -> BInline (res_ctl t m c))
+      t.raw_words
+  in
+  let kinds =
+    SMap.map
+      (fun (m, a, b, c) ->
+        { knew = res_ctl t m a; kset = res_ctl t m b; kget = res_ctl t m c })
+      t.raw_kinds
+  in
+  ({ words; kinds }, t)
+
+(* Resolve something written at the top level, such as the input object or
+   the entry word. *)
+let pattern t p = res_pat t [] p
+let word t r = resolve_word t [] r

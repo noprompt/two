@@ -1,8 +1,15 @@
 # Example programs
 
-Hypothetical programs written against `doc/two.md` as it stands, to get a
-feel for the language. There is no interpreter yet, so none of these have
-run; the expected answers below are worked by hand.
+Programs written against `doc/two.md` as it stands, to get a feel for the
+language. They run on the interpreter in `interp/`, and `interp/test/run.sh`
+checks every expected answer below. For example:
+
+```bash
+interp/_build/default/bin/main.exe examples/*.two --main sets.permutations --input '{1 2 3}'
+```
+
+Symbols in `--input` are written in full (`stats:a`), since the input is
+not inside any module.
 
 ## Assumptions beyond the doc
 
@@ -32,7 +39,7 @@ run; the expected answers below are worked by hand.
 | `db.two` | `db.staff` | `["ada" db:math]`, `["grace" db:navy]` |
 | `json.two` | `[:null [:true]]` → `json.encode` | `"[null, [true]]"` |
 | | `"[null, [true]]"` → `json.decode` | `[json:null [json:true]]` |
-| `stats.two` | `[:a :b :a]` → `stats.histogram` | `{[:a 2] [:b 1]}` |
+| `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, **twice each** |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
@@ -86,3 +93,8 @@ run; the expected answers below are worked by hand.
    quickly (`list.length`).
 9. **No "first answer only" inside the language.** Taking one answer (as in
    `rand.shuffle`) is up to whoever consumes the answers.
+10. **`;` captures the whole sequence on its left.** Sequencing binds
+    tighter than `;`, so `set [?/k ?/t] (A) ; (B)` means
+    `(set [?/k ?/t] (A)) ; (B)`, and `B` runs without `?/k` and `?/t`.
+    The first version of `stats.two` had exactly this bug; the fix is
+    `set [?/k ?/t] ( (A) ; (B) )`. Found by running it.

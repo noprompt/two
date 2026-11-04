@@ -1,0 +1,29 @@
+doc {
+  @fifo {
+    new { set ?/v  get [?/v] }
+    set { set [?/in ?/q]  get ?/q . [?/in] }
+    get { set [?/v] . ?/q  get [?/v ?/q] }
+  }
+
+  .alt        { get 1 | get 2 }
+  .softcut    { (get [1] set [?/x]) ; get 2 }
+  .softcut2   { (get 1 set 2) ; get 3 }
+  .positions  { get [1 2 3]  set ?/x . [?/y] . ?/z  get ?/y }
+  .pick       { get ^u2  set {?/x} \. ?/r  get ?/x }
+  .pick-union { get ^u2  set {?/x} . ?/r  get [?/x ?/r] }
+  .pairs      { get ^u2  set {?/x} \. {?/y} \. ?/r  get [?/x ?/y] }
+  .fifty-six  { get ^u2  set {?/x ?/y} . ?/r  get [?/x ?/y ?/r] }
+  .member     { set ?/w  get {?/w} . ^u2  set ^u2 }
+  .le         { set [?/x ?/y]  get ?/y  set ?/x . ?/d  get ?/d }
+  .scope-fail { get 1  set ?/x  { get ?/x } }
+  .scope-ok   { get 1  set ?/x  { get 2 }  get ?/x }
+  .dups       { get [1 2]  { set ?/a . ?/b  get 1 } }
+  .inc        { set ?/x  get ?/x . 1 }
+  .fifo       { get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a] }
+  .overflow   { get 255^u8  set ?/x  get (?/x . 1)^u8 }
+  .widths     { get 2^u2  set 2^u3 }
+  .decrement  { get 3  set ?/x . 1  get ?/x }
+  .pick-big   { get ^u64  set {?/x} \. ?/r  get ?/x }
+  .loop       { exe .loop ; get 1 }
+  .mut        { get [1 2]  set [@mut/a @mut/a]  get @mut/a }
+}

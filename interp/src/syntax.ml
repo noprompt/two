@@ -1,0 +1,50 @@
+(* Abstract syntax of Two (doc/two.md §3, §5). *)
+
+(* A reference to a module, word, symbol or kind. After resolution every
+   reference is absolute and [path] is the full module path. *)
+type name_ref = { absolute : bool; path : string list; name : string }
+
+type op = Cat (* . *) | Disj (* \. *)
+
+type pat =
+  | PNum of Z.t
+  | PSym of name_ref                (* :x  m:x  /a/b:x *)
+  | PVar of string                  (* ?/x *)
+  | PCustom of name_ref * string    (* @kind/name *)
+  | PType of int                    (* ^uN *)
+  | PNil                            (* [] *)
+  | PList1 of pat                   (* [p] *)
+  | PEmpty                          (* {} *)
+  | PSet1 of pat                    (* {p} *)
+  | POp of op * pat list            (* p . p . ...   flattened *)
+  | PWidth of pat * int             (* p^uN *)
+
+type ctl =
+  | Get of pat
+  | Set of pat
+  | Nop of pat
+  | Seq of ctl * ctl
+  | Alt of ctl * ctl                (* | *)
+  | Soft of ctl * ctl               (* ; *)
+  | Group of ctl                    (* ( o ) *)
+  | Block of ctl                    (* { o } *)
+  | Exe of name_ref
+
+type body = BBlock of ctl | BInline of ctl
+
+type decl =
+  | DModule of string * decl list
+  | DWord of string * body
+  | DKind of string * ctl * ctl * ctl   (* new, set, get *)
+
+(* Flatten nested uses of the same operator (§3.2). *)
+let mk_op op ps =
+  let flat =
+    List.concat_map (function POp (o, qs) when o = op -> qs | p -> [ p ]) ps
+  in
+  match flat with [ p ] -> p | _ -> POp (op, flat)
+
+let path_key path = String.concat "/" path
+let word_key r = path_key r.path ^ "." ^ r.name
+let sym_key r = path_key r.path ^ ":" ^ r.name
+let kind_key r = path_key r.path ^ "@" ^ r.name

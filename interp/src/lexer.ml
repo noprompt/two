@@ -1,0 +1,135 @@
+(* Hand-written lexer. Tokens record whether whitespace preceded them, which
+   is how [0^u32] (a width) is told apart from [^u32] (a type). *)
+open Syntax
+
+type tok =
+  | LBRACK | RBRACK | LBRACE | RBRACE | LPAREN | RPAREN
+  | BAR | SEMI | CAT | DISJ
+  | QVAR of string                 (* ?/x *)
+  | CVAR of name_ref * string      (* @kind/x *)
+  | KIND of string                 (* @kind   (declaration) *)
+  | TYPE of int                    (* ^uN *)
+  | NUM of Z.t
+  | STR of string
+  | SYM of name_ref                (* :x  a/b:x *)
+  | DOTNAME of string              (* .name *)
+  | WREF of name_ref               (* a/b.name *)
+  | IDENT of string
+  | EOF
+
+type token = { tok : tok; ws : bool; line : int }
+
+exception Error of int * string
+
+let is_ident c =
+  match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true | _ -> false
+
+let is_digit c = c >= '0' && c <= '9'
+
+let split_path p = if p = "" then [] else String.split_on_char '/' p
+
+(* A run of name characters, possibly with '/', ':' or '.' inside. *)
+let classify_run line s =
+  let absolute = String.length s > 0 && s.[0] = '/' in
+  let body = if absolute then String.sub s 1 (String.length s - 1) else s in
+  let check n = if n = "" then raise (Error (line, "malformed name " ^ s)) in
+  match String.index_opt body ':' with
+  | Some i ->
+      let n = String.sub body (i + 1) (String.length body - i - 1) in
+      check n;
+      SYM { absolute; path = split_path (String.sub body 0 i); name = n }
+  | None -> (
+      match String.rindex_opt body '.' with
+      | Some i ->
+          let n = String.sub body (i + 1) (String.length body - i - 1) in
+          check n;
+          WREF { absolute; path = split_path (String.sub body 0 i); name = n }
+      | None ->
+          if absolute then raise (Error (line, "a path must end in .word or :symbol: " ^ s));
+          IDENT body)
+
+let tokenize src =
+  let n = String.length src in
+  let toks = ref [] and i = ref 0 and line = ref 1 and ws = ref true in
+  let push t =
+    toks := { tok = t; ws = !ws; line = !line } :: !toks;
+    ws := false
+  in
+  let peek k = if !i + k < n then src.[!i + k] else '\000' in
+  let read_while p =
+    let st = !i in
+    while !i < n && p src.[!i] do incr i done;
+    String.sub src st (!i - st)
+  in
+  let err msg = raise (Error (!line, msg)) in
+  let name what =
+    let s = read_while is_ident in
+    if s = "" then err ("expected a name after " ^ what);
+    s
+  in
+  while !i < n do
+    let c = src.[!i] in
+    if c = '\n' then (incr line; incr i; ws := true)
+    else if c = ' ' || c = '\t' || c = '\r' then (incr i; ws := true)
+    else
+      match c with
+      | '[' -> incr i; push LBRACK
+      | ']' -> incr i; push RBRACK
+      | '{' -> incr i; push LBRACE
+      | '}' -> incr i; push RBRACE
+      | '(' -> incr i; push LPAREN
+      | ')' -> incr i; push RPAREN
+      | '|' -> incr i; push BAR
+      | ';' -> incr i; push SEMI
+      | '\\' when peek 1 = '.' -> i := !i + 2; push DISJ
+      | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))
+      | '.' -> incr i; push CAT
+      | '?' when peek 1 = '/' -> i := !i + 2; push (QVAR (name "?/"))
+      | '@' ->
+          incr i;
+          let k = name "@" in
+          if peek 0 = '/' then (
+            incr i;
+            let x = name ("@" ^ k ^ "/") in
+            push (CVAR ({ absolute = false; path = []; name = k }, x)))
+          else push (KIND k)
+      | '^' when peek 1 = 'u' && is_digit (peek 2) ->
+          i := !i + 2;
+          push (TYPE (int_of_string (read_while is_digit)))
+      | '"' ->
+          incr i;
+          let b = Buffer.create 16 in
+          let rec go () =
+            if !i >= n then err "unterminated string"
+            else
+              match src.[!i] with
+              | '"' -> incr i
+              | '\\' when !i + 1 < n ->
+                  (match src.[!i + 1] with
+                   | 'n' -> Buffer.add_char b '\n'
+                   | 't' -> Buffer.add_char b '\t'
+                   | ch -> Buffer.add_char b ch);
+                  i := !i + 2;
+                  go ()
+              | ch ->
+                  if ch = '\n' then incr line;
+                  Buffer.add_char b ch;
+                  incr i;
+                  go ()
+          in
+          go ();
+          push (STR (Buffer.contents b))
+      | ':' -> incr i; push (SYM { absolute = false; path = []; name = name ":" })
+      | c when is_digit c ->
+          let d = read_while is_digit in
+          if !i < n && is_ident src.[!i] then err ("malformed number " ^ d);
+          push (NUM (Z.of_string d))
+      | c when is_ident c || c = '/' ->
+          let s =
+            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.')
+          in
+          push (classify_run !line s)
+      | c -> err (Printf.sprintf "unexpected character %C" c)
+  done;
+  push EOF;
+  Array.of_list (List.rev !toks)

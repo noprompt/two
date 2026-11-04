@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Runs example programs and checks their answers. Answers are compared as
+# sorted multisets, since their order depends on the seed.
+cd "$(dirname "$0")/.."
+dune build 2>&1 || exit 1
+TWO=./_build/default/bin/main.exe
+FILES="../examples/*.two test/doc.two"
+pass=0; fail=0
+
+check() {   # check NAME EXPECTED ARGS...
+  local name="$1" expected="$2"; shift 2
+  local got
+  got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort)
+  local want
+  want=$(printf '%s' "$expected" | sort)
+  if [ "$got" == "$want" ]; then pass=$((pass+1)); else
+    fail=$((fail+1)); echo "FAIL $name"; echo "  want: $(echo $want)"; echo "  got:  $(echo $got)"; fi
+}
+
+check_count() {   # check_count NAME N ARGS...
+  local name="$1" n="$2"; shift 2
+  local got
+  got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort -u | wc -l)
+  if [ "$got" -eq "$n" ]; then pass=$((pass+1)); else
+    fail=$((fail+1)); echo "FAIL $name: want $n distinct answers, got $got"; fi
+}
+
+# examples/
+check reverse        '[3 2 1]'                       --main list.reverse --input '[1 2 3]'
+check length         '3'                             --main list.length --input '[1 2 3]'
+check member         $'1\n1'                         --main list.member --input '[1 [1 2 1]]'
+check subset         '[{1} {1 2}]'                   --main sets.subset --input '[{1} {1 2}]'
+check not-subset     ''                              --main sets.subset --input '[{3} {1 2}]'
+check intersection   '{2}'                           --main sets.intersection --input '[{1 2} {2 3}]'
+check powerset       $'{}\n{1}\n{2}\n{1 2}'          --main sets.powerset --input '{1 2}'
+check_count perms    6                               --main sets.permutations --input '{1 2 3}'
+check sum            $'6\n6\n6\n6\n6\n6'             --main sets.sum --input '{1 2 3}'
+check staff          $'["ada" db:math]\n["grace" db:navy]' --main db.staff
+check encode         '"[null, [true]]"'              --main json.encode --input '[json:null [json:true]]'
+check decode         '[json:null [json:true]]'       --main json.decode --input '"[null, [true]]"'
+check roundtrip      '[json:false [] [json:null json:true]]' --main json.decode --input '"[false, [], [null, true]]"'
+check histogram      '{[stats:a 2] [stats:b 1]}'     --main stats.histogram --input '[stats:a stats:b stats:a]'
+check histogram-empty ''                             --main stats.histogram --input '[]'
+check subset-sum     $'{1 4}\n{1 4}\n{2 3}\n{2 3}'   --main rand.subset-sum --input '[{1 2 3 4} 5]'
+check_count any-u32  5                               --main rand.any-u32 --first 5
+check_count main     6                               --main app.main
+
+# doc/two.md §10 and friends
+check alt            $'1\n2'                         --main doc.alt
+check softcut        '[1]'                           --main doc.softcut
+check softcut2       '3'                             --main doc.softcut2
+check positions      $'1\n2\n3'                      --main doc.positions
+check pick           $'0\n1\n2\n3'                   --main doc.pick
+check_count pick-union 8                             --main doc.pick-union
+check_count pairs    12                              --main doc.pairs
+check_count fifty-six 56                             --main doc.fifty-six
+check member-yes     '{0 1 2 3}'                             --main doc.member --input '2'
+check member-no      ''                              --main doc.member --input '9'
+check le             '3'                             --main doc.le --input '[2 5]'
+check not-le         ''                              --main doc.le --input '[5 2]'
+check scope-fail     ''                              --main doc.scope-fail
+check scope-ok       '1'                             --main doc.scope-ok
+check dups           $'1\n1\n1'                      --main doc.dups
+check inc            '10'                            --main doc.inc --input '9'
+check fifo           '[1 2]'                         --main doc.fifo
+check overflow       ''                              --main doc.overflow
+check widths         '2'                             --main doc.widths
+check decrement      '2'                             --main doc.decrement
+check_count pick-big 3                               --main doc.pick-big --first 3
+check mut            '2'                             --main doc.mut
+
+# The soft cut cannot see past a left arm that recurses forever.
+if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then
+  fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi
+
+# Seeds change the order, never the answers.
+a=$($TWO $FILES --main app.main --seed 1 | head -1); b=$($TWO $FILES --main app.main --seed 1 | head -1)
+if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL same seed, different order"; fi
+firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main app.main --seed $s | head -1; done | sort -u | wc -l)
+if [ "$firsts" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL seeds: only $firsts distinct first answers"; fi
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
