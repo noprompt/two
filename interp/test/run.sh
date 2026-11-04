@@ -129,6 +129,10 @@ check fold           '10'                            --main pat.fold
 check upto           $'0\n1\n2\n3\n4'               --main pat.upto
 check below          $'0\n1\n2\n3'                  --main pat.below
 check at-least-2     '[3 2 5]'                       --main list.at-least-2 --input '[3 1 2 0 5]'
+check largest        '9'                             --main top.largest --input '[3 9 4 1]'
+check top-two        '[9 4]'                         --main top.top-two --input '[3 9 4 1]'
+check top-two-dup    '[9 9]'                         --main top.top-two --input '[3 9 4 9 1]'
+check top-two-one    '[7]'                           --main top.top-two --input '[7]'
 check_count max-big  5                               --main doc.max-big --first 5
 
 # The soft cut cannot see past a left arm that recurses forever.

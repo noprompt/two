@@ -44,6 +44,8 @@ not inside any module.
 | `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, once each |
+| `top.two` | `[3 9 4 1]` → `top.largest` | `9` |
+| | `[3 9 4 1]` → `top.top-two` | `[9 4]` |
 | `patterns.two` | (one word per row of `doc/patterns.md`) | see `doc/patterns.md` |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
 | `hello.two` | `hello.main --quiet` | writes `hello, world` |
