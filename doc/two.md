@@ -1243,6 +1243,14 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
+- **`*` beyond numbers: rejected.** Every monoid has repetition
+  (`3 * x = x . x . x`), and on numbers that is multiplication. But it does
+  not make sense with `set`: against the empty list or string, `0 * x`
+  matches for every x, and lists have no width to bound x; on sets,
+  `S = n * S` for every n ≥ 1, so the answers carry no information. So `*`
+  stays on numbers. A narrower `repeat(?/n ?/x)` with n ≥ 1 and x non-empty
+  would be finite (period detection on strings and lists) if it is ever
+  needed.
 - **Merge and assoc.** Right-biased merge of entries is associative, but its
   inverse is infinite (an overridden value could have been anything), so it
   cannot be an operator. `assoc` is definable as a word with `;` (or, with
