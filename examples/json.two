@@ -17,16 +17,16 @@ json
    .ws
    {  nop "[line column rest] with leading whitespace skipped"
       (  set [?/l ?/c (" " . ?/r)]
-         get [?/l (?/c . 1) ?/r]
+         get [?/l (?/c + 1) ?/r]
          exe .ws
       |  set [?/l ?/c ("\t" . ?/r)]
-         get [?/l (?/c . 1) ?/r]
+         get [?/l (?/c + 1) ?/r]
          exe .ws
       |  set [?/l ?/c ("\r" . ?/r)]
-         get [?/l (?/c . 1) ?/r]
+         get [?/l (?/c + 1) ?/r]
          exe .ws
       |  set [?/l ?/c ("\n" . ?/r)]
-         get [(?/l . 1) 1 ?/r]
+         get [(?/l + 1) 1 ?/r]
          exe .ws )
    ;  nop "no more whitespace" }
 
@@ -34,26 +34,26 @@ json
    {  nop "[line column rest] → [:ok value state] or [:error position message]"
       exe .ws
       (  (  set [?/l ?/c ("null" . ?/r)]
-            get [:ok :null [?/l (?/c . 4) ?/r]]
+            get [:ok :null [?/l (?/c + 4) ?/r]]
          |  set [?/l ?/c ("true" . ?/r)]
-            get [:ok :true [?/l (?/c . 4) ?/r]]
+            get [:ok :true [?/l (?/c + 4) ?/r]]
          |  set [?/l ?/c ("false" . ?/r)]
-            get [:ok :false [?/l (?/c . 5) ?/r]]
+            get [:ok :false [?/l (?/c + 5) ?/r]]
          |  set [?/l ?/c ("\"" . ?/r)]
-            get [?/l (?/c . 1) ?/r "" [?/l ?/c]]
+            get [?/l (?/c + 1) ?/r "" [?/l ?/c]]
             exe .string
          |  set [?/l ?/c ("[" . ?/r)]
-            get [?/l (?/c . 1) ?/r [?/l ?/c]]
+            get [?/l (?/c + 1) ?/r [?/l ?/c]]
             exe .array
          |  set [?/l ?/c ("{" . ?/r)]
-            get [?/l (?/c . 1) ?/r [?/l ?/c]]
+            get [?/l (?/c + 1) ?/r [?/l ?/c]]
             exe .object
          |  set [?/l ?/c (char(?/ch) . ?/r)]
             get ?/ch
-            set 48 . ?/d
+            set 48 + ?/d
             get max(?/d 9)
             set 9
-            get [?/l (?/c . 1) ?/r ?/d]
+            get [?/l (?/c + 1) ?/r ?/d]
             exe .number
          |  set [?/l ?/c ("-" . ?/r)]
             get [:error [?/l ?/c] "negative numbers are not supported"] )
@@ -66,10 +66,10 @@ json
    {  nop "[line column rest value-so-far]"
       (  set [?/l ?/c (char(?/ch) . ?/r) ?/acc]
          get ?/ch
-         set 48 . ?/d
+         set 48 + ?/d
          get max(?/d 9)
          set 9
-         get [?/l (?/c . 1) ?/r (10 * ?/acc . ?/d)]
+         get [?/l (?/c + 1) ?/r (10 * ?/acc + ?/d)]
          exe .number
       |  set [?/l ?/c ("." . ?/r) ?/acc]
          get [:error [?/l ?/c] "fractions are not supported"]
@@ -83,7 +83,7 @@ json
    .string
    {  nop "[line column rest text-so-far start], just after the opening quote"
       (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
-         get [:ok ?/acc [?/l (?/c . 1) ?/r]]
+         get [:ok ?/acc [?/l (?/c + 1) ?/r]]
       |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
          (  get ?/e
             set 34
@@ -104,13 +104,13 @@ json
             set 114
             get ?/acc . "\r" )
          set ?/acc2
-         get [?/l (?/c . 2) ?/r ?/acc2 ?/start]
+         get [?/l (?/c + 2) ?/r ?/acc2 ?/start]
          exe .string
       |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
          get {?/ch} \. {34 92}
          get max(?/ch 32)
          set ?/ch
-         get [?/l (?/c . 1) ?/r (?/acc . char(?/ch)) ?/start]
+         get [?/l (?/c + 1) ?/r (?/acc . char(?/ch)) ?/start]
          exe .string )
    ;  (  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
          get [:error [?/l ?/c] "unknown escape"]
@@ -128,7 +128,7 @@ json
       get [?/l ?/c ?/r]
       exe .ws
       (  (  set [?/l2 ?/c2 ("]" . ?/r2)]
-            get [:ok [] [?/l2 (?/c2 . 1) ?/r2]] )
+            get [:ok [] [?/l2 (?/c2 + 1) ?/r2]] )
       ;  (  set ?/s
             get [?/s [] ?/start]
             exe .elements ) ) }
@@ -143,10 +143,10 @@ json
          get ?/s2
          exe .ws
          (  (  set [?/l ?/c ("," . ?/r)]
-               get [[?/l (?/c . 1) ?/r] (?/acc . [?/v]) ?/start]
+               get [[?/l (?/c + 1) ?/r] (?/acc . [?/v]) ?/start]
                exe .elements
             |  set [?/l ?/c ("]" . ?/r)]
-               get [:ok (?/acc . [?/v]) [?/l (?/c . 1) ?/r]]
+               get [:ok (?/acc . [?/v]) [?/l (?/c + 1) ?/r]]
             |  set [?/l ?/c ""]
                get [:error ?/start "unterminated array"] )
          ;  (  set [?/l ?/c ?/r]
@@ -158,7 +158,7 @@ json
       get [?/l ?/c ?/r]
       exe .ws
       (  (  set [?/l2 ?/c2 ("}" . ?/r2)]
-            get [:ok {} [?/l2 (?/c2 . 1) ?/r2]] )
+            get [:ok {} [?/l2 (?/c2 + 1) ?/r2]] )
       ;  (  set ?/s
             get [?/s {} ?/start]
             exe .members ) ) }
@@ -169,7 +169,7 @@ json
       exe .ws
       set [?/kl ?/kc ?/kr]
       (  (  set [?/l ?/c ("\"" . ?/r)]
-            get [?/l (?/c . 1) ?/r "" [?/l ?/c]]
+            get [?/l (?/c + 1) ?/r "" [?/l ?/c]]
             exe .string )
       ;  (  set [?/l ?/c ?/r]
             get [:error [?/l ?/c] "expected a string key"] ) )
@@ -179,7 +179,7 @@ json
          get ?/s2
          exe .ws
          (  (  set [?/l2 ?/c2 (":" . ?/r2)]
-               get [?/l2 (?/c2 . 1) ?/r2]
+               get [?/l2 (?/c2 + 1) ?/r2]
                exe .value
                set ?/res
                get [?/res ?/k ?/acc ?/start [?/kl ?/kc]]
@@ -199,10 +199,10 @@ json
                get ?/s
                exe .ws
                (  (  set [?/l ?/c ("," . ?/r)]
-                     get [[?/l (?/c . 1) ?/r] ?/acc2 ?/start]
+                     get [[?/l (?/c + 1) ?/r] ?/acc2 ?/start]
                      exe .members
                   |  set [?/l ?/c ("}" . ?/r)]
-                     get [:ok ?/acc2 [?/l (?/c . 1) ?/r]]
+                     get [:ok ?/acc2 [?/l (?/c + 1) ?/r]]
                   |  set [?/l ?/c ""]
                      get [:error ?/start "unterminated object"] )
                ;  (  set [?/l ?/c ?/r]
@@ -220,7 +220,7 @@ json
    |  set ?/t . ""
       get ?/t
       exe .quote
-   |  set ?/n . 0
+   |  set ?/n + 0
       get ?/n
       exe .digits
    |  set []
@@ -323,18 +323,18 @@ json
       set ?/n
       get max(?/n 9)
       set 9
-      get char(?/n . 48)
+      get char(?/n + 48)
    |  set ?/n
       get max(?/n 10)
       set ?/n
       get ?/n
-      set 10 * ?/q . ?/d^u4
+      set 10 * ?/q + ?/d^u4
       get max(?/d 9)
       set 9
       get ?/q
       exe .digits
       set ?/front
-      get ?/front . char(?/d . 48) }
+      get ?/front . char(?/d + 48) }
 
    .roundtrip
    {  exe .decode

@@ -21,19 +21,19 @@ top
          (  get max(?/x ?/a)
             set ?/x
             get [?/x ?/a]
-         |  get max((?/x . 1) ?/a)
+         |  get max((?/x + 1) ?/a)
             set ?/a
             get [?/a ?/x] )
       |  set [?/x [?/a ?/b]]
          (  get max(?/x ?/a)
             set ?/x
             get [?/x ?/a]
-         |  get max((?/x . 1) ?/a)
+         |  get max((?/x + 1) ?/a)
             set ?/a
             get max(?/x ?/b)
             set ?/x
             get [?/a ?/x]
-         |  get max((?/x . 1) ?/b)
+         |  get max((?/x + 1) ?/b)
             set ?/b
             get [?/a ?/b] ) }
 

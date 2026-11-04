@@ -34,7 +34,7 @@ sets
       get ?/rest
       exe .sum-once
       set ?/n
-      get ?/x . ?/n }
+      get ?/x + ?/n }
 
    .sum
    {  nop "honest, so {1 2 3} gives 6 six times: once per order of picking"
@@ -44,4 +44,4 @@ sets
       get ?/rest
       exe .sum
       set ?/n
-      get ?/x . ?/n } }
+      get ?/x + ?/n } }

@@ -185,6 +185,12 @@ sets.
 Both operands and the result must be of the same kind. Otherwise the
 result is undefined.
 
+**`+`.** On numbers `.` is addition, and `+` is the same operation
+restricted to numbers: `get 2 + 3` and `get 2 . 3` are both 5, but
+`get [1] + [2]` fails where `get [1] . [2]` gives `[1 2]`. Programs use `+`
+for arithmetic, to say which they mean; `.` stays the general monoid
+operation.
+
 **Numbers behave like lists.** Under `+`, ℕ is the free monoid on one
 generator, so every count and plan for lists applies to numbers: `set ?/x . 1`
 against n gives n − 1 (and fails on 0), and `set ?/x . ?/y` has n + 1 answers.
@@ -194,17 +200,17 @@ Overflow makes `get` fail, just as an overlap makes `\.` fail.
 when x ≤ y, binding d = y − x.
 
 **Multiplication `*`.** An infix pattern operator on numbers, binding
-tighter than `.`: `get 2 * 3 . 4` is 10. It is associative and commutative,
+tighter than `.` and `+`: `get 2 * 3 + 4` is 10. It is associative and commutative,
 with unit 1. `get` multiplies; `set ?/a * ?/b` against n finds every
 ordered factorization (six for 12, two for a prime). A product of 0 lets
 the other operands be anything up to their widths, so it is finite only
 because every number has a width. A constant times a variable is a
-coefficient, so a matching problem such as `set 10 * ?/q . ?/d^u4` is a
+coefficient, so a matching problem such as `set 10 * ?/q + ?/d^u4` is a
 linear equation, solved directly by division rather than by trying every
 split:
 
 ```
-get 47  set 10 * ?/q . ?/d^u4  get max(?/d 9)  set 9      ?/q = 4, ?/d = 7
+get 47  set 10 * ?/q + ?/d^u4  get max(?/d 9)  set 9      ?/q = 4, ?/d = 7
 ```
 
 **`max(…)`.** A pattern function on numbers, written `max(p₁ … pₖ)` with

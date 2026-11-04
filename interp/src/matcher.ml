@@ -35,7 +35,7 @@ let rec kind_of = function
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
   | PEmpty | PSet1 _ | PType _ -> Some 5
-  | POp ((Max | Min | Mul), _) -> Some 0
+  | POp ((Max | Min | Mul | Add), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ -> None
 
@@ -145,7 +145,7 @@ let rec fixed_num s = function
         | Max -> Some (List.fold_left Z.max Z.zero vs)
         | Min -> Some (List.fold_left Z.min (List.hd vs) vs)
         | Mul -> Some (List.fold_left Z.mul Z.one vs)
-        | Cat | Disj -> Some (List.fold_left Z.add Z.zero vs))
+        | Cat | Disj | Add -> Some (List.fold_left Z.add Z.zero vs))
   | _ -> None
 
 (* The elements of a set that might match [q]: a run found by the index, in
@@ -254,7 +254,8 @@ let rec m key p w s : sub Seq.t =
   | POp (Max, ps), Obj.Num v -> m_max key ps v s
   | POp (Min, ps), Obj.Num v -> m_min key ps v s
   | POp (Mul, ps), Obj.Num v -> m_mul key ps v s
-  | POp ((Max | Min | Mul), _), _ -> Seq.empty
+  | POp (Add, ps), Obj.Num v -> m_num key ps v s
+  | POp ((Max | Min | Mul | Add), _), _ -> Seq.empty
   | POp (_, ps), _
     when List.exists
            (fun p -> match kind_of p with Some r -> r <> Obj.rank w | None -> false)
@@ -551,7 +552,7 @@ and m_set key op ps w s =
             pick (i + 1) qs' covered s'
       in
       pick 0 singles [] s
-  | Max | Min | Mul -> Seq.empty
+  | Max | Min | Mul | Add -> Seq.empty
 
 (* \. : every remaining element goes to exactly one rest operand. *)
 and share_disjoint key rests set s =

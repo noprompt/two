@@ -42,6 +42,8 @@ and build_ bits p (s : Obj.t SMap.t) =
       if List.exists Option.is_none vs then None
       else
         let vs = List.map Option.get vs in
+        if op = Add && not (List.for_all (function Num _ -> true | _ -> false) vs) then None
+        else
         match vs with
         | Str _ :: _ when List.for_all (function Str _ -> true | _ -> false) vs ->
             Some (Str (str_concat (List.filter_map (function Str v -> Some v | _ -> None) vs)))

@@ -37,21 +37,23 @@ pat {
   .char-set       { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }
   .char-split     { get "abc"  set ?/before . char(98) . ?/after  get [?/before ?/after] }
 
-  .add-get        { get 2 . 3 }
-  .add-set        { get 3  set ?/a . ?/b  get [?/a ?/b] }
-  .dec            { get 5  set ?/x . 1  get ?/x }
-  .dec-zero       { get 0  set ?/x . 1  get ?/x }
-  .le             { get 5  set 2 . ?/d  get ?/d }
-  .not-le         { get 1  set 2 . ?/d  get ?/d }
+  .add-get        { get 2 + 3 }
+  .add-set        { get 3  set ?/a + ?/b  get [?/a ?/b] }
+  .dec            { get 5  set ?/x + 1  get ?/x }
+  .dot-numbers    { get 2 . 3 }
+  .plus-lists     { get [1] + [2] }
+  .dec-zero       { get 0  set ?/x + 1  get ?/x }
+  .le             { get 5  set 2 + ?/d  get ?/d }
+  .not-le         { get 1  set 2 + ?/d  get ?/d }
   .mul-get        { get 6 * 7 }
   .mul-set        { get 12  set ?/a * ?/b  get [?/a ?/b] }
   .mul-prime      { get 13  set ?/a * ?/b  get [?/a ?/b] }
-  .precedence     { get 2 * 3 . 4 }
-  .divmod         { get 47  set 5 * ?/q . ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
+  .precedence     { get 2 * 3 + 4 }
+  .divmod         { get 47  set 5 * ?/q + ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
   .zero-product   { get 0  set 3 * ?/x^u2  get ?/x }
 
-  .width-get      { get (250 . 5)^u8 }
-  .width-get-fail { get (250 . 10)^u8 }
+  .width-get      { get (250 + 5)^u8 }
+  .width-get-fail { get (250 + 10)^u8 }
   .width-set      { get 200  set ?/n^u8  get ?/n }
   .width-set-fail { get 300  set ?/n^u8  get ?/n }
 
@@ -92,7 +94,7 @@ pat {
   .max-get-fail   { get max(?/x 5) }
   .max-set        { get 2  set max(?/a ?/b)  get [?/a ?/b] }
   .upto           { get 4  set max(?/x 4)  get ?/x }
-  .below          { get 4  set max(?/x . 1  4)  get ?/x }
+  .below          { get 4  set max(?/x + 1  4)  get ?/x }
   .le-max         { get [2 5]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
   .le-max-fail    { get [5 2]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
 
@@ -101,8 +103,8 @@ pat {
   .from           { get 253  set min(?/x^u8 253)  get ?/x }
   .from-default   { get 18446744073709551613  set min(?/x 18446744073709551613)  get ?/x }
   .default-max    { get 18446744073709551615 }
-  .default-over   { get 18446744073709551615 . 1 }
-  .wider          { get (18446744073709551615 . 1)^u65 }
+  .default-over   { get 18446744073709551615 + 1 }
+  .wider          { get (18446744073709551615 + 1)^u65 }
 
   .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
   .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }

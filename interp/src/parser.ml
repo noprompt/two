@@ -7,7 +7,7 @@
    seq      ::= atom+
    atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
               | all atom | any atom | one atom
-   pat      ::= term ( . term )*   or   term ( \. term )*
+   pat      ::= term ( . term )*   or   term ( \. term )*   or   term ( + term )*
    term     ::= prim ( * prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
    base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
@@ -35,10 +35,10 @@ let rec pattern s =
   let first = term s in
   let rec loop op acc =
     match (peek s).tok with
-    | (CAT | DISJ) as t ->
-        let o = if t = CAT then Cat else Disj in
+    | (CAT | DISJ | PLUS) as t ->
+        let o = match t with CAT -> Cat | DISJ -> Disj | _ -> Add in
         (match op with
-         | Some o' when o' <> o -> fail s "mixing . and \\. needs parentheses"
+         | Some o' when o' <> o -> fail s "mixing ., \\. and + needs parentheses"
          | _ -> ());
         advance s;
         loop (Some o) (term s :: acc)

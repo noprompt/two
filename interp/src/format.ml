@@ -22,11 +22,12 @@ let quote a = Obj.quote (Obj.str_of_array a)
 let rec pat p =
   match p with
   | POp (op, ps) ->
-      let sep = match op with Cat -> " . " | Disj -> " \\. " | Mul -> " * " | Max | Min -> " " in
+      let sep = match op with Cat -> " . " | Disj -> " \\. " | Mul -> " * " | Add -> " + " | Max | Min -> " " in
       (match op with
        | Max -> "max(" ^ items ps ^ ")"
        | Min -> "min(" ^ items ps ^ ")"
        | Mul -> String.concat sep (List.map (fun p -> if compound p then "(" ^ pat p ^ ")" else pat p) ps)
+       | Add -> String.concat sep (List.map (fun p -> operand (`Pat p)) ps)
        | Cat | Disj -> String.concat sep (List.map operand (literals ps)))
   | _ -> atom p
 
@@ -65,7 +66,7 @@ and items ps = String.concat " " (List.map item ps)
 and compound = function
   | POp ((Cat | Disj), ps) -> (
       match literals ps with [ `List _ ] | [ `Set _ ] -> false | _ -> true)
-  | POp (Mul, _) -> true
+  | POp ((Mul | Add), _) -> true
   | _ -> false
 
 and item p = if compound p then "(" ^ pat p ^ ")" else pat p

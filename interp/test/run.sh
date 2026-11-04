@@ -150,6 +150,8 @@ check_count from-default 3                           --main pat.from-default
 check mul-factors    $'[1 12]\n[12 1]\n[2 6]\n[3 4]\n[4 3]\n[6 2]'  --main pat.mul-set
 check divmod         '[9 2]'                         --main pat.divmod
 check zero-product   '0'                             --main pat.zero-product
+check plus-lists     ''                              --main pat.plus-lists
+check dot-numbers    '5'                             --main pat.dot-numbers
 check precedence     '10'                            --main pat.precedence
 check largest        '9'                             --main top.largest --input '[3 9 4 1]'
 check top-two        '[9 4]'                         --main top.top-two --input '[3 9 4 1]'

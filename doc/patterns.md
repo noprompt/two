@@ -69,30 +69,32 @@ A string is its own kind of object, never equal to a list. `.` joins strings and
 | `get "hi" set char(?/c) . ?/rest get [?/c ?/rest]` | `[104 "i"]` |
 | `get "abc" set ?/before . char(98) . ?/after get [?/before ?/after]` | `["a" "c"]` |
 
-## Numbers with `.`
+## Addition `+`
 
-On numbers, `.` is addition. `set` finds every way of writing the number as a sum, which also gives subtraction and comparison.
+`+` adds numbers. It is `.` restricted to numbers: on numbers `.` is addition too, while `+` fails on anything that isn't a number. `set` finds every way of writing the number as a sum, which also gives subtraction and comparison.
 
 | Program | Answers |
 |---|---|
+| `get 2 + 3` | `5` |
+| `get 3 set ?/a + ?/b get [?/a ?/b]` | `[0 3]`<br>`[1 2]`<br>`[2 1]`<br>`[3 0]` |
 | `get 2 . 3` | `5` |
-| `get 3 set ?/a . ?/b get [?/a ?/b]` | `[0 3]`<br>`[1 2]`<br>`[2 1]`<br>`[3 0]` |
-| `get 5 set ?/x . 1 get ?/x` | `4` |
-| `get 0 set ?/x . 1 get ?/x` | none |
-| `get 5 set 2 . ?/d get ?/d` | `3` |
-| `get 1 set 2 . ?/d get ?/d` | none |
+| `get [1] + [2]` | none |
+| `get 5 set ?/x + 1 get ?/x` | `4` |
+| `get 0 set ?/x + 1 get ?/x` | none |
+| `get 5 set 2 + ?/d get ?/d` | `3` |
+| `get 1 set 2 + ?/d get ?/d` | none |
 
 ## Multiplication `*`
 
-`*` multiplies, and binds tighter than `.`. Matching against it finds every factorization, so it also divides: `5 * ?/q . ?/d` with d ≤ 4 is division with remainder, solved directly rather than by trying every split.
+`*` multiplies, and binds tighter than `+`. Matching against it finds every factorization, so it also divides: `5 * ?/q + ?/d` with d ≤ 4 is division with remainder, solved directly rather than by trying every split.
 
 | Program | Answers |
 |---|---|
 | `get 6 * 7` | `42` |
 | `get 12 set ?/a * ?/b get [?/a ?/b]` | `[1 12]`<br>`[12 1]`<br>`[2 6]`<br>`[3 4]`<br>`[4 3]`<br>`[6 2]` |
 | `get 13 set ?/a * ?/b get [?/a ?/b]` | `[1 13]`<br>`[13 1]` |
-| `get 2 * 3 . 4` | `10` |
-| `get 47 set 5 * ?/q . ?/d^u3 get max(?/d 4) set 4 get [?/q ?/d]` | `[9 2]` |
+| `get 2 * 3 + 4` | `10` |
+| `get 47 set 5 * ?/q + ?/d^u3 get max(?/d 4) set 4 get [?/q ?/d]` | `[9 2]` |
 | `get 0 set 3 * ?/x^u2 get ?/x` | `0` |
 
 ## Widths `^uN`
@@ -101,8 +103,8 @@ A width after a pattern checks that the number fits in N bits, both when buildin
 
 | Program | Answers |
 |---|---|
-| `get (250 . 5)^u8` | `255` |
-| `get (250 . 10)^u8` | none |
+| `get (250 + 5)^u8` | `255` |
+| `get (250 + 10)^u8` | none |
 | `get 200 set ?/n^u8 get ?/n` | `200` |
 | `get 300 set ?/n^u8 get ?/n` | none |
 
@@ -177,7 +179,7 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 
 ## Maximum `max(…)`
 
-`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?/x . 1  n)` gives the numbers below n.
+`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?/x + 1  n)` gives the numbers below n.
 
 | Program | Answers |
 |---|---|
@@ -185,7 +187,7 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get max(?/x 5)` | none |
 | `get 2 set max(?/a ?/b) get [?/a ?/b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
 | `get 4 set max(?/x 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
-| `get 4 set max(?/x . 1 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
+| `get 4 set max(?/x + 1 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
 | `get [2 5] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | `pat:le` |
 | `get [5 2] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | none |
 
@@ -200,8 +202,8 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get 253 set min(?/x^u8 253) get ?/x` | `253`<br>`254`<br>`255` |
 | `get 18446744073709551613 set min(?/x 18446744073709551613) get ?/x` | `18446744073709551613`<br>`18446744073709551614`<br>`18446744073709551615` |
 | `get 18446744073709551615` | `18446744073709551615` |
-| `get 18446744073709551615 . 1` | none |
-| `get (18446744073709551615 . 1)^u65` | `18446744073709551616` |
+| `get 18446744073709551615 + 1` | none |
+| `get (18446744073709551615 + 1)^u65` | `18446744073709551616` |
 
 ## Testing elements with `max(…)`
 

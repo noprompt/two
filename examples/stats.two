@@ -8,7 +8,7 @@ stats
       {  set [?/k ?/t]
          (  (  get ?/t
                set {[?/k ?/n]} \. ?/rest
-               get {[?/k (?/n . 1)]} \. ?/rest )
+               get {[?/k (?/n + 1)]} \. ?/rest )
          ;  ( get {[?/k 1]} \. ?/t ) ) }
 
       get
