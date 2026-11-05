@@ -6,17 +6,28 @@ open Syntax
 module SMap = Map.Make (String)
 
 let var_key x = "?" ^ x
-let in_width n v = Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n)
-
-(* A number is checked against its innermost enclosing width, or this many
-   bits when there is none (doc/two.md §2). *)
+(* A number is checked against its innermost enclosing width. With none
+   written it may be anything that fits in 64 bits, signed or unsigned
+   (doc/two.md §2). Numbers that matching has to discover are unsigned
+   unless a width says otherwise: see [discover]. *)
 let default_bits = 64
+let default_lo = Z.neg (Z.shift_left Z.one (default_bits - 1))
+let default_hi = Z.pred (Z.shift_left Z.one default_bits)
+let fits_default v = Z.leq default_lo v && Z.leq v default_hi
 
-let rec build p s = try build_ default_bits p s with Obj.Conflict -> None
+(* The range a number found by matching may take, given its operand. *)
+let discover = function
+  | PWidth (_, w) -> (width_lo w, width_hi w)
+  | _ -> (Z.zero, default_hi)
 
-and build_ bits p (s : Obj.t SMap.t) =
-  let build q s = build_ bits q s in
-  let fits v = if in_width bits v then Some (Obj.Num v) else None in
+let rec build p s = try build_ None p s with Obj.Conflict -> None
+
+and build_ width p (s : Obj.t SMap.t) =
+  let build q s = build_ width q s in
+  let fits v =
+    let ok = match width with Some w -> in_width w v | None -> fits_default v in
+    if ok then Some (Obj.Num v) else None
+  in
   let open Obj in
   match p with
   | PNum n -> fits n
@@ -28,15 +39,15 @@ and build_ bits p (s : Obj.t SMap.t) =
       | _ -> None)
   | PSym r -> Some (Sym (sym_key r))
   | PVar x -> SMap.find_opt (var_key x) s
-  | PType n -> Some (utype n)
+  | PType w -> Some (range (width_lo w) (width_hi w) [])
   | PNil -> Some (List [])
   | PList1 q -> Option.map (fun v -> List [ v ]) (build q s)
   | PEmpty -> Some (Set [||])
   | PSet1 q -> Option.map (fun v -> set_of_list [ v ]) (build q s)
   | PEntry (k, v) -> (
       match (build k s, build v s) with Some k, Some v -> Some (Entry (k, v)) | _ -> None)
-  | PWidth (q, n) -> (
-      match build_ n q s with Some (Num v) when in_width n v -> Some (Num v) | _ -> None)
+  | PWidth (q, w) -> (
+      match build_ (Some w) q s with Some (Num v) when in_width w v -> Some (Num v) | _ -> None)
   | POp (op, qs) -> (
       let vs = List.map (fun q -> build q s) qs in
       if List.exists Option.is_none vs then None

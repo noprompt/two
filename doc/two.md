@@ -65,10 +65,13 @@ w ∈ Obj  ::=  a
   inside module `json` is the symbol `json:true`, which is different from
   `yaml:true` (§5.4).
 - **Numbers have a fixed number of bits.** Every number belongs to some
-  `^uₙ = {0, …, 2ⁿ − 1}`, so every type is finite. Equality ignores width:
+  `^uₙ = {0, …, 2ⁿ − 1}` or `^iₙ = {−2ⁿ⁻¹, …, 2ⁿ⁻¹ − 1}`, so every type is
+  finite. A literal may be negative (`-32700`); a number the matcher has to
+  *discover* is unsigned unless a signed width is written (below, §3.3). Equality ignores width:
   `get 2^u2  set 2^u3` succeeds. A number is checked against its innermost
   enclosing width, and against **64 bits** (the host's word size) when none
-  is written, so `get 18446744073709551615 . 1` fails but
+  is written (`−2⁶³` up to `2⁶⁴ − 1`, so both `^u64` and `^i64` fit), so
+  `get 18446744073709551615 . 1` fails but
   `get (18446744073709551615 . 1)^u65` succeeds. Floats, when added, would
   default to `f64` the same way. Where the width lives is open (§11); the
   interpreter puts it in the pattern.
@@ -245,6 +248,29 @@ get min(3 5)                       3
 get 253  set min(?/x^u8 253)       ?/x = 253, 254, 255
 get 5  set min(?/a^u3 ?/b^u3)      [5 5] [5 6] [5 7] [6 5] [7 5]
 ```
+
+**Signed widths.** `^iₙ` is the signed type of n bits, and `p^iₙ` checks a
+number against it. `get` already builds negative numbers (`get 2 + -5` is
+−3); the width matters only when matching has to find one. Every
+discovered number ranges over its width, and without a width that is
+`^u64`, so `get 3  set ?/a + ?/b` keeps its four natural answers. Writing
+a signed width asks for the larger search: on `^i8`, `a + b = 3` has 252
+answers, still finite because the width bounds both operands. Over all of
+ℤ the equation would have infinitely many, and widths are what keep every
+match finite.
+
+```
+get -3  set ?/x^i8 + 1              ?/x = −4
+get -3  set ?/x + 1                 no answer: ?/x is unsigned
+get -3  set ?/a^i2 + ?/b^i2         [−1 −2] [−2 −1]
+get -6  set 2 * ?/x^i8              ?/x = −3
+get 0   set ?/neg^i64 + 5           ?/neg = −5     (negation)
+get ^i2                             {−2 −1 0 1}
+```
+
+The linear solver (`10 * ?/q + ?/d^u4`) and the factorizations of `*`
+still assume non-negative operands; a signed operand there is matched by
+enumerating its width.
 
 **Testing elements.** As a test on a single element, `set [max(?/x 2)]`
 keeps elements of 2 or more, but honestly gives several answers at the
@@ -1380,7 +1406,7 @@ giving 8. The total is 56.
   entries, with `|`); `merge` is a fold, so it wants `one` or builtins.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
-- **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
+- **Built-in intensional sets** beyond `^uₙ` and `^iₙ`, and deciding equality between
   two descriptions.
 - **Effects, still open** (effect words and `io` are in §5.6):
   - **Concurrency.** `|` in an effect word should run its arms
@@ -1401,10 +1427,6 @@ giving 8. The total is 56.
     have one answer), but they need more machinery than the base should
     have. The interpreter parses `new`, `@!kind/name` and `end` rules but
     does not run them.
-- **Signed numbers.** JSON-RPC error codes are negative (`-32700`), and
-  numbers are only naturals. Signed widths (`^i32`) are the natural next
-  step; matching sums on them stays finite only because widths bound them,
-  as with `min`.
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
 

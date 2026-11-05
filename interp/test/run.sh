@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 dune build 2>&1 || exit 1
 TWO=./_build/default/bin/main.exe
-FILES="../examples/*.two test/doc.two test/effects.two"
+FILES="../examples/*.two test/doc.two test/effects.two test/signed.two"
 pass=0; fail=0
 
 check() {   # check NAME EXPECTED ARGS...
@@ -44,6 +44,19 @@ check json-lines     '[json:error [3 3] "expected a value"]'   --main json.decod
 check json-dup       '[json:error [1 10] "duplicate key"]'     --main json.decode --input '"{\"a\": 1, \"a\": 2}"'
 check json-unterm    '[json:error [1 1] "unterminated array"]' --main json.decode --input '"[1, 2"'
 check json-comma     '[json:error [1 4] "expected , or ]"]'    --main json.decode --input '"[1 2]"'
+check json-negative  '[json:ok [-12 0 0 {<"code" -32601>}]]' --main json.decode --input '"[-12, 0, -0, {\"code\": -32601}]"'
+check json-min-i64   '[json:ok -9223372036854775808]'         --main json.decode --input '"-9223372036854775808"'
+check json-minus     '[json:error [1 5] "expected a digit after -"]' --main json.decode --input '"[1, -]"'
+check json-neg-out   '"[-1, 0, 32700, -32700]"'               --main json.encode --input '[-1 0 32700 -32700]'
+check json-neg-trip  '"{\"a\": -7}"'                          --main json.roundtrip --input '"{\"a\": -7}"'
+check signed-pred    '-4'                                     --main signed.pred --input -3
+check unsigned-pred  ''                                       --main signed.unsigned-pred --input -3
+check signed-split   $'[-1 -2]\n[-2 -1]'                      --main signed.split --input -3
+check_count signed-split8 252                                 --main signed.split8 --input 3
+check signed-half    '-3'                                     --main signed.half --input -6
+check signed-negate  $'3'                                     --main signed.negate --input -3
+check signed-type    '{-2 -1 0 1}'                            --main signed.small
+check signed-range   ''                                       --main signed.too-big
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
@@ -187,6 +200,11 @@ got=$(printf '%s\n' '{"jsonrpc": "2.0", "method": "notifications/initialized"}' 
   | timeout 20 $TWO $FILES --main mcp!main)
 if [ "$(echo "$got" | wc -l)" -eq 1 ] && echo "$got" | grep -q '"id": 3' && echo "$got" | grep -q '"text": "42"'; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp: $got"; fi
+got=$(printf '%s\n' 'not json' '{"jsonrpc": "2.0", "id": 7, "method": "nope"}' \
+  | timeout 20 $TWO $FILES --main mcp!main)
+if [ "$(echo "$got" | wc -l)" -eq 2 ] && echo "$got" | grep -q '"code": -32700' \
+  && echo "$got" | grep '"id": 7' | grep -q '"code": -32601'; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp errors: $got"; fi
 n=$(timeout 20 $TWO $FILES --main trace!main | sort -u | wc -l)
 if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
 effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or every ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous

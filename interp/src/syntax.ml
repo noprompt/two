@@ -4,6 +4,16 @@
    reference is absolute and [path] is the full module path. *)
 type name_ref = { absolute : bool; path : string list; name : string }
 
+(* A width: ^uN (0 .. 2^N - 1) or ^iN (-2^(N-1) .. 2^(N-1) - 1). *)
+type width = { signed : bool; bits : int }
+
+let width_lo w = if w.signed then Z.neg (Z.shift_left Z.one (w.bits - 1)) else Z.zero
+
+let width_hi w =
+  if w.signed then Z.pred (Z.shift_left Z.one (w.bits - 1)) else Z.pred (Z.shift_left Z.one w.bits)
+
+let in_width w v = Z.leq (width_lo w) v && Z.leq v (width_hi w)
+
 type op = Cat (* . *) | Disj (* \. *) | Max (* max( *) | Min (* min( *) | Mul (* * *) | Add (* + : . on numbers only *)
 
 type pat =
@@ -14,14 +24,14 @@ type pat =
   | PSym of name_ref                (* :x  m:x  /a/b:x *)
   | PVar of string                  (* ?/x *)
   | PCustom of name_ref * string    (* @kind/name *)
-  | PType of int                    (* ^uN *)
+  | PType of width                  (* ^uN, ^iN *)
   | PNil                            (* [] *)
   | PList1 of pat                   (* [p] *)
   | PEmpty                          (* {} *)
   | PSet1 of pat                    (* {p} *)
   | PEntry of pat * pat             (* <k v> *)
   | POp of op * pat list            (* p . p . ...   flattened *)
-  | PWidth of pat * int             (* p^uN *)
+  | PWidth of pat * width           (* p^uN, p^iN *)
 
 type ctl =
   | Get of pat

@@ -59,7 +59,7 @@ and term s =
 and prim s =
   let b = base s in
   match (peek s).tok with
-  | TYPE n when not (peek s).ws -> advance s; PWidth (b, n)
+  | TYPE (signed, bits) when not (peek s).ws -> advance s; PWidth (b, { signed; bits })
   | _ -> b
 
 and base s =
@@ -69,7 +69,7 @@ and base s =
   | QVAR x -> advance s; PVar x
   | CVAR (k, x) -> advance s; PCustom (k, x)
   | SYM r -> advance s; PSym r
-  | TYPE n -> advance s; PType n
+  | TYPE (signed, bits) -> advance s; PType { signed; bits }
   | LBRACK ->
       advance s;
       let ps = items s RBRACK in

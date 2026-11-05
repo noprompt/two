@@ -205,6 +205,22 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | `get 18446744073709551615 + 1` | none |
 | `get (18446744073709551615 + 1)^u65` | `18446744073709551616` |
 
+## Signed numbers `^iN`
+
+Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−1) to 2^(N−1) − 1. `get` builds negative numbers freely. A number that matching has to discover ranges over its width, which is unsigned 64 bits unless a signed width is written, so `?/x + 1` never matches a negative number but `?/x^i8 + 1` does. The width keeps the search finite: over all integers, a + b = −3 would have infinitely many answers.
+
+| Program | Answers |
+|---|---|
+| `get 2 + -5` | `-3` |
+| `get -128^i8` | `-128` |
+| `get -129^i8` | none |
+| `get ^i2` | `{-2 -1 0 1}` |
+| `get -3 set ?/x^i8 + 1 get ?/x` | `-4` |
+| `get -3 set ?/x + 1 get ?/x` | none |
+| `get -3 set ?/a^i2 + ?/b^i2 get [?/a ?/b]` | `[-1 -2]`<br>`[-2 -1]` |
+| `get 0 set ?/n^i64 + 5 get ?/n` | `-5` |
+| `get -6 set 2 * ?/x^i8 get ?/x` | `-3` |
+
 ## Testing elements with `max(…)`
 
 As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.

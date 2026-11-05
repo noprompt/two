@@ -63,9 +63,8 @@ not inside any module.
 `hello`, `cat`, `grep`, `nl`, `trace` and `mcp` are effect programs
 (`doc/two.md` §5.6): their entry point is an effect word, and they do I/O
 through the native `io` module with handles passed around in the object.
-`mcp.two` doesn't yet answer unknown methods or malformed JSON, because
-those error responses need negative codes (`-32601`, `-32700`) and numbers
-are only naturals for now.
+`mcp.two` answers unknown methods with `-32601` and malformed JSON with
+`-32700`.
 
 ## The JSON codec
 
@@ -74,7 +73,7 @@ are only naturals for now.
 | JSON | Two |
 |---|---|
 | `null`, `true`, `false` | `json:null`, `json:true`, `json:false` |
-| number | a number (non-negative integers only: no fractions, exponents or negatives yet) |
+| number | a number (integers that fit in 64 bits; no fractions or exponents yet) |
 | string | a string |
 | array | a list |
 | object | a set of entries `{<key value> …}`, where each key is text |

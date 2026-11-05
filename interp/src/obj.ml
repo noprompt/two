@@ -257,6 +257,8 @@ let rec to_string = function
       let base =
         if Z.equal lo Z.zero && Z.equal (Z.succ hi) (Z.shift_left Z.one n) then
           "^u" ^ string_of_int n
+        else if Z.equal lo (Z.neg (Z.succ hi)) && Z.equal (Z.succ hi) (Z.shift_left Z.one n) then
+          "^i" ^ string_of_int (n + 1)
         else "{" ^ Z.to_string lo ^ ".." ^ Z.to_string hi ^ "}"
       in
       if ex = [] then base

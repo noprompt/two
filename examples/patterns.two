@@ -106,6 +106,16 @@ pat {
   .default-over   { get 18446744073709551615 + 1 }
   .wider          { get (18446744073709551615 + 1)^u65 }
 
+  .neg-get        { get 2 + -5 }
+  .neg-width      { get -128^i8 }
+  .neg-width-fail { get -129^i8 }
+  .neg-type       { get ^i2 }
+  .neg-dec        { get -3  set ?/x^i8 + 1  get ?/x }
+  .neg-unsigned   { get -3  set ?/x + 1  get ?/x }
+  .neg-split      { get -3  set ?/a^i2 + ?/b^i2  get [?/a ?/b] }
+  .negate         { get 0  set ?/n^i64 + 5  get ?/n }
+  .neg-half       { get -6  set 2 * ?/x^i8  get ?/x }
+
   .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
   .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }
   .elem-max-fail  { get [1]  set [max(?/x 2)]  get ?/x }

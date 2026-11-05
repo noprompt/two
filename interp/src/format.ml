@@ -20,6 +20,7 @@ let name_ref sep r =
   else path ^ sep ^ r.name
 
 let quote a = Obj.quote (Obj.str_of_array a)
+let width w = (if w.signed then "^i" else "^u") ^ string_of_int w.bits
 
 let rec pat p =
   match p with
@@ -85,15 +86,15 @@ and atom p =
   | PSym r -> name_ref ":" r
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x
-  | PType n -> "^u" ^ string_of_int n
+  | PType w -> width w
   | PNil -> "[]"
   | PList1 q -> "[" ^ item q ^ "]"
   | PEmpty -> "{}"
   | PSet1 q -> "{" ^ item q ^ "}"
   | PEntry (k, v) -> "<" ^ item k ^ " " ^ item v ^ ">"
-  | PWidth (q, n) ->
+  | PWidth (q, w) ->
       let inner = if compound q then "(" ^ pat q ^ ")" else pat q in
-      inner ^ "^u" ^ string_of_int n
+      inner ^ width w
   | POp _ -> pat p
 
 (* Controls, as lists of lines. *)

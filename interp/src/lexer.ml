@@ -8,7 +8,7 @@ type tok =
   | QVAR of string                 (* ?/x *)
   | CVAR of name_ref * string      (* @kind/x *)
   | KIND of string                 (* @kind   (declaration) *)
-  | TYPE of int                    (* ^uN *)
+  | TYPE of bool * int             (* ^uN, ^iN: signed?, bits *)
   | NUM of Z.t
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
@@ -115,9 +115,10 @@ let tokenize src =
             let x = name ("@" ^ k ^ "/") in
             push (CVAR ({ absolute = false; path = []; name = k }, x)))
           else push (KIND k)
-      | '^' when peek 1 = 'u' && is_digit (peek 2) ->
+      | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
+          let signed = peek 1 = 'i' in
           i := !i + 2;
-          push (TYPE (int_of_string (read_while is_digit)))
+          push (TYPE (signed, int_of_string (read_while is_digit)))
       | '"' ->
           incr i;
           let b = Buffer.create 16 in

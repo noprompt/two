@@ -191,12 +191,12 @@ let rec assignments elems choices =
 (* A sum of constants and unbound variables (possibly with widths), as
    (constant, [(variable, coefficient, largest value)]). *)
 let linear s ps =
-  let top bits = Z.pred (Z.shift_left Z.one bits) in
+  (* unsigned terms only: a signed one makes the sum go through [m_num_split] *)
   let rec term p =
     match p with
-    | PVar x when not (SMap.mem (var_key x) s) -> Some (x, top Build.default_bits)
-    | PWidth (q, n) -> (
-        match term q with Some (x, t) -> Some (x, Z.min t (top n)) | None -> None)
+    | PVar x when not (SMap.mem (var_key x) s) -> Some (x, Build.default_hi)
+    | PWidth (q, w) when not w.signed -> (
+        match term q with Some (x, t) -> Some (x, Z.min t (width_hi w)) | None -> None)
     | _ -> None
   in
   (* c * x: the variable x with coefficient c *)
@@ -279,7 +279,7 @@ let rec m key p w s : sub Seq.t =
       match SMap.find_opt (var_key x) s with
       | Some v -> guard (Obj.equal v w) s
       | None -> Seq.return (SMap.add (var_key x) w s))
-  | PType n, _ -> guard (Obj.equal (Obj.utype n) w) s
+  | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
   | PEmpty, (Obj.Set _ | Obj.Range _) -> guard (Obj.is_empty w) s
@@ -287,8 +287,7 @@ let rec m key p w s : sub Seq.t =
   | PEntry (kp, vp), Obj.Entry (k, v) ->
       let* s' = m key kp k s in
       m key vp v s'
-  | PWidth (q, n), Obj.Num v ->
-      if Z.sign v >= 0 && Z.lt v (Z.shift_left Z.one n) then m key q w s else Seq.empty
+  | PWidth (q, t), Obj.Num v -> if in_width t v then m key q w s else Seq.empty
   | POp (Max, ps), Obj.Num v -> m_max key ps v s
   | POp (Min, ps), Obj.Num v -> m_min key ps v s
   | POp (Mul, ps), Obj.Num v -> m_mul key ps v s
@@ -391,23 +390,36 @@ and m_linear r terms s =
 and m_num_split key ps v s =
   let fixed = List.map (fixed_num s) ps in
   let total = List.fold_left (fun a f -> Z.add a (Option.value f ~default:Z.zero)) Z.zero fixed in
-  let free = List.length (List.filter Option.is_none fixed) in
-  let r = Z.sub v total in
-  if Z.sign r < 0 then Seq.empty
-  else
-    let* comp = zcompositions r free in
-    let rec go ps fixed comp s =
-      match (ps, fixed) with
-      | [], _ -> Seq.return s
-      | p :: ps', f :: fixed' ->
-          let x, comp' =
-            match f with Some x -> (x, comp) | None -> (List.hd comp, List.tl comp)
-          in
-          let* s' = m key p (Obj.Num x) s in
-          go ps' fixed' comp' s'
-      | _ -> assert false
-    in
-    go ps fixed comp s
+  let free = List.filter_map (fun (p, f) -> if f = None then Some p else None) (List.combine ps fixed) in
+  (* Each free operand ranges over its own bounds (unsigned unless its width
+     is signed), and together they must add up to the remainder. *)
+  let rec values r = function
+    | [] -> if Z.equal r Z.zero then Seq.return [] else Seq.empty
+    | [ p ] ->
+        let lo, hi = Build.discover p in
+        if Z.leq lo r && Z.leq r hi then Seq.return [ r ] else Seq.empty
+    | p :: rest ->
+        let lo, hi = Build.discover p in
+        let rlo = List.fold_left (fun a q -> Z.add a (fst (Build.discover q))) Z.zero rest in
+        let rhi = List.fold_left (fun a q -> Z.add a (snd (Build.discover q))) Z.zero rest in
+        let a = Z.max lo (Z.sub r rhi) and b = Z.min hi (Z.sub r rlo) in
+        let* x = Seq.unfold (fun i -> if Z.gt i b then None else Some (i, Z.succ i)) a in
+        let* xs = values (Z.sub r x) rest in
+        Seq.return (x :: xs)
+  in
+  let* xs = values (Z.sub v total) free in
+  let rec go ps xs s =
+    match ps with
+    | [] -> Seq.return s
+    | p :: ps' -> (
+        match fixed_num s p with
+        | Some x -> let* s' = m key p (Obj.Num x) s in go ps' xs s'
+        | None -> (
+            match xs with
+            | x :: xs' -> let* s' = m key p (Obj.Num x) s in go ps' xs' s'
+            | [] -> Seq.empty))
+  in
+  go ps xs s
 
 (* max: every operand is at most v, and at least one equals v. With one
    operand left free, it ranges over 0 .. v in seeded order (or must be v,
@@ -422,16 +434,18 @@ and m_max key ps v s =
     | [] -> guard reached s
     | [ p ] ->
         if reached then
-          let n = Z.succ v in
+          let lo = fst (Build.discover p) in
+          let n = Z.succ (Z.sub v lo) in
           let k = Hashtbl.hash (key, "max") in
           let* i = Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero in
-          m key p (Obj.Num (Prp.permute k n i)) s
+          m key p (Obj.Num (Z.add lo (Prp.permute k n i))) s
         else m key p (Obj.Num v) s
     | _ ->
         let rec tuples = function
           | [] -> Seq.return []
-          | _ :: rest ->
-              let* x = zcount v in
+          | p :: rest ->
+              let lo = fst (Build.discover p) in
+              let* x = Seq.unfold (fun i -> if Z.gt i v then None else Some (i, Z.succ i)) lo in
               let* xs = tuples rest in
               Seq.return (x :: xs)
         in
@@ -451,8 +465,7 @@ and m_max key ps v s =
    keeps the answers finite. *)
 and m_min key ps v s =
   let top p =
-    let bits = match p with PWidth (_, n) -> n | _ -> Build.default_bits in
-    Z.pred (Z.shift_left Z.one bits)
+    snd (Build.discover p)
   in
   let fixed = List.map (fixed_num s) ps in
   if List.exists (function Some x -> Z.lt x v | None -> false) fixed then Seq.empty
@@ -497,8 +510,7 @@ and m_min key ps v s =
    product of 0 lets the other operands be anything up to their width. *)
 and m_mul key ps v s =
   let top p =
-    let bits = match p with PWidth (_, n) -> n | _ -> Build.default_bits in
-    Z.pred (Z.shift_left Z.one bits)
+    snd (Build.discover p)
   in
   let upto hi = Seq.unfold (fun i -> if Z.gt i hi then None else Some (i, Z.succ i)) Z.zero in
   let divisors r =

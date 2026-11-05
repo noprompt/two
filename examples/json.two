@@ -55,12 +55,29 @@ json
             set 9
             get [?/l (?/c + 1) ?/r ?/d]
             exe .number
-         |  set [?/l ?/c ("-" . ?/r)]
-            get [:error [?/l ?/c] "negative numbers are not supported"] )
+         |  set [?/l ?/c ("-" . char(?/ch) . ?/r)]
+            get ?/ch
+            set 48 + ?/d
+            get max(?/d 9)
+            set 9
+            get [?/l (?/c + 2) ?/r ?/d]
+            exe .number
+            exe .negate )
+      ;  (  set [?/l ?/c ("-" . ?/r)]
+            get [:error [?/l ?/c] "expected a digit after -"] )
       ;  (  set [?/l ?/c ""]
             get [:error [?/l ?/c] "unexpected end of input"]
          |  set [?/l ?/c (char(?/ch) . ?/r)]
             get [:error [?/l ?/c] "expected a value"] ) ) }
+
+   /// [:ok n state] → [:ok -n state]; errors pass through
+   .negate
+   {  set [:ok ?/n ?/s]
+      get 0
+      set ?/neg^i64 + ?/n
+      get [:ok ?/neg ?/s]
+   |  set [:error ?/at ?/msg]
+      get [:error ?/at ?/msg] }
 
    /// [line column rest value-so-far]
    .number
@@ -208,6 +225,15 @@ json
    |  set ?/n + 0
       get ?/n
       exe .digits
+   |  set ?/n^i64 + 0
+      get 0
+      set ?/pos + ?/n
+      get max(?/pos 1)
+      set ?/pos
+      get ?/pos
+      exe .digits
+      set ?/d
+      get "-" . ?/d
    |  set []
       get "[]"
    |  set [?/x] . ?/xs
