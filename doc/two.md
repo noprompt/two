@@ -1337,6 +1337,27 @@ giving 8. The total is 56.
 - **Builtins.** Which ones to provide, and how effects should interact with
   search: allowed anywhere (as now), only where a control has exactly one
   answer, or collected and performed at the end.
+- **Effects in a dedicated place** (the preferred direction). Two kinds of
+  word: pure words (`.word`), which search as now, and effect words
+  (`!word`), which run once, committed, one step after another, and may
+  call builtins such as `/io!read` and `/io!print`. The separator in a name
+  says what it is: `/io.read` a pure word, `/io:read` a symbol, `/io!read`
+  an effect word, so an effect is visible wherever it is called.
+  - A pure word may not call an effect word: a static error, visible by eye
+    (`exe …!…` inside a `.word`).
+  - An effect word calling a pure word must collapse its answers: `one`
+    (the first, in seeded order), `every` (the rest of the effect word once
+    per answer, in sequence, as in Icon), or else exactly one answer is
+    required and anything else is an error.
+  - Failure inside an effect word is an error unless handled with `;`.
+  - The entry point is an effect word.
+  - Then effects never depend on the search order, never happen on a branch
+    that later fails, and the seed only ever orders answers.
+  - Open: whether `|` is allowed in effect words (forbidden, or committed
+    like `any`), and whether one module may have both `.name` and `!name`
+    (probably not: too easy to misread).
+  - The purer alternative, returning effect requests as data for the runner
+    (as Elm does), makes interaction awkward, so it is not the lead.
 
 ---
 
