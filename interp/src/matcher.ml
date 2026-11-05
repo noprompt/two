@@ -170,7 +170,7 @@ let candidates key set q s =
          the members cannot be listed *)
       match Build.build q s with
       | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
-      | None -> raise (Obj.Unsupported "listing the members of ^(…), which has infinitely many"))
+      | None -> raise (Obj.Unsupported "listing the members of an infinite set, which never finishes"))
   | Obj.Range (lo, hi, ex) ->
       let n = Z.succ (Z.sub hi lo) in
       Seq.filter_map
@@ -288,6 +288,7 @@ let rec m key p w s : sub Seq.t =
       | None -> Seq.return (SMap.add (var_key x) w s))
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
   | PLang _, _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+  | PRep _, (Obj.Str _ | Obj.List _) -> m_rep key p w s
   | PRep _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
@@ -651,6 +652,63 @@ and share_union key rests set covered s =
         Obj.set_of_list (List.filter_map (fun (e, c) -> if c land (1 lsl j) <> 0 then Some e else None) asg)
       in
       match_all key rests part s
+
+(* many(q lo hi) against a string or list (doc/two.md §3.3). With nothing
+   unbound it is one membership test. Otherwise the object is cut into
+   non-empty pieces, each matching q; variables in q bind once, so every
+   piece agrees with the first. A count that is known bounds the number of
+   pieces; one that is not is matched against that number. *)
+and m_rep key p w s =
+  match p with
+  | PRep (q, lo, hi) -> (
+      let count c = match Build.build c s with Some (Obj.Num k) -> `Known k | Some _ -> `Bad | None -> `Free c in
+      let lo' = count lo and hi' = count hi in
+      if lo' = `Bad || hi' = `Bad then Seq.empty
+      else if free q s = [] && (match (lo', hi') with `Known _, `Known _ -> true | _ -> false) then
+        match Build.build (PLang p) s with Some set -> guard (Obj.mem w set) s | None -> Seq.empty
+      else
+        let len, piece =
+          match w with
+          | Obj.Str v -> (v.len, fun a b -> Obj.Str (Obj.str_sub v a (b - a)))
+          | Obj.List xs ->
+              let arr = Array.of_list xs in
+              (Array.length arr, fun a b -> Obj.List (Array.to_list (Array.sub arr a (b - a))))
+          | _ -> (0, fun _ _ -> w)
+        in
+        let lo_n = match lo' with `Known k -> k | _ -> Z.zero in
+        let hi_n = match hi' with `Known k -> k | _ -> Build.default_hi in
+        let finish i s =
+          let k = Obj.Num (Z.of_int i) in
+          let bind c s = match c with `Free c -> m key c k s | _ -> Seq.return s in
+          let* s = bind lo' s in
+          bind hi' s
+        in
+        let rec go i pos s =
+          let n = Z.of_int i in
+          let here = if pos = len && Z.geq n lo_n && Z.leq n hi_n then finish i s else Seq.empty in
+          let more =
+            if pos < len && Z.lt n hi_n then
+              let* e = Seq.init (len - pos) (fun d -> pos + d + 1) in
+              let* s' = m (Hashtbl.hash (key, i, e)) q (piece pos e) s in
+              go (i + 1) e s'
+            else Seq.empty
+          in
+          Seq.append here more
+        in
+        go 0 0 s)
+  | _ -> Seq.empty
+
+(* the variables of q not bound in s *)
+and free q s =
+  let rec go = function
+    | PVar x -> if SMap.mem (var_key x) s then [] else [ x ]
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) -> go q
+    | PEntry (a, b) -> go a @ go b
+    | PRep (a, b, c) -> go a @ go b @ go c
+    | POp (_, qs) -> List.concat_map go qs
+    | _ -> []
+  in
+  go q
 
 and match_all key ps part s =
   let rec go j ps s =

@@ -90,9 +90,7 @@ let rec res_pat ?(inside = false) t m p =
   let res_pat = res_pat ~inside in
   match p with
   | PLang q -> PLang (deeper ~inside:true t m q)
-  | PRep (q, lo, hi) ->
-      if not inside then raise (Error "many(…) is only allowed inside ^(…) for now, where it describes a set");
-      PRep (res_pat t m q, lo, hi)
+  | PRep (q, lo, hi) -> PRep (res_pat t m q, res_pat t m lo, res_pat t m hi)
   | PCustom _ when inside -> raise (Error "^(…) cannot contain a custom variable")
   | PSym r -> PSym (resolve_sym t m r)
   | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
@@ -105,9 +103,23 @@ let rec res_pat ?(inside = false) t m p =
   | PIn q -> PIn (res_pat t m q)
   | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
 
+(* get many(…) gives each member of the set it describes as an answer:
+   it is get in(^(many(…))) (doc/two.md §3.3). *)
+let rec unpack p =
+  match p with
+  | PRep _ -> PIn (PLang p)
+  | PLang _ | PIn _ -> p
+  | PList1 q -> PList1 (unpack q)
+  | PSet1 q -> PSet1 (unpack q)
+  | PChar q -> PChar (unpack q)
+  | PWidth (q, w) -> PWidth (unpack q, w)
+  | PEntry (k, v) -> PEntry (unpack k, unpack v)
+  | POp (o, qs) -> POp (o, List.map unpack qs)
+  | _ -> p
+
 let rec res_ctl t m c =
   match c with
-  | Get p -> Get (res_pat t m p)
+  | Get p -> Get (unpack (res_pat t m p))
   | Set p -> Set (res_pat t m p)
   | Nop _ | Comment _ -> c
   | Die p -> Die (res_pat t m p)

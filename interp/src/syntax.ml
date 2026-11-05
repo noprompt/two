@@ -33,10 +33,11 @@ type pat =
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * width           (* p^uN, p^iN *)
   | PLang of pat                    (* ^(p): the set of every object p can build *)
-  | PRep of pat * Z.t * Z.t         (* many(p n m): n to m copies joined by . (only inside ^( ) for now) *)
+  | PRep of pat * pat * pat         (* many(p n m): n to m copies joined by .; the counts are patterns *)
 
 (* The default counts of many(p n m): 0 and the top of u64. *)
 let rep_max = Z.pred (Z.shift_left Z.one 64)
+
 
 type ctl =
   | Get of pat
@@ -64,6 +65,9 @@ type decl =
   | DComment of string                (* /// text *)
   | DWord of string * body
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
+
+let rep_lo = PNum Z.zero
+let rep_hi = PNum rep_max
 
 (* Flatten nested uses of the same operator (§3.2). *)
 let mk_op op ps =

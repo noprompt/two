@@ -23,7 +23,10 @@ let quote a = Obj.quote (Obj.str_of_array a)
 
 (* the counts of many(p n m), leaving out the defaults *)
 let rep_counts lo hi =
-  if Z.equal hi rep_max then if Z.equal lo Z.zero then [] else [ PNum lo ] else [ PNum lo; PNum hi ]
+  match (lo, hi) with
+  | PNum l, PNum h when Z.equal l Z.zero && Z.equal h rep_max -> []
+  | _, PNum h when Z.equal h rep_max -> [ lo ]
+  | _ -> [ lo; hi ]
 let width w = (if w.signed then "^i" else "^u") ^ string_of_int w.bits
 
 let rec pat p =

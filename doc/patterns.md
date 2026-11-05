@@ -223,7 +223,7 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 
 ## Sets of strings and lists `^(…)` and `many(…)`
 
-`^(p)` is the set of every string or list `p` describes, and `many(q n m)` is from n to m copies of `q` joined with `.`, like `q{n,m}` in regular expressions; the counts default to 0 and the top of `u64`, so `many(q)` is any number of copies and `many(q 3 3)` exactly three. A repetition is only allowed inside `^(…)`. Such a set may be infinite, but every test on it is finite: membership (`in(…)`, or picking a known element with `\.`) is decided directly, while listing its members stops the program with an error. A finite one with few members is listed, like a small range. Bound variables may appear inside, and two descriptions are equal when they are written the same way (deciding equality in general is open).
+`^(p)` is the set of every string or list `p` describes, and `many(q n m)` is from n to m copies of `q` joined with `.`, like `q{n,m}` in regular expressions; the counts default to 0 and the top of `u64`, so `many(q)` is any number of copies and `many(q 3 3)` exactly three. Such a set may be infinite, but every test on it is finite: membership (`in(…)`, or picking a known element with `\.`) is decided directly, while listing its members stops the program with an error. A finite one with few members is listed, like a small range. Bound variables may appear inside, and two descriptions are equal when they are written the same way (deciding equality in general is open).
 
 | Program | Answers |
 |---|---|
@@ -240,6 +240,19 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get "héllo" set in(^("" . many(char(in(^u21)))))` | `"héllo"` |
 | `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
 | `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
+
+## `many(…)` with `get` and `set`
+
+`get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?/x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?/n ?/n)` binds how many times `q` occurred.
+
+| Program | Answers |
+|---|---|
+| `get many("ab" 1 3)` | `"ab"`<br>`"abab"`<br>`"ababab"` |
+| `get many(in({"a" "b"}) 2 2)` | `"aa"`<br>`"ab"`<br>`"ba"`<br>`"bb"` |
+| `get "ababab" set many("ab" ?/n ?/n) get ?/n` | `3` |
+| `get "ababab" set many(?/x ?/n ?/n) get [?/x ?/n]` | `["ab" 3]`<br>`["ababab" 1]` |
+| `get [7 7 7] set many([?/x] ?/n ?/n) get [?/x ?/n]` | `[7 3]` |
+| `get [7 8 7] set many([?/x])` | none |
 
 ## Testing elements with `max(…)`
 

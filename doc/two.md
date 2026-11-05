@@ -284,10 +284,10 @@ every object `p` can build, where `p` describes strings or lists and may use
 repetition: `many(q n m)` is from n to m copies of `q` joined with `.`, like
 `q{n,m}` in regular expressions. The counts default to 0 and the top of
 `u64`, so `many(q)` is any number of copies, `many(q 2)` at least two,
-`many(q 0 3)` at most three and `many(q 3 3)` exactly three. It generalizes `^u8`,
-the set of all bytes, from widths to patterns. A repetition is allowed only
-inside `^(…)`, because outside it, it would stand for many values (§11).
-Inside, the choices come from repetitions, `in(S)` (one of the
+`many(q 0 3)` at most three and `many(q 3 3)` exactly three. The counts are
+patterns, so they may be variables: `many(q ?/n ?/n)` is exactly `?/n`
+copies. `^(…)` generalizes `^u8`, the set of all bytes, from widths to
+patterns. Inside it, the choices come from repetitions, `in(S)` (one of the
 strings or lists in S, or one member of another `^(…)`), `char(in(S))` (one
 character whose code point is in S) and `[in(S)]` (one element in S).
 Everything else is built as usual, so bound variables may appear, and an
@@ -303,6 +303,44 @@ get "héllo"  set in(^("" . many(char(in(^u21)))))   succeeds: a string
 get ^("a" . in({"b" "c"}))                    {"ab" "ac"}: finite, so listed
 get ^("ab" . many("c"))  set {"abc"} \. ?/r      ?/r = ^("ab" . many("c")) minus {"abc"}
 get in(^("ab" . many("c")))                      error: its members cannot be listed
+```
+
+**`many(…)` with `get` and `set`.** A repetition stands for many objects,
+so `get many(…)` is `get in(^(many(…)))`: each object it describes is an
+answer, in seeded order, and each copy makes its own choices. Without a
+finite maximum that would never finish, so it is an error, which `--check`
+reports.
+
+`set many(q n m)` against a string or a list cuts it into pieces, each
+matching `q`, and is defined by four rules:
+
+- **Variables bind once**, as everywhere: every piece matches the same
+  value of a variable in `q`. `set many([?/x])` means "all elements are
+  equal", and `set many(?/x 2)` finds the periods of a string. To test each
+  element without binding, use `set in(^(many(…)))`.
+- **Pieces are never empty**, as in regular expressions, so there are at
+  most as many pieces as atoms and the answers are finite.
+- **Counts:** a count that is known (a constant, or a bound variable) is a
+  bound; one that is not yet known is matched against the number of pieces.
+  So `set many(q ?/n ?/n)` tells you how many times `q` occurred, and so
+  does `set many(q ?/n)`, since the count itself is the tightest "at least".
+- **Strings and lists only.** On sets `.` is union, and `S = S . S`, so the
+  number of pieces would carry no information; on numbers `many(?/x k k)`
+  is `k * ?/x`, which already exists.
+
+Each way of cutting is an answer, like any split; with nothing unbound,
+`set many(…)` is one membership test, `set in(^(many(…)))`.
+
+```
+get many("ab" 1 3)                            "ab" "abab" "ababab"
+get many(in({"a" "b"}) 2 2)                   "aa" "ab" "ba" "bb"
+get "ababab"  set many("ab" ?/n ?/n)          ?/n = 3
+get "ababab"  set many(?/x ?/n ?/n)           [?/x ?/n] = ["ab" 3] and ["ababab" 1]
+get [7 7 7]  set many([?/x] ?/n ?/n)          ?/x = 7, ?/n = 3
+get [7 8 7]  set many([?/x])                  fails: not all equal
+get ""  set many(?/x ?/n ?/n)                 ?/n = 0
+get "aaa"  set many(in({"a" "aa"}) ?/n ?/n)   ?/n = 2 (twice: a|aa, aa|a) and 3
+get many("ab")                                error: no maximum
 ```
 
 The `"" .` (or `[] .`) says which kind is meant when nothing else does: zero
@@ -1516,15 +1554,11 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
-- **Repetition beyond `^(…)`.** `^(p)` and `many(p n m)` are in the
-  language (§3.3), as described sets: the set is an unlisted object and
-  every test on it is finite. Still open:
-  - `many(p n m)` in an ordinary `set` or `get`: with a finite maximum,
-    `get many("ab" 3 3)` would simply be `"ababab"`. Matching a finite string against a
-    repetition has finitely many answers, provided a repeated pattern can't
-    match the empty value over and over; but a variable inside binds once,
-    so it would mean "the same piece repeated", and collecting every piece
-    is a job for custom variables.
+- **Repetition.** `^(p)` and `many(p n m)` are in the language (§3.3).
+  Still open:
+  - Collecting the pieces of a repetition, like a regular expression's
+    capture groups: variables bind once, so this is a job for custom
+    variables, or for a new kind of variable.
   - Deciding equality between two descriptions. Regular languages allow it
     (by comparing derivatives), but the atoms are sets, possibly other
     `^(…)`, so it needs care; today two descriptions are equal only when

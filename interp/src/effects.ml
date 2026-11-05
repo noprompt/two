@@ -485,7 +485,16 @@ and am p t st : st list =
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
   | PType _ | PLang _ -> refine_st st t { none with set = true }
-  | PRep _ -> []
+  | PRep (q, lo, hi) ->
+      (* each piece is a string or list like the whole; the counts are numbers *)
+      bind
+        (fun st ->
+          let piece = meet (shape_of st.heap t) { none with str = true; list = true; chars = all_chars } in
+          let st, v = fresh_st st piece in
+          let st, n1 = fresh_st st (only_num Z.zero Build.default_hi) in
+          let st, n2 = fresh_st st (only_num Z.zero Build.default_hi) in
+          bind (fun st -> bind (am hi n2) (am lo n1 st)) (am q v st))
+        (refine_st st t { none with str = true; list = true; chars = all_chars })
   | PWidth (q, w) -> bind (am q t) (refine_st st t (only_num (width_lo w) (width_hi w)))
   | PEntry (kp, vp) -> (
       match norm st.heap t with
@@ -861,12 +870,12 @@ let rec elem_set s =
             else if Z.gt u (Z.of_int 255) then Some (PChar (PIn (PType { signed = false; bits = 21 })))
             else Option.map (fun p -> PChar (PIn p)) (num_set (l, u))
           in
-          Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PRep (p, Z.zero, rep_max) ]))) one)
+          Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PRep (p, rep_lo, rep_hi) ]))) one)
   | { list = true; str = false; num = None; set = false; entry = false; sym = NoSym; handle = false; elem; _ } -> (
       match elem with
       | None -> None
       | Some e when is_none e -> Some (PSet1 PNil)
-      | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PRep (PList1 (PIn p), Z.zero, rep_max) ]))) (elem_set e))
+      | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PRep (PList1 (PIn p), rep_lo, rep_hi) ]))) (elem_set e))
   | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
       Some (mk_op Cat (List.map (fun x -> PSet1 (PSym (sym_ref x))) (SSet.elements xs)))
   | _ -> None

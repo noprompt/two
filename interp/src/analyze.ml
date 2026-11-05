@@ -20,6 +20,7 @@ let is s = if S.cardinal s = 1 then " is" else " are"
 let rec binds = function
   | PVar x -> S.singleton x
   | PIn _ -> S.empty
+  | PRep (q, lo, hi) -> S.union (binds q) (S.union (binds lo) (binds hi))
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> binds q
   | PEntry (k, v) -> S.union (binds k) (binds v)
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (binds q)) S.empty qs
@@ -28,7 +29,8 @@ let rec binds = function
 (* every variable in a pattern, for the inside of ^(…), where all are inputs *)
 let rec all_vars = function
   | PVar x -> S.singleton x
-  | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q | PRep (q, _, _) -> all_vars q
+  | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q -> all_vars q
+  | PRep (q, lo, hi) -> S.union (all_vars q) (S.union (all_vars lo) (all_vars hi))
   | PEntry (k, v) -> S.union (all_vars k) (all_vars v)
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (all_vars q)) S.empty qs
   | _ -> S.empty
@@ -107,6 +109,7 @@ let rec several bound p =
       || List.exists (function PSet1 q -> unbound q && List.length ps > 1 | _ -> false) ps
       || List.exists (several bound) ps
   | POp ((Max | Min), ps) -> List.exists unbound ps
+  | PRep _ -> unbound p
   | POp ((Add | Mul), ps) -> List.length (List.filter unbound ps) >= 2 || List.exists (several bound) ps
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> several bound q
   | PEntry (k, v) -> several bound k || several bound v
@@ -121,7 +124,7 @@ let rec lists_infinite = function
   | _ -> false
 
 and unbounded = function
-  | PRep (q, _, hi) -> Z.gt hi (Z.of_int 4096) && not (empty_only q) || unbounded q
+  | PRep (q, _, hi) -> (match hi with PNum h -> Z.gt h (Z.of_int 4096) | _ -> false) && not (empty_only q) || unbounded q
   | PList1 q | PChar q | PLang q -> unbounded q
   | POp (_, ps) -> List.exists unbounded ps
   | _ -> false

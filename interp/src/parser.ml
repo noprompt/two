@@ -110,15 +110,18 @@ and base s =
       advance s;
       let ps = items s RPAREN in
       advance s;
-      let bound = function PNum n -> n | _ -> fail s "the counts of many( are numbers: many(p n m)" in
       let p, lo, hi =
         match ps with
-        | [ p ] -> (p, Z.zero, rep_max)
-        | [ p; n ] -> (p, bound n, rep_max)
-        | [ p; n; m ] -> (p, bound n, bound m)
+        | [ p ] -> (p, rep_lo, rep_hi)
+        | [ p; n ] -> (p, n, rep_hi)
+        | [ p; n; m ] -> (p, n, m)
         | _ -> fail s "many( takes a pattern and up to two counts: many(p n m)"
       in
-      if Z.lt lo Z.zero || Z.gt lo hi || Z.gt hi rep_max then fail s "many(p n m) needs 0 ≤ n ≤ m ≤ the top of u64";
+      (match (lo, hi) with
+       | PNum l, PNum h when Z.lt l Z.zero || Z.gt l h || Z.gt h rep_max ->
+           fail s "many(p n m) needs 0 ≤ n ≤ m ≤ the top of u64"
+       | PNum l, _ when Z.lt l Z.zero -> fail s "many(p n m) needs 0 ≤ n"
+       | _ -> ());
       PRep (p, lo, hi))
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->

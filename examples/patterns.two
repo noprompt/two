@@ -120,6 +120,12 @@ pat {
   .lang-mem       { get "abccc"  set in(^("ab" . many("c"))) }
   .lang-range     { get ^("ab" . many("c" 2 3)) }
   .lang-exact     { get [1 2]  set in(^(many([in(^u8)] 3 3))) }
+  .many-get       { get many("ab" 1 3) }
+  .many-each      { get many(in({"a" "b"}) 2 2) }
+  .many-count     { get "ababab"  set many("ab" ?/n ?/n)  get ?/n }
+  .many-period    { get "ababab"  set many(?/x ?/n ?/n)  get [?/x ?/n] }
+  .many-equal     { get [7 7 7]  set many([?/x] ?/n ?/n)  get [?/x ?/n] }
+  .many-unequal   { get [7 8 7]  set many([?/x]) }
   .lang-mem-fail  { get "abcd"  set in(^("ab" . many("c"))) }
   .lang-finite    { get ^("a" . in({"b" "c"}) . "!") }
   .lang-pick      { get ^("ab" . many("c"))  set {"abc"} \. ?/rest  get ?/rest }

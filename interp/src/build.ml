@@ -84,7 +84,7 @@ and build_ width p (s : Obj.t SMap.t) =
               (Some v) rest
         | _ -> None)
   | PIn _ -> None
-  | PRep _ -> None (* only inside ^( ) *)
+  | PRep _ -> None (* get uses in(^(many(…))): see Resolve.unpack *)
   | PLang q -> lang q s
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
 
@@ -138,7 +138,12 @@ and lang q s =
             let* k2, r2 = compile p in
             Some (agree k1 k2, rcat r1 r2))
           (Some (None, REps)) ps
-    | PRep (p, lo, hi) -> let* k, r = compile p in Some (k, rrep r lo hi)
+    | PRep (p, lo, hi) -> (
+        let* k, r = compile p in
+        match (build lo s, build hi s) with
+        | Some (Num l), Some (Num h) when Z.geq l Z.zero && Z.leq l h -> Some (k, rrep r l (Z.min h rep_max))
+        | Some (Num _), Some (Num _) -> Some (k, RNone)
+        | _ -> None)
     | PIn sp -> let* set = build sp s in Some (of_set set)
     | _ -> (
         let* v = build q s in

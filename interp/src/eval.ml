@@ -28,6 +28,7 @@ let abstract p =
     | PSet1 q -> PSet1 (go q)
     | PChar q -> PChar (go q)
     | PIn q -> PIn (go q)
+    | PRep (q, lo, hi) -> PRep (go q, go lo, go hi)
     | PEntry (k, v) -> PEntry (go k, go v)
     | POp (o, qs) -> POp (o, List.map go qs)
     | PWidth (q, w) -> PWidth (go q, w)

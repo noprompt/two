@@ -76,8 +76,8 @@ check signed-half    '-3'                                     --main signed.half
 check signed-negate  $'3'                                     --main signed.negate --input -3
 check signed-type    '{-2 -1 0 1}'                            --main signed.small
 check signed-range   ''                                       --main signed.too-big
-check lang-list-all  'unsupported: listing the members of ^(…), which has infinitely many' --main lang.list-all
-check lang-pick      'unsupported: listing the members of ^(…), which has infinitely many' --main lang.pick-unknown
+check lang-list-all  'unsupported: listing the members of an infinite set, which never finishes' --main lang.list-all
+check lang-pick      'unsupported: listing the members of an infinite set, which never finishes' --main lang.pick-unknown
 check lang-no-kind   'unsupported: ^(…) must show whether it describes strings or lists: begin it with "" . or [] .' --main lang.no-kind
 check lang-mixed     'unsupported: ^(…) mixes strings and lists' --main lang.mixed
 check lang-union-in  '^("ab" . many("c"))'                 --main lang.union-in
@@ -91,6 +91,16 @@ check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die
 check die-unreached  '3'                                      --main lang.die-later
 check rep            '{"abcc" "abccc"}'                       --main lang.rep
 check rep-exact      '[1 2 3]'                                --main lang.rep-exact
+check many-count     '3'                                      --main lang.count --input '"ababab"'
+check many-period    $'["ab" 3]\n["ababab" 1]'                --main lang.period --input '"ababab"'
+check many-all-equal '[7 3]'                                  --main lang.all-equal --input '[7 7 7]'
+check many-not-equal ''                                       --main lang.all-equal --input '[7 8 7]'
+check many-at-least  '"abc"'                                  --main lang.at-least --input '"abcabc"'
+check many-empty     '0'                                      --main lang.empty-count --input '""'
+check many-ambiguous $'2\n2\n3'                               --main lang.ambiguous --input '"aaa"'
+check many-unpack    $'"ab"\n"abab"\n"ababab"'                --main lang.unpack
+check many-each      $'"aa"\n"ab"\n"ba"\n"bb"'               --main lang.unpack-each
+check many-unpack-n  '"xxx"'                                  --main lang.unpack-count --input 3
 got=$(timeout 20 $TWO $FILES --main lang.die 2>/dev/null; echo "exit $?")
 if [ "$got" == 'exit 1' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die exit status: $got"; fi
 # whether a run errs does not depend on the seed, even when answers come first
@@ -104,7 +114,7 @@ got=$($TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
 got=$(timeout 20 $TWO test/rep-outside.two --main bad.x 2>&1)
-if [ "$got" == 'error: many(…) is only allowed inside ^(…) for now, where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL rep-outside: $got"; fi
+if [ "$got" == 'unsupported: listing the members of an infinite set, which never finishes' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL get many without a maximum: $got"; fi
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'

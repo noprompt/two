@@ -311,7 +311,7 @@ let remove x s =
 let elements = function
   | Set xs -> Array.to_list xs
   | Range _ -> raise (Unsupported "listing every element of a large range")
-  | Lang _ -> raise (Unsupported "listing the members of ^(…), which has infinitely many")
+  | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
