@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 dune build 2>&1 || exit 1
 TWO=./_build/default/bin/main.exe
-FILES="../examples/*.two test/doc.two test/effects.two test/signed.two"
+FILES="../examples/*.two test/doc.two test/effects.two test/signed.two test/lang.two"
 pass=0; fail=0
 
 # Every pure run checked below is also recorded, and at the end each answer
@@ -70,6 +70,17 @@ check signed-half    '-3'                                     --main signed.half
 check signed-negate  $'3'                                     --main signed.negate --input -3
 check signed-type    '{-2 -1 0 1}'                            --main signed.small
 check signed-range   ''                                       --main signed.too-big
+check lang-list-all  'unsupported: listing the members of ^(…), which has infinitely many' --main lang.list-all
+check lang-pick      'unsupported: listing the members of ^(…), which has infinitely many' --main lang.pick-unknown
+check lang-no-kind   'unsupported: ^(…) must show whether it describes strings or lists: begin it with "" . or [] .' --main lang.no-kind
+check lang-mixed     'unsupported: ^(…) mixes strings and lists' --main lang.mixed
+check lang-union-in  '^("ab" . many("c"))'                    --main lang.union-in
+check lang-union-out 'unsupported: union of ^(…) with objects outside it' --main lang.union-out
+check lang-empty     ''                                       --main lang.empty
+check lang-ident     '"snake_case"'                           --main lang.identifier --input '"snake_case"'
+check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
+got=$(timeout 20 $TWO test/many-outside.two --main bad.x 2>&1)
+if [ "$got" == 'error: many(…) is only allowed inside ^(…), where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL many-outside: $got"; fi
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'

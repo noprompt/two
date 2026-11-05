@@ -83,6 +83,8 @@ and atom p =
   | PStr a -> quote a
   | PChar q -> "char(" ^ pat q ^ ")"
   | PIn q -> "in(" ^ pat q ^ ")"
+  | PLang q -> "^(" ^ pat q ^ ")"
+  | PMany q -> "many(" ^ pat q ^ ")"
   | PSym r -> name_ref ":" r
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x

@@ -32,6 +32,8 @@ type pat =
   | PEntry of pat * pat             (* <k v> *)
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * width           (* p^uN, p^iN *)
+  | PLang of pat                    (* ^(p): the set of every object p can build *)
+  | PMany of pat                    (* many(p): zero or more copies joined by . (only inside ^( )) *)
 
 type ctl =
   | Get of pat

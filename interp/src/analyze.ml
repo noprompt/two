@@ -25,11 +25,28 @@ let rec binds = function
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (binds q)) S.empty qs
   | _ -> S.empty
 
+(* every variable in a pattern, for the inside of ^(…), where all are inputs *)
+let rec all_vars = function
+  | PVar x -> S.singleton x
+  | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q | PMany q -> all_vars q
+  | PEntry (k, v) -> S.union (all_vars k) (all_vars v)
+  | POp (_, qs) -> List.fold_left (fun a q -> S.union a (all_vars q)) S.empty qs
+  | _ -> S.empty
+
 let rec needs = function
   | PIn q -> S.union (binds q) (needs q)
+  | PLang q -> all_vars q
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> needs q
   | PEntry (k, v) -> S.union (needs k) (needs v)
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (needs q)) S.empty qs
+  | _ -> S.empty
+
+(* variables needed by the in(…) arguments only *)
+let rec binds_in = function
+  | PIn q -> S.union (binds q) (needs q)
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> binds_in q
+  | PEntry (k, v) -> S.union (binds_in k) (binds_in v)
+  | POp (_, qs) -> List.fold_left (fun a q -> S.union a (binds_in q)) S.empty qs
   | _ -> S.empty
 
 let rec syms = function
@@ -121,7 +138,10 @@ let rec ctl ctx bound c =
       let after = S.union bound b in
       let missing = S.diff (needs p) after in
       if (not ctx.open_scope) && not (S.is_empty missing) then
-        warn ctx c ("in(…) needs " ^ vars missing ^ ", which is never bound: this flounders");
+        warn ctx c
+          (if S.is_empty (S.inter missing (binds_in p)) then
+             "^(…) needs " ^ vars missing ^ ", which is never bound: this set never matches"
+           else "in(…) needs " ^ vars missing ^ ", which is never bound: this flounders");
       after
   | Seq _ ->
       let xs = items c in

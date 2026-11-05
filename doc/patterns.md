@@ -221,6 +221,24 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get 0 set ?/n^i64 + 5 get ?/n` | `-5` |
 | `get -6 set 2 * ?/x^i8 get ?/x` | `-3` |
 
+## Sets of strings and lists `^(…)` and `many(…)`
+
+`^(p)` is the set of every string or list `p` describes, and `many(q)` is zero or more copies of `q` joined with `.`; `many` is only allowed inside `^(…)`. Such a set is infinite but every test on it is finite: membership (`in(…)`, or picking a known element with `\.`) is decided directly, while listing its members is an error. A finite one with few members is listed, like a small range. Bound variables may appear inside, and two descriptions are equal when they are written the same way (deciding equality in general is open).
+
+| Program | Answers |
+|---|---|
+| `get ^("ab" . many("c"))` | `^("ab" . many("c"))` |
+| `get "abccc" set in(^("ab" . many("c")))` | `"abccc"` |
+| `get "abcd" set in(^("ab" . many("c")))` | none |
+| `get ^("a" . in({"b" "c"}) . "!")` | `{"ab!" "ac!"}` |
+| `get ^("ab" . many("c")) set {"abc"} \. ?/rest get ?/rest` | `^("ab" . many("c")) minus {"abc"}` |
+| `get [1 2 3 2 3] set in(^([1] . many([2 3])))` | `[1 2 3 2 3]` |
+| `get [7 200 3] set in(^(many([in(^u8)])))` | `[7 200 3]` |
+| `get [7 300 3] set in(^(many([in(^u8)])))` | none |
+| `get "héllo" set in(^("" . many(char(in(^u21)))))` | `"héllo"` |
+| `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
+| `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
+
 ## Testing elements with `max(…)`
 
 As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.

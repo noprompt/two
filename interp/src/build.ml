@@ -84,4 +84,96 @@ and build_ width p (s : Obj.t SMap.t) =
               (Some v) rest
         | _ -> None)
   | PIn _ -> None
+  | PMany _ -> None (* only inside ^( ) *)
+  | PLang q -> lang q s
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
+
+(* ^(p): the strings or lists p describes, as a regular language. Pieces
+   that are not many(…) or in(…) are built as usual, so bound variables
+   may appear; an unbound one makes the whole pattern undefined. A finite
+   language with few members is listed, like a small range. *)
+and lang q s =
+  let open Obj in
+  let ( let* ) = Option.bind in
+  let bad m = raise (Unsupported m) in
+  let kind_of_obj = function Str _ -> Some `Str | List _ -> Some `List | _ -> None in
+  let word v =
+    match v with
+    | Str a -> List.fold_left (fun r i -> rcat r (RAtom (Set [| Num (Z.of_int (str_get a i)) |]))) REps (List.init a.len Fun.id)
+    | List xs -> List.fold_left (fun r x -> rcat r (RAtom (Set [| x |]))) REps xs
+    | _ -> bad ("^(…) describes strings or lists, so it cannot contain " ^ to_string v)
+  in
+  let agree k1 k2 =
+    match (k1, k2) with
+    | None, k | k, None -> k
+    | Some a, Some b when a = b -> k1
+    | _ -> bad "^(…) mixes strings and lists"
+  in
+  let of_set set =
+    match set with
+    | Set xs ->
+        let k = Array.fold_left (fun k x -> agree k (match kind_of_obj x with Some k -> Some k | None -> ignore (word x); None)) None xs in
+        (k, RIn (set, Array.fold_left (fun r x -> ralt r (word x)) RNone xs))
+    | Lang l when l.ex = [] -> (Some l.lkind, RIn (set, l.rx))
+    | Lang _ -> bad "in(…) inside ^(…) cannot use a set with members removed"
+    | Range _ -> bad "in(…) inside ^(…) needs a set of strings or lists (char(in(^u21)) for characters)"
+    | _ -> bad "in(…) needs a set"
+  in
+  let rec compile q =
+    match q with
+    | PStr _ -> let* v = build q s in Some (Some `Str, word v)
+    | PChar (PIn sp) ->
+        let* set = build sp s in
+        if is_set set then Some (Some `Str, RAtom set) else None
+    | PChar c -> let* v = build c s in Some (Some `Str, RAtom (Set [| v |]))
+    | PNil -> Some (Some `List, REps)
+    | PList1 (PIn sp) ->
+        let* set = build sp s in
+        if is_set set then Some (Some `List, RAtom set) else None
+    | PList1 e -> let* v = build e s in Some (Some `List, RAtom (Set [| v |]))
+    | POp (Cat, ps) ->
+        List.fold_left
+          (fun acc p ->
+            let* k1, r1 = acc in
+            let* k2, r2 = compile p in
+            Some (agree k1 k2, rcat r1 r2))
+          (Some (None, REps)) ps
+    | PMany p -> let* k, r = compile p in Some (k, rstar r)
+    | PIn sp -> let* set = build sp s in Some (of_set set)
+    | _ -> (
+        let* v = build q s in
+        match v with Lang _ | Set _ -> Some (of_set v) | _ -> Some (kind_of_obj v, word v))
+  in
+  let* k, r = compile q in
+  let k =
+    match k with
+    | Some k -> k
+    | None -> bad "^(…) must show whether it describes strings or lists: begin it with \"\" . or [] ."
+  in
+  (* list a finite language with few members *)
+  let limit = 4096 in
+  let rec words r =
+    match r with
+    | RNone -> Some []
+    | REps -> Some [ [] ]
+    | RAtom (Set xs) -> Some (List.map (fun x -> [ x ]) (Array.to_list xs))
+    | RAtom _ -> None
+    | RIn (_, r) -> words r
+    | RStar r -> if rx_empty r then Some [ [] ] else None
+    | RAlt (a, b) -> let* x = words a in let* y = words b in Some (x @ y)
+    | RCat (a, b) ->
+        let* x = words a in
+        let* y = words b in
+        if List.length x * List.length y > limit then None
+        else Some (List.concat_map (fun u -> List.map (fun v -> u @ v) y) x)
+  in
+  let obj atoms =
+    match k with
+    | `List -> List atoms
+    | `Str -> (
+        let cps = List.map (function Num c when Z.fits_int c && is_char (Z.to_int c) -> Some (Z.to_int c) | _ -> None) atoms in
+        if List.mem None cps then raise Conflict else Str (str_of_array (Array.of_list (List.map Option.get cps))))
+  in
+  match words r with
+  | Some ws when List.length ws <= limit -> Some (set_of_list (List.filter_map (fun w -> try Some (obj w) with Conflict -> None) ws))
+  | _ -> Some (Lang { lkind = k; rx = r; ex = [] })

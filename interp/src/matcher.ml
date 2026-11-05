@@ -34,7 +34,8 @@ let rec kind_of = function
   | PStr _ | PChar _ -> Some 2
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
-  | PEmpty | PSet1 _ | PType _ -> Some 5
+  | PEmpty | PSet1 _ | PType _ | PLang _ -> Some 5
+  | PMany _ -> None
   | POp ((Max | Min | Mul | Add), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ | PIn _ -> None
@@ -164,6 +165,12 @@ let candidates key set q s =
       let v = Option.get (Build.build q s) in
       incr examined;
       if Obj.mem v set then Seq.return v else Seq.empty
+  | Obj.Lang _ -> (
+      (* every test is finite: a known element is a membership test, but
+         the members cannot be listed *)
+      match Build.build q s with
+      | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
+      | None -> raise (Obj.Unsupported "listing the members of ^(…), which has infinitely many"))
   | Obj.Range (lo, hi, ex) ->
       let n = Z.succ (Z.sub hi lo) in
       Seq.filter_map
@@ -280,9 +287,11 @@ let rec m key p w s : sub Seq.t =
       | Some v -> guard (Obj.equal v w) s
       | None -> Seq.return (SMap.add (var_key x) w s))
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
+  | PLang _, _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+  | PMany _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
-  | PEmpty, (Obj.Set _ | Obj.Range _) -> guard (Obj.is_empty w) s
+  | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Lang _) -> guard (Obj.is_empty w) s
   | PSet1 q, Obj.Set [| x |] -> m key q x s
   | PEntry (kp, vp), Obj.Entry (k, v) ->
       let* s' = m key kp k s in
@@ -302,7 +311,7 @@ let rec m key p w s : sub Seq.t =
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
   | POp (_, ps), Obj.Str v -> m_str key ps v s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
-  | POp (op, ps), (Obj.Set _ | Obj.Range _) -> m_set key op ps w s
+  | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Lang _) -> m_set key op ps w s
   | PCustom _, _ -> invalid_arg "Matcher: custom variable not abstracted"
   | _ -> Seq.empty
 

@@ -12,7 +12,21 @@ type t =
   | Entry of t * t      (* <key value> *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
+  | Lang of lang         (* ^(p): every string or list p describes, minus finitely many *)
   | Handle of int        (* a stream handle: only /io!open makes these *)
+
+(* A regular language over atoms: code points for strings, elements for
+   lists. Each atom is drawn from a set object. *)
+and lang = { lkind : [ `Str | `List ]; rx : rx; ex : t list }
+
+and rx =
+  | RNone                (* nothing *)
+  | REps                 (* the empty string or list *)
+  | RAtom of t           (* one atom, any element of this set *)
+  | RCat of rx * rx
+  | RAlt of rx * rx
+  | RStar of rx          (* many(…) *)
+  | RIn of t * rx        (* in(S), with S's words as a language, kept for printing *)
 
 (* A string is a view into an array of code points, so slicing shares
    storage and costs nothing. *)
@@ -26,7 +40,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ -> 5 | Handle _ -> 6
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Lang _ -> 5 | Handle _ -> 6
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -98,9 +112,26 @@ let rec compare a b =
       else
         let c = Z.compare h1 h2 in
         if c <> 0 then c else List.compare Z.compare e1 e2
-  | Set _, Range _ -> -1
-  | Range _, Set _ -> 1
+  | Lang x, Lang y ->
+      let c = Stdlib.compare x.lkind y.lkind in
+      if c <> 0 then c
+      else
+        let c = compare_rx x.rx y.rx in
+        if c <> 0 then c else compare_list x.ex y.ex
+  | Set _, (Range _ | Lang _) | Range _, Lang _ -> -1
+  | (Range _ | Lang _), Set _ | Lang _, Range _ -> 1
   | _ -> Stdlib.compare (rank a) (rank b)
+
+and compare_rx a b =
+  let tag = function RNone -> 0 | REps -> 1 | RAtom _ -> 2 | RCat _ -> 3 | RAlt _ -> 4 | RStar _ -> 5 | RIn _ -> 6 in
+  match (a, b) with
+  | RIn (_, x), RIn (_, y) -> compare_rx x y
+  | RAtom x, RAtom y -> compare x y
+  | RCat (a1, a2), RCat (b1, b2) | RAlt (a1, a2), RAlt (b1, b2) ->
+      let c = compare_rx a1 b1 in
+      if c <> 0 then c else compare_rx a2 b2
+  | RStar x, RStar y -> compare_rx x y
+  | _ -> Stdlib.compare (tag a) (tag b)
 
 and compare_array xs ys =
   let n = Array.length xs and m = Array.length ys in
@@ -174,23 +205,85 @@ let rec range lo hi ex =
 
 let utype n = range Z.zero (Z.pred (Z.shift_left Z.one n)) []
 
-let is_set = function Set _ | Range _ -> true | _ -> false
+let is_set = function Set _ | Range _ | Lang _ -> true | _ -> false
+
+(* Regular languages (doc/two.md §3.4): smart constructors keep terms
+   small, and membership is decided by Brzozowski derivatives. *)
+let rcat a b = match (a, b) with RNone, _ | _, RNone -> RNone | REps, r | r, REps -> r | _ -> RCat (a, b)
+
+let ralt a b =
+  match (a, b) with
+  | RNone, r | r, RNone -> r
+  | _ when compare_rx a b = 0 -> a
+  | _ -> RAlt (a, b)
+
+let rstar = function RNone | REps -> REps | RStar _ as r -> r | r -> RStar r
+
+let rec nullable = function
+  | RNone | RAtom _ -> false
+  | REps | RStar _ -> true
+  | RCat (a, b) -> nullable a && nullable b
+  | RAlt (a, b) -> nullable a || nullable b
+  | RIn (_, r) -> nullable r
+
+let rec rx_empty = function
+  | RNone -> true
+  | REps | RStar _ -> false
+  | RAtom s -> set_empty s
+  | RCat (a, b) -> rx_empty a || rx_empty b
+  | RAlt (a, b) -> rx_empty a && rx_empty b
+  | RIn (_, r) -> rx_empty r
+
+and set_empty = function
+  | Set xs -> Array.length xs = 0
+  | Range _ -> false
+  | Lang l -> rx_empty l.rx && l.ex = []
+  | _ -> false
+
+let rec rx_finite = function
+  | RNone | REps | RAtom _ -> true
+  | RStar r -> rx_empty r
+  | RCat (a, b) -> rx_empty a || rx_empty b || (rx_finite a && rx_finite b)
+  | RAlt (a, b) -> rx_finite a && rx_finite b
+  | RIn (_, r) -> rx_finite r
 
 let size = function
   | Set xs -> Z.of_int (Array.length xs)
   | Range (lo, hi, ex) -> Z.sub (Z.succ (Z.sub hi lo)) (Z.of_int (List.length ex))
+  | Lang _ -> raise (Unsupported "counting the members of ^(…), which has infinitely many")
   | _ -> invalid_arg "Obj.size"
 
-let is_empty s = Z.equal (size s) Z.zero
+let is_empty = function Lang l -> rx_empty l.rx | s -> Z.equal (size s) Z.zero
 
-let mem x s =
+let rec mem x s =
   match (s, x) with
   | Set xs, _ ->
       let i = lower xs (fun e -> compare e x) in
       i < Array.length xs && equal xs.(i) x
   | Range (lo, hi, ex), Num v ->
       Z.leq lo v && Z.leq v hi && not (List.exists (Z.equal v) ex)
+  | Lang l, (Str _ | List _) ->
+      let atoms =
+        match x with
+        | Str v when l.lkind = `Str -> Some (List.init v.len (fun i -> Num (Z.of_int (str_get v i))))
+        | List xs when l.lkind = `List -> Some xs
+        | _ -> None
+      in
+      (match atoms with
+       | Some atoms -> nullable (List.fold_left (fun r a -> deriv a r) l.rx atoms)
+       | None -> false)
+      && not (List.exists (equal x) l.ex)
   | _ -> false
+
+and deriv a = function
+  | RNone | REps -> RNone
+  | RAtom s -> if mem a s then REps else RNone
+  | RCat (r, t) ->
+      let d = rcat (deriv a r) t in
+      if nullable r then ralt d (deriv a t) else d
+  | RAlt (r, t) -> ralt (deriv a r) (deriv a t)
+  | RStar r as st -> rcat (deriv a r) st
+  | RIn (_, r) -> deriv a r
 
 let remove x s =
   match (s, x) with
@@ -201,11 +294,13 @@ let remove x s =
         Set (Array.append (Array.sub xs 0 i) (Array.sub xs (i + 1) (n - i - 1)))
       else s
   | Range (lo, hi, ex), Num v when mem x s -> range lo hi (v :: ex)
+  | Lang l, _ when mem x s -> Lang { l with ex = List.sort_uniq compare (x :: l.ex) }
   | _ -> s
 
 let elements = function
   | Set xs -> Array.to_list xs
   | Range _ -> raise (Unsupported "listing every element of a large range")
+  | Lang _ -> raise (Unsupported "listing the members of ^(…), which has infinitely many")
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
@@ -220,12 +315,20 @@ let union a b =
       else raise (Unsupported "union of a large range with elements outside it")
   | Range (l1, h1, e1), Range (l2, h2, e2) when Z.equal l1 l2 && Z.equal h1 h2 ->
       range l1 h1 (List.filter (fun e -> List.exists (Z.equal e) e2) e1)
-  | _ -> raise (Unsupported "union of two different large ranges")
+  | Lang l, Set ys | Set ys, Lang l ->
+      (* only members it is missing can be added back *)
+      let ys = Array.to_list ys in
+      if List.for_all (fun y -> mem y (Lang { l with ex = [] })) ys
+      then Lang { l with ex = List.filter (fun e -> not (List.exists (equal e) ys)) l.ex }
+      else raise (Unsupported "union of ^(…) with objects outside it")
+  | Lang l1, Lang l2 when compare (Lang { l1 with ex = [] }) (Lang { l2 with ex = [] }) = 0 ->
+      Lang { l1 with ex = List.filter (fun e -> List.exists (equal e) l2.ex) l1.ex }
+  | _ -> raise (Unsupported "union of two different large sets")
 
 let disjoint a b =
   match (a, b) with
   | Set xs, s | s, Set xs -> not (Array.exists (fun x -> mem x s) xs)
-  | _ -> raise (Unsupported "disjointness of two large ranges")
+  | _ -> raise (Unsupported "disjointness of two large sets")
 
 (* Display. *)
 let quote v =
@@ -263,3 +366,55 @@ let rec to_string = function
       in
       if ex = [] then base
       else base ^ " minus {" ^ String.concat " " (List.map Z.to_string ex) ^ "}"
+  | Lang l ->
+      let base = "^(" ^ rx_string l.lkind l.rx ^ ")" in
+      if l.ex = [] then base else base ^ " minus {" ^ String.concat " " (List.map to_string l.ex) ^ "}"
+
+(* A listed set that is exactly a width prints as its type, ^u8. *)
+and set_name s =
+  match s with
+  | Set xs when Array.length xs > 1 && Array.for_all (function Num _ -> true | _ -> false) xs -> (
+      let lo = (match xs.(0) with Num v -> v | _ -> Z.zero) and n = Array.length xs in
+      let hi = match xs.(n - 1) with Num v -> v | _ -> Z.zero in
+      let contiguous = Z.equal (Z.sub hi lo) (Z.of_int (n - 1)) in
+      let bits = Z.numbits (Z.of_int n) - 1 in
+      match () with
+      | _ when contiguous && Z.equal lo Z.zero && n = 1 lsl bits -> "^u" ^ string_of_int bits
+      | _ when contiguous && Z.equal lo (Z.neg (Z.of_int (n / 2))) && n = 1 lsl bits -> "^i" ^ string_of_int bits
+      | _ -> to_string s)
+  | _ -> to_string s
+
+(* A language as the pattern that describes it: runs of single atoms become
+   "text" or [a b], other atoms char(in(S)) or [in(S)]. *)
+and rx_string k r =
+  let rec parts = function RCat (a, b) -> parts a @ parts b | r -> [ r ] in
+  let single = function RAtom (Set [| x |]) -> Some x | _ -> None in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | (RAtom (Set [| _ |]) :: _) as l ->
+        let rec span run = function
+          | r :: rest when single r <> None -> span (Option.get (single r) :: run) rest
+          | rest -> (List.rev run, rest)
+        in
+        let run, rest = span [] l in
+        let lit =
+          match k with
+          | `Str when List.for_all (function Num c -> Z.fits_int c && is_char (Z.to_int c) | _ -> false) run ->
+              quote (str_of_array (Array.of_list (List.map (function Num c -> Z.to_int c | _ -> 0) run)))
+          | `Str -> String.concat " . " (List.map (fun x -> "char(" ^ to_string x ^ ")") run)
+          | `List -> "[" ^ String.concat " " (List.map to_string run) ^ "]"
+        in
+        go (lit :: acc) rest
+    | r :: rest -> go (one r :: acc) rest
+  and one = function
+    | RAtom s -> ( match k with `Str -> "char(in(" ^ set_name s ^ "))" | `List -> "[in(" ^ set_name s ^ ")]")
+    | RStar r -> "many(" ^ rx_string k r ^ ")"
+    | RIn (s, _) -> "in(" ^ to_string s ^ ")"
+    | REps -> ( match k with `Str -> "\"\"" | `List -> "[]")
+    | RNone -> "in({})"
+    | RAlt (a, b) -> "in(^(" ^ rx_string k a ^ ") . ^(" ^ rx_string k b ^ "))"
+    | RCat _ as r -> rx_string k r
+  in
+  match parts r with
+  | [ REps ] -> one REps
+  | ps -> String.concat " . " (go [] ps)

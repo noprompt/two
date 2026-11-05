@@ -115,6 +115,7 @@ let tokenize src =
             let x = name ("@" ^ k ^ "/") in
             push (CVAR ({ absolute = false; path = []; name = k }, x)))
           else push (KIND k)
+      | '^' when peek 1 = '(' -> i := !i + 2; push (FUNC "^")
       | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
           let signed = peek 1 = 'i' in
           i := !i + 2;

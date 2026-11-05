@@ -85,8 +85,15 @@ let resolve_sym t m r =
     in
     c
 
-let rec res_pat t m p =
+let rec res_pat ?(inside = false) t m p =
+  let deeper = res_pat in
+  let res_pat = res_pat ~inside in
   match p with
+  | PLang q -> PLang (deeper ~inside:true t m q)
+  | PMany q ->
+      if not inside then raise (Error "many(…) is only allowed inside ^(…), where it describes a set");
+      PMany (res_pat t m q)
+  | PCustom _ when inside -> raise (Error "^(…) cannot contain a custom variable")
   | PSym r -> PSym (resolve_sym t m r)
   | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
   | PList1 q -> PList1 (res_pat t m q)

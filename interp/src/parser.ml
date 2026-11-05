@@ -100,6 +100,12 @@ and base s =
       match ps with
       | [ p ] -> PIn p
       | _ -> fail s "in( takes exactly one pattern")
+  | FUNC (("^" | "many") as f) -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      let p = match ps with [ p ] -> p | _ -> mk_op Cat ps in
+      if ps = [] then fail s (f ^ "( needs a pattern") else if f = "^" then PLang p else PMany p)
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;

@@ -110,6 +110,13 @@ w ∈ Obj  ::=  a
   Example: `^uₙ = {0, 1, …, 2ⁿ − 1}`. The object `^u64` is never listed;
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
+  `^(p)` (§3.3) is the other kind: the set of every string or list `p`
+  describes, which can be infinite, such as `^("ab" . many("c"))`. For these
+  `size` and `unrank` do not exist, so the principle is **every test is
+  finite** rather than every set: membership, `S ∖ {w}` and union with
+  members it is missing are decided directly, and a step that would have to
+  list the members is an error, not a search that never ends.
+
 - **Canonical order.** There is a fixed total order on objects, used only as
   a reference for unranking. One choice is: numbers, then symbols (by path,
   then name), then strings, then lists, then entries (by key, then value),
@@ -272,6 +279,37 @@ The linear solver (`10 * ?/q + ?/d^u4`) and the factorizations of `*`
 still assume non-negative operands; a signed operand there is matched by
 enumerating its width.
 
+**Sets of strings and lists: `^(…)` and `many(…)`.** `^(p)` is the set of
+every object `p` can build, where `p` describes strings or lists and may use
+`many(q)`, zero or more copies of `q` joined with `.`. It generalizes `^u8`,
+the set of all bytes, from widths to patterns. `many` is allowed only inside
+`^(…)`, because outside it a repetition would stand for infinitely many
+values. Inside, the choices come from `many(…)`, `in(S)` (one of the
+strings or lists in S, or one member of another `^(…)`), `char(in(S))` (one
+character whose code point is in S) and `[in(S)]` (one element in S).
+Everything else is built as usual, so bound variables may appear, and an
+unbound one makes the pattern undefined.
+
+```
+get ^("ab" . many("c"))                       the set {"ab" "abc" "abcc" …}
+get "abccc"  set in(^("ab" . many("c")))      succeeds: a member
+get [7 200 3]  set in(^(many([in(^u8)])))     succeeds: a list of bytes
+get "héllo"  set in(^("" . many(char(in(^u21)))))   succeeds: a string
+get ^("a" . in({"b" "c"}))                    {"ab" "ac"}: finite, so listed
+get ^("ab" . many("c"))  set {"abc"} \. ?/r   ?/r = ^("ab" . many("c")) minus {"abc"}
+get in(^("ab" . many("c")))                   error: its members cannot be listed
+```
+
+The `"" .` (or `[] .`) says which kind is meant when nothing else does: zero
+repetitions is the unit of `.`, and that differs between strings, lists,
+sets and numbers. Such a set is a regular language over code points or
+elements, so membership is decided by derivatives, in time linear in the
+length of the string or list. A finite one with at most 4096 members is
+listed, like a small range. Two descriptions are equal when they are the
+same regular expression; `^(many("x") . "x")` and `^("x" . many("x"))` are
+the same set but compare unequal, since deciding equality in general is
+open (§11).
+
 **Testing elements.** As a test on a single element, `set [max(?/x 2)]`
 keeps elements of 2 or more, but honestly gives several answers at the
 boundary, because 2 = max(x, 2) for x = 0, 1 and 2. To keep an element as
@@ -320,8 +358,9 @@ the key `k` fails, so "update the entry, or insert it" is two mutually
 exclusive arms joined by `|`. Many uses of `;` become positive tests.
 
 **Admissible operators.** An operator is admissible only if every object has
-finitely many ways of being built by it. Because every type is finite, this
-always holds; what matters in practice is how many ways there are.
+finitely many ways of being built by it. Because every number has a width
+and every string and list is finite, this always holds; what matters in
+practice is how many ways there are.
 
 ### 3.4 Substitution
 
@@ -441,7 +480,9 @@ alternatives that are sure to fail:
   the picked element and the remainder are determined by σ′. One
   consequence is that flattening nested operators never duplicates answers.
 - **Finite branching.** Every step has finitely many alternatives, because
-  objects (including intensional ones) are finite.
+  numbers have widths and strings and lists are finite. The one infinite
+  object, `^(p)`, is never listed: a step that would pick an unknown member
+  of it is an error instead.
 
 ### 4.5 Counting answers: plans
 
@@ -1042,8 +1083,10 @@ word's effect (`two --effects --cover FILE`). Known places where it is
 coarse: custom variables are not modelled (a read is any object), the
 relation between the parts of a `.` split with several open parts is
 dropped, and a variable whose shape mixes kinds prints as a plain `?/a`.
-Once a list's form repeats, its elements' shapes are not tracked. That
-would need a repetition pattern such as `^([] . many([J]))` (§11).
+Once a list's form repeats, its elements' shapes are not tracked; `^(…)`
+(§3.3) can now say "a list of these", as `in(^([] . many([in(S)])))`, but
+the analysis does not produce it yet, and a recursive shape (a JSON value)
+would need named sets (§11).
 
 The effects already find real things: `.digits` accepts numbers down to −48
 (`?/a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;
@@ -1412,38 +1455,19 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
-- **Repetition and regular expressions** (needs more thought). A
-  repetition stands for many values, so the two directions differ:
-  - `set` is fine: matching a finite string against a repetition has
-    finitely many answers, provided a repeated pattern can't match the
-    empty value over and over.
-  - `get` must not be undefined, but must not realize infinitely many values
-    either. Candidates: the unrealized set (`{…}` of a repetition as one
-    object, like `^u64` but infinite); the answers as a lazy, fair stream;
-    or finiteness through bounds. These may be the packaged and unpackaged
-    forms of the same thing.
-  - Alternation inside a repetition: "any element of a set", `in(S)` (now
-    in the language, §3.3), keeps logic out of patterns; pattern
-    disjunction is the alternative.
-  - Variables bind once, so a variable inside a repetition means "the same
-    piece repeated"; collecting every piece is a job for custom variables.
-  - No postfix operators; pattern functions are one option.
-  - **A promising direction: `^p`, "the set of all values of `p`".** A
-    repetition then gives a type, like `^u32`:
-    `get ^("ab" . many("c"))` is the set `{"ab" "abc" "abcc" …}` as one
-    unrealized object, and membership is the usual Pick test,
-    `set {?/w} \. ?/rest` with `?/w` bound. Inside `p`, `.` is concatenation
-    of members (on set objects it would be union, which is why the type is
-    built from a pattern and not by combining sets). `p` may contain
-    constants, `.`, repetition and alternatives, but no variables: a free
-    variable would range over every value. Regular languages decide
-    everything the matching rules need (membership, `S ∖ {w}`, union with a
-    finite set, equality); only listing the members is infinite, so the
-    principle "every type is finite" would become "every test is finite".
-  - It works for lists as well as strings, which gives container types:
-    `^([1] . many([2 3]))` is `{[1] [1 2 3] [1 2 3 2 3] …}`, and with "an
-    element of" for one position, `^(many([in(^u8)]))` is every list of
-    bytes. Recursive types (a JSON value) would need named types.
+- **Repetition beyond `^(…)`.** `^(p)` and `many` are in the language
+  (§3.3), as described sets: the set is an unlisted object and every test
+  on it is finite. Still open:
+  - `many` in an ordinary `set`: matching a finite string against a
+    repetition has finitely many answers, provided a repeated pattern can't
+    match the empty value over and over; but a variable inside binds once,
+    so it would mean "the same piece repeated", and collecting every piece
+    is a job for custom variables.
+  - Deciding equality between two descriptions. Regular languages allow it
+    (by comparing derivatives), but the atoms are sets, possibly other
+    `^(…)`, so it needs care; today two descriptions are equal only when
+    written alike.
+  - Recursive sets, such as every JSON value, would need named sets.
 - **`*` beyond numbers: rejected.** Every monoid has repetition
   (`3 * x = x . x . x`), and on numbers that is multiplication. But it does
   not make sense with `set`: against the empty list or string, `0 * x`
@@ -1458,8 +1482,7 @@ giving 8. The total is 56.
   entries, with `|`); `merge` is a fold, so it wants `one` or builtins.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
-- **Built-in intensional sets** beyond `^uₙ` and `^iₙ`, and deciding equality between
-  two descriptions.
+- **Built-in intensional sets** beyond `^uₙ`, `^iₙ` and `^(…)`.
 - **Effects, still open** (effect words and `io` are in §5.6):
   - **Concurrency.** `|` in an effect word should run its arms
     concurrently, with the seed as the scheduler, so a given seed always
