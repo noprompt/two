@@ -1,13 +1,14 @@
 mcp
 {  !main
-   {  get :stdin   set @file!in
-      get :stdout  set @file!out
+   {  get :stdin
+      new @!lines/in
+      new @!stdout/out
       exe !serve }
 
    !serve
-   (  get @file!in
+   (  get @!lines/in
       (  exe .reply
-         set @file!out
+         set @!stdout/out
       ;  nop "a notification: nothing to send" )
       exe !serve
    ;  nop "the client closed the connection" )
@@ -31,21 +32,14 @@ mcp
       (  (  exe .result
             set ?/result
             get {<"jsonrpc" "2.0"> <"id" ?/id> <"result" ?/result>} )
-      ;  (  get {<"jsonrpc" "2.0"> <"id" ?/id> <"error" {<"code" -32601> <"message" "method not found">}>} ) ) }
+      ;  ( get {<"jsonrpc" "2.0"> <"id" ?/id> <"error" {<"code" -32601> <"message" "method not found">}>} ) ) }
 
    .result
    {  set {<"method" "initialize">} \. ?/r
-      get {<"protocolVersion" "2025-06-18">
-           <"serverInfo" {<"name" "two-demo"> <"version" "0.1">}>
-           <"capabilities" {<"tools" {}>}>}
+      get {<"protocolVersion" "2025-06-18"> <"serverInfo" {<"name" "two-demo"> <"version" "0.1">}> <"capabilities" {<"tools" {}>}>}
    |  set {<"method" "tools/list">} \. ?/r
-      get {<"tools" [{<"name" "add">
-                      <"description" "Add two numbers">
-                      <"inputSchema" {<"type" "object">
-                                      <"properties" {<"a" {<"type" "number">}> <"b" {<"type" "number">}>}>
-                                      <"required" ["a" "b"]>}>}]>}
-   |  set {<"method" "tools/call">
-           <"params" {<"name" "add"> <"arguments" {<"a" ?/a> <"b" ?/b>}>} \. ?/more>} \. ?/r
+      get {<"tools" [{<"name" "add"> <"description" "Add two numbers"> <"inputSchema" {<"type" "object"> <"properties" {<"a" {<"type" "number">}> <"b" {<"type" "number">}>}> <"required" ["a" "b"]>}>}]>}
+   |  set {<"method" "tools/call"> <"params" ({<"name" "add"> <"arguments" {<"a" ?/a> <"b" ?/b>}>} \. ?/more)>} \. ?/r
       get ?/a + ?/b
       exe /json.encode
       set ?/sum

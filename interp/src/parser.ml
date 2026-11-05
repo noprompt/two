@@ -123,7 +123,7 @@ and items s close =
   go []
 
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "exe" | "all" | "any" | "one") | LPAREN | LBRACE -> true
+  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one") | LPAREN | LBRACE -> true
   | _ -> false
 
 let rec control s =
@@ -157,6 +157,7 @@ and atom s =
   | IDENT "get" -> advance s; Get (pattern s)
   | IDENT "set" -> advance s; Set (pattern s)
   | IDENT "nop" -> advance s; Nop (pattern s)
+  | IDENT "new" -> advance s; New (pattern s)
   | IDENT "all" -> advance s; atom s
   | IDENT "any" -> advance s; Any (atom s)
   | IDENT "one" -> advance s; One (atom s)
@@ -164,6 +165,7 @@ and atom s =
       advance s;
       match (peek s).tok with
       | DOTNAME n -> advance s; Exe { absolute = false; path = []; name = n }
+      | BANGNAME n -> advance s; Exe { absolute = false; path = []; name = "!" ^ n }
       | WREF r -> advance s; Exe r
       | _ -> fail s "expected a word after exe")
   | LPAREN ->
@@ -196,7 +198,8 @@ and decl s =
       let ds = decls s RBRACE in
       advance s;
       DModule (n, ds)
-  | DOTNAME n -> (
+  | (DOTNAME _ | BANGNAME _) as t -> (
+      let n = match t with BANGNAME n -> "!" ^ n | DOTNAME n -> n | _ -> assert false in
       advance s;
       match (peek s).tok with
       | LBRACE ->
@@ -217,22 +220,18 @@ and decl s =
       let rec go () =
         match (peek s).tok with
         | RBRACE -> advance s
-        | IDENT (("new" | "set" | "get") as r) ->
+        | IDENT (("new" | "set" | "get" | "end") as r) ->
             advance s;
             expect s LBRACE "{";
             let c = control s in
             expect s RBRACE "}";
             Hashtbl.replace rules r c;
             go ()
-        | _ -> fail s "expected new, set or get"
+        | _ -> fail s "expected new, set, get or end"
       in
       go ();
-      let rule r =
-        match Hashtbl.find_opt rules r with
-        | Some c -> c
-        | None -> fail s (Printf.sprintf "kind @%s has no %s rule" k r)
-      in
-      DKind (k, rule "new", rule "set", rule "get")
+      let rule r = Hashtbl.find_opt rules r in
+      DKind (k, rule "new", rule "set", rule "get", rule "end")
   | _ -> fail s "expected a module, .word or @kind declaration"
 
 let parse_program src =

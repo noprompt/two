@@ -1,19 +1,21 @@
 grep
 {  !main
    {  set ?/needle
-      get :stdin   set @file!in
-      get :stdout  set @file!out
+      get :stdin
+      new @!lines/in
+      new @!stdout/out
       get ?/needle
-      exe !lines }
+      exe !each-line }
 
-   !lines
+   !each-line
    {  set ?/needle
-      (  get @file!in
+      (  get @!lines/in
          set ?/line
-         (  one ( get ?/line  set ?/before . ?/needle . ?/after )
+         (  one (  get ?/line
+                   set ?/before . ?/needle . ?/after )
             get ?/line
-            set @file!out
+            set @!stdout/out
          ;  nop "no match: skip the line" )
          get ?/needle
-         exe !lines
+         exe !each-line
       ;  nop "end of input" ) } }

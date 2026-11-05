@@ -1,0 +1,30 @@
+nl
+{  !main
+   {  set ?/path
+      get [:read ?/path]
+      exe /io!open
+      (  set [/io:ok ?/h]
+         get ?/h
+         new @!lines/in
+         new @!stdout/out
+         get 1
+         exe !number
+         get ?/h
+         exe /io!close
+      |  set [/io:error ?/why]
+         new @!stderr/err
+         get "nl: " . ?/why . "\n"
+         set @!stderr/err ) }
+
+   !number
+   {  set ?/n
+      (  get @!lines/in
+         set ?/line
+         get ?/n
+         exe /json.encode
+         set ?/num
+         get ?/num . "  " . ?/line
+         set @!stdout/out
+         get ?/n + 1
+         exe !number
+      ;  nop "end of file" ) } }

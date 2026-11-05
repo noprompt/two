@@ -89,6 +89,10 @@ let find_kind (prog : Resolve.program) k =
   | Some x -> x
   | None -> raise (Runtime ("unknown kind " ^ k))
 
+let rule kind name = function
+  | Some c -> c
+  | None -> raise (Runtime ("kind " ^ kind ^ " has no " ^ name ^ " rule"))
+
 let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
   | Nop _ -> Stream.single (w, s)
@@ -144,6 +148,9 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
       in
       chain ordered
   | Block a -> Stream.map (fun (w', _) -> (w', s)) (eval prog a w SMap.empty key)
+  | New _ -> raise (Runtime "new is not implemented yet (doc/two.md §11)")
+  | Exe r when String.contains r.name '!' ->
+      raise (Runtime ("effect words are not implemented yet: " ^ word_key r))
   | Exe r ->
       Stream.delay (fun () ->
           match Resolve.SMap.find_opt (word_key r) prog.words with
@@ -163,7 +170,7 @@ and reads prog occs s key =
       | None -> Stream.Nil
       | Some cur ->
           let k = find_kind prog kind in
-          Stream.bind_i (eval prog (Block k.kget) cur s (child key 8 0)) (fun j (r, _) ->
+          Stream.bind_i (eval prog (Block (rule kind "get" k.kget)) cur s (child key 8 0)) (fun j (r, _) ->
               match r with
               | Obj.List [ out; st ] ->
                   reads prog rest (SMap.add (Matcher.var_key f) out (SMap.add ik st s)) (child key 9 j)
@@ -179,8 +186,8 @@ and writes prog occs s key =
       let k = find_kind prog kind in
       let rule, input =
         match SMap.find_opt ik s with
-        | None -> (k.knew, v)
-        | Some cur -> (k.kset, Obj.List [ v; cur ])
+        | None -> (rule kind "new" k.knew, v)
+        | Some cur -> (rule kind "set" k.kset, Obj.List [ v; cur ])
       in
       Stream.bind_i (eval prog (Block rule) input s (child key 10 0)) (fun j (st, _) ->
           writes prog rest (SMap.add ik st s) (child key 11 j))

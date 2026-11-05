@@ -13,6 +13,7 @@ type tok =
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
   | DOTNAME of string              (* .name *)
+  | BANGNAME of string             (* !name: an effect word *)
   | WREF of name_ref               (* a/b.name *)
   | IDENT of string
   | FUNC of string                 (* name( with no space: a pattern function *)
@@ -39,6 +40,11 @@ let classify_run line s =
       let n = String.sub body (i + 1) (String.length body - i - 1) in
       check n;
       SYM { absolute; path = split_path (String.sub body 0 i); name = n }
+  | None when String.contains body '!' ->
+      let i = String.rindex body '!' in
+      let n = String.sub body (i + 1) (String.length body - i - 1) in
+      check n;
+      WREF { absolute; path = split_path (String.sub body 0 i); name = "!" ^ n }
   | None -> (
       match String.rindex_opt body '.' with
       | Some i ->
@@ -88,11 +94,17 @@ let tokenize src =
       | ';' -> incr i; push SEMI
       | '\\' when peek 1 = '.' -> i := !i + 2; push DISJ
       | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))
+      | '!' when is_ident (peek 1) -> incr i; push (BANGNAME (name "!"))
+      | '-' when is_digit (peek 1) ->
+          incr i;
+          let d = read_while is_digit in
+          push (NUM (Z.neg (Z.of_string d)))
       | '.' -> incr i; push CAT
       | '?' when peek 1 = '/' -> i := !i + 2; push (QVAR (name "?/"))
       | '@' ->
           incr i;
-          let k = name "@" in
+          let bang = if peek 0 = '!' then (incr i; "!") else "" in
+          let k = bang ^ name "@" in
           if peek 0 = '/' then (
             incr i;
             let x = name ("@" ^ k ^ "/") in
@@ -132,7 +144,7 @@ let tokenize src =
           push (NUM (Z.of_string d))
       | c when is_ident c || c = '/' ->
           let s =
-            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.')
+            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!')
           in
           (match classify_run !line s with
            | IDENT f when peek 0 = '(' -> incr i; push (FUNC f)

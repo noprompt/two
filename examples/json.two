@@ -115,7 +115,7 @@ json
    ;  (  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
          get [:error [?/l ?/c] "unknown escape"]
       |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
-         get {?/ch 92}
+         get {?/ch} \. {92}
          get [:error [?/l ?/c] "control character in string"]
       |  set [?/l ?/c "\\" ?/acc ?/start]
          get [:error ?/start "unterminated string"]

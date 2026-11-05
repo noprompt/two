@@ -1362,8 +1362,8 @@ giving 8. The total is 56.
     the scheduler, so a given seed always gives the same interleaving and
     concurrent programs are replayable (deterministic simulation testing).
     What follows a `|` runs once per arm's result, so usually the results
-    are joined first. If an arm fails, the whole `|` fails (the other arm is
-    cancelled) unless handled with `;`. Effects are never undone.
+    are joined first. Effects are never undone (see below for failing
+    arms).
   - **Resources belong to blocks**: anything opened inside `{ … }` is closed
     when the block exits, by success or failure.
   - **Testing by swapping `io`**: every effect goes through a named builtin,
@@ -1371,32 +1371,66 @@ giving 8. The total is 56.
     reads from fixed values and records writes (effect handlers, at the
     module level). With the seed as scheduler, I/O programs can be tested
     deterministically, concurrency included.
-  - **Devices are custom variables** whose rules are effect words. `new`
-    (the first `set`) opens: the incoming value says what (a path, `:stdin`,
-    `:stdout`), and the state is the handle. Later `set`s write; `get`
-    reads the next piece and fails at end of input; a new `end` rule runs
-    when the variable's scope ends, and closes. Opening is binding and
-    closing is scope, with no new machinery. An instance of an effectful
-    kind is written with `!` instead of `/` (`@file!in`, beside `@mut/x`),
-    may appear only in `!` words, and an effectful kind's rules must call
-    at least one `!` word, so effects stay visible where they are used.
-    Reading and matching combine: `get @file!in  set "GET " . ?/path`.
-    End of input is failure (handled with `;`); real errors are answers.
-  - Devices pass the get/set criterion because they never see the search:
-    the pure part of a match is decided first, device writes and reads
-    happen after or before it, left to right, and inside an effect word a
-    match must have exactly one answer (or be collapsed with `one` or
-    `every`). A device in an ambiguous position, such as
-    `set @file!out . ?/rest`, is an error the analyzer can catch. Devices
-    are not well-behaved kinds (the lens laws fail, as for `@fifo`).
-  - **Devices must be visible in nested blocks**, found while writing
-    `doc/sketches/grep.two`: a loop needs fresh `?` variables on each
-    iteration, so it is a `{ }` word, which would otherwise lose the
-    device. So `@k!x` instances are visible in every block nested in the
-    one that opened them (and closed when it ends), while `?` variables and
-    pure `@k/x` variables still reset.
-  - `doc/sketches/` has hello, cat, grep and a JSON-RPC (MCP-style) server
-    written this way.
+  - **I/O is built in three layers**, each made only from the one below:
+    1. **Handles are values**: `:stdin`, `:stdout` and `:stderr` for the
+       process's streams, and handles answered by `/io!open`. Variables stay
+       variables; handles can be passed, stored and matched.
+    2. **A few primitive effects** are the only builtins that touch the
+       operating system, and they report errors as data:
+
+       | Builtin | Object in | Answers |
+       |---|---|---|
+       | `/io!open` | `[:read path]`, `[:write path]`, … | `[io:ok handle]` or `[io:error why]` |
+       | `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
+       | `/io!unread` | `[handle c]` | puts the character back for the next read |
+       | `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
+       | `/io!close` | a handle | `[io:ok]` or `[io:error why]` |
+
+       The unit is the character, not the line; bytes would be a parallel
+       set for binary data. Push back lives on the handle, so every reader
+       of a stream sees it.
+    3. **Devices are library code**: effectful custom kinds written in Two
+       out of the builtins (`doc/sketches/io.two`). An effectful kind is
+       written `@!kind`, and an instance `@!kind/name`. Its rules are
+       effect words, and it may leave out rules that make no sense (a
+       static error to use them):
+
+       | Kind | `get` | `set` |
+       |---|---|---|
+       | `@!stdin` | the next character; fails at end of input | pushes the character back, so get-then-set leaves it unchanged (a well-behaved kind) |
+       | `@!stdout`, `@!stderr` | no rule | writes the string; the object passes through |
+
+       `@!lines` is a layer over a handle: `get :stdin  new @!lines/in`
+       reads lines from stdin, and a file opened with `/io!open` is read
+       the same way through its handle.
+  - **`new` is the third verb**: `new`, `set` and `get` are initialize, write
+    and read, the original description of a variable. `new @!k/x` does not
+    match anything: it brings the instance into existence, passing the
+    current object to the kind's `new` rule, which uses it (a handle for
+    `@!lines`) or ignores it (the standard streams). `set` and `get` on an
+    instance that was never initialized are errors, and so is initializing
+    one twice. A kind may also have an **`end` rule**, run when the
+    instance's scope ends.
+  - **Scope**: devices are visible in every block entered while their
+    opening block is running (found while writing `grep.two`: a loop needs
+    fresh `?` variables each iteration, so it is a `{ }` word, which would
+    otherwise lose the device). `?` variables and pure `@k/x` variables
+    still reset at each block.
+  - **`|` inside an effect word** runs every arm (concurrently, with the
+    seed as scheduler). An arm that fails contributes nothing, and the `|`
+    fails only if every arm fails, the same as in pure words, so `|` still
+    does ordinary case analysis there (found while writing `nl.two`).
+    Effects already performed by a failing arm are not undone.
+  - **Devices pass the get/set criterion** because they never see the
+    search: the pure part of a match is decided first, device reads and
+    writes happen before or after it, left to right, and inside an effect
+    word a match must have exactly one answer (or be collapsed with `one`
+    or `every`). A device in an ambiguous position, such as
+    `set @!stdout/out . ?/rest`, is an error the analyzer can catch.
+    Devices other than `@!stdin` are not well-behaved kinds.
+  - `doc/sketches/` has the `io` library and hello, cat, grep, nl and a
+    JSON-RPC (MCP-style) server written this way. The interpreter parses
+    and formats them (`two --fmt`) but does not run them yet.
 - **Signed numbers.** JSON-RPC error codes are negative (`-32700`), and
   numbers are only naturals. Signed widths (`^i32`) are the natural next
   step; matching sums on them stays finite only because widths bound them,

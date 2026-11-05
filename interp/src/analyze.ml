@@ -153,6 +153,7 @@ let rec ctl ctx bound c =
   | Any a -> ctl ctx bound a
   | Group a | One a -> ctl ctx bound a
   | Block a -> ignore (ctl ctx S.empty a); bound
+  | New p -> S.union bound (binds p)
   | Exe r -> (
       let k = word_key r in
       match SMap.find_opt k ctx.prog.words with
@@ -203,6 +204,7 @@ let program (prog : Resolve.program) =
       List.iter
         (fun (name, c) ->
           ignore (ctl { prog; where = k ^ " " ^ name; open_scope = false; stack = [] } S.empty c))
-        [ ("new", r.knew); ("set", r.kset); ("get", r.kget) ])
+        (List.filter_map (fun (n, c) -> Option.map (fun c -> (n, c)) c)
+           [ ("new", r.knew); ("set", r.kset); ("get", r.kget); ("end", r.kend) ]))
     prog.kinds;
   List.rev !found

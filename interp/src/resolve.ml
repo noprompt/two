@@ -10,7 +10,7 @@ module SSet = Set.Make (String)
 
 exception Error of string
 
-type kind = { knew : ctl; kset : ctl; kget : ctl }
+type kind = { knew : ctl option; kset : ctl option; kget : ctl option; kend : ctl option }
 type program = { words : body SMap.t; kinds : kind SMap.t }
 
 let rec ancestors m =
@@ -21,7 +21,7 @@ let show r = (if r.absolute then "/" else "") ^ path_key r.path
 type tables = {
   mutable modules : SSet.t;
   mutable raw_words : (string list * body) SMap.t;
-  mutable raw_kinds : (string list * ctl * ctl * ctl) SMap.t;
+  mutable raw_kinds : (string list * ctl option * ctl option * ctl option * ctl option) SMap.t;
 }
 
 let collect t ~root_kinds decls =
@@ -42,12 +42,12 @@ let collect t ~root_kinds decls =
         let k = word_key { absolute = true; path = m; name = n } in
         if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
         t.raw_words <- SMap.add k (m, b) t.raw_words
-    | DKind (n, a, b, c) ->
+    | DKind (n, a, b, c, d) ->
         if m = [] && not root_kinds then
           raise (Error ("kind @" ^ n ^ " must be inside a module"));
         let k = kind_key { absolute = true; path = m; name = n } in
         if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
-        t.raw_kinds <- SMap.add k (m, a, b, c) t.raw_kinds
+        t.raw_kinds <- SMap.add k (m, a, b, c, d) t.raw_kinds
   in
   List.iter (go []) decls
 
@@ -108,6 +108,7 @@ let rec res_ctl t m c =
   | Group a -> Group (res_ctl t m a)
   | Block a -> Block (res_ctl t m a)
   | Exe r -> Exe (resolve_word t m r)
+  | New p -> New (res_pat t m p)
   | One a -> One (res_ctl t m a)
   | Any a -> Any (res_ctl t m a)
 
@@ -140,8 +141,9 @@ let program ~prelude decls =
   in
   let kinds =
     SMap.map
-      (fun (m, a, b, c) ->
-        { knew = res_ctl t m a; kset = res_ctl t m b; kget = res_ctl t m c })
+      (fun (m, a, b, c, d) ->
+        let r = Option.map (res_ctl t m) in
+        { knew = r a; kset = r b; kget = r c; kend = r d })
       t.raw_kinds
   in
   ({ words; kinds }, t)

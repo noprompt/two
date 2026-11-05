@@ -33,15 +33,18 @@ type ctl =
   | Group of ctl                    (* ( o ) *)
   | Block of ctl                    (* { o } *)
   | Exe of name_ref
+  | New of pat                      (* new p: initialize the custom variables in p *)
   | One of ctl                      (* one o: the first answer, by the seed *)
   | Any of ctl                      (* any ( a | b ): the answers of one arm *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 
+(* Effect words and effectful kinds keep a leading ! in their name:
+   !main, /io!read, @!stdout. *)
 type decl =
   | DModule of string * decl list
   | DWord of string * body
-  | DKind of string * ctl * ctl * ctl   (* new, set, get *)
+  | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
 
 (* Flatten nested uses of the same operator (§3.2). *)
 let mk_op op ps =

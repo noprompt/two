@@ -1,0 +1,65 @@
+io
+{  @!stdin
+   {  new
+      { get :stdin }
+
+      set
+      {  set [?/c ?/h]
+         get [?/h ?/c]
+         exe /io!unread
+         set [/io:ok]
+         get ?/h }
+
+      get
+      {  set ?/h
+         get ?/h
+         exe /io!read
+         set [/io:ok ?/c]
+         get [?/c ?/h] } }
+
+   @!stdout
+   {  new
+      { get :stdout }
+
+      set
+      {  set [?/s ?/h]
+         get [?/h ?/s]
+         exe /io!write
+         set [/io:ok]
+         get ?/h } }
+
+   @!stderr
+   {  new
+      { get :stderr }
+
+      set
+      {  set [?/s ?/h]
+         get [?/h ?/s]
+         exe /io!write
+         set [/io:ok]
+         get ?/h } }
+
+   @!lines
+   {  new
+      { nop "the object is the handle to read from" }
+
+      get
+      {  set ?/h
+         get [?/h ""]
+         exe !line } }
+
+   !line
+   {  nop "[handle line-so-far] → [line handle]; fails at the end of input"
+      set [?/h ?/acc]
+      get ?/h
+      exe /io!read
+      (  set [/io:ok "\n"]
+         get [(?/acc . "\n") ?/h]
+      |  set [/io:ok ?/c]
+         get {?/c} \. {"\n"}
+         get [?/h (?/acc . ?/c)]
+         exe !line
+      |  set [/io:end]
+         get ?/acc
+         set char(?/first) . ?/more
+         get [?/acc ?/h] ) } }

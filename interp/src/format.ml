@@ -12,6 +12,8 @@
 open Syntax
 
 let name_ref sep r =
+  (* an effect word's name carries its own ! *)
+  let sep = if String.length r.name > 0 && r.name.[0] = '!' then "" else sep in
   let path = String.concat "/" r.path in
   if r.absolute then "/" ^ path ^ sep ^ r.name
   else if r.path = [] then sep ^ r.name
@@ -28,7 +30,9 @@ let rec pat p =
        | Min -> "min(" ^ items ps ^ ")"
        | Mul -> String.concat sep (List.map (fun p -> if compound p then "(" ^ pat p ^ ")" else pat p) ps)
        | Add -> String.concat sep (List.map (fun p -> operand (`Pat p)) ps)
-       | Cat | Disj -> String.concat sep (List.map operand (literals ps)))
+       | Cat -> String.concat sep (List.map operand (literals ps))
+       (* Under \. singletons must stay separate: {a} \. {b} is not {a b}. *)
+       | Disj -> String.concat sep (List.map (fun p -> operand (`Pat p)) ps))
   | _ -> atom p
 
 (* Runs of [p] or {p} singletons inside . are printed as one literal. *)
@@ -64,8 +68,9 @@ and operand = function
 and items ps = String.concat " " (List.map item ps)
 
 and compound = function
-  | POp ((Cat | Disj), ps) -> (
+  | POp (Cat, ps) -> (
       match literals ps with [ `List _ ] | [ `Set _ ] -> false | _ -> true)
+  | POp (Disj, _) -> true
   | POp ((Mul | Add), _) -> true
   | _ -> false
 
@@ -129,21 +134,24 @@ and ctl c =
   | Set p -> [ "set " ^ pat p ]
   | Nop p -> [ "nop " ^ pat p ]
   | Exe r -> [ "exe " ^ name_ref "." r ]
+  | New p -> [ "new " ^ pat p ]
   | Group a -> body "(" ")" a
   | Block a -> body "{" "}" a
   | One a -> prefix "one " (ctl a)
   | Any a -> prefix "any " (ctl a)
   | Seq _ | Alt _ | Soft _ -> body "(" ")" c
 
-let rec decl d =
+and word n = if String.length n > 0 && n.[0] = '!' then n else "." ^ n
+
+and decl d =
   match d with
   | DModule (n, ds) -> n :: block ds
-  | DWord (n, BBlock c) -> ("." ^ n) :: body "{" "}" c
-  | DWord (n, BInline c) -> ("." ^ n) :: body "(" ")" c
+  | DWord (n, BBlock c) -> word n :: body "{" "}" c
+  | DWord (n, BInline c) -> word n :: body "(" ")" c
   | DWord (_, BNative _) -> []
-  | DKind (n, a, b, c) ->
-      let rule r c = r :: body "{" "}" c in
-      ("@" ^ n) :: block_lines [ rule "new" a; rule "set" b; rule "get" c ]
+  | DKind (n, a, b, c, d) ->
+      let rule r = function Some c -> r :: body "{" "}" c | None -> [] in
+      ("@" ^ n) :: block_lines [ rule "new" a; rule "set" b; rule "get" c; rule "end" d ]
 
 and block ds = block_lines (List.map decl ds)
 

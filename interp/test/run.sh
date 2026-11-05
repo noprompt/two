@@ -49,6 +49,7 @@ check json-key       '[json:error [1 2] "expected a string key"]' --main json.de
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
 check json-fraction  '[json:error [1 2] "fractions are not supported"]' --main json.decode --input '"1.5"'
 check json-trailing  '[json:error [1 5] "unexpected text after the value"]' --main json.decode --input '"[1] x"'
+check json-bad-escape '[json:error [1 2] "unknown escape"]' --main doc.bad-escape
 check json-escape    '[json:ok "tab\\q"]'      --main json.decode --input '"\"tab\\\\q\""'
 check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode --input '{<"k" [1 2]>}'
 check json-digits    '"18446744073709551615"'                  --main json.encode --input '18446744073709551615'
