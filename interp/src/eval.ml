@@ -149,8 +149,9 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
       chain ordered
   | Block a -> Stream.map (fun (w', _) -> (w', s)) (eval prog a w SMap.empty key)
   | New _ -> raise (Runtime "new is not implemented yet (doc/two.md §11)")
-  | Exe r when String.contains r.name '!' ->
-      raise (Runtime ("effect words are not implemented yet: " ^ word_key r))
+  | Exe r when Resolve.is_effect r.name ->
+      raise (Runtime ("a pure computation reached the effect word " ^ word_key r))
+  | Every a -> eval prog a w s key
   | Exe r ->
       Stream.delay (fun () ->
           match Resolve.SMap.find_opt (word_key r) prog.words with
@@ -191,3 +192,74 @@ and writes prog occs s key =
       in
       Stream.bind_i (eval prog (Block rule) input s (child key 10 0)) (fun j (st, _) ->
           writes prog rest (SMap.add ik st s) (child key 11 j))
+
+(* Effect words (doc/two.md §5.6) run once, committed, one step after
+   another, so each step's answers are a plain list. A step without effects
+   is ordinary search, and must have exactly one answer unless it is wrapped
+   in one or every. | runs every arm (one after another, in seeded order); a
+   failing arm contributes nothing. An empty list is failure, and the last
+   step that failed is remembered for the error message. *)
+
+let last_failure = ref ""
+
+(* Whether a control must run step by step: it calls an effect word, or it
+   uses every, which hands each answer to the rest of the effect word. *)
+let rec effectful = function
+  | Exe r -> Resolve.is_effect r.name
+  | Every _ -> true
+  | Seq (a, b) | Alt (a, b) | Soft (a, b) -> effectful a || effectful b
+  | Group a | Block a | One a | Any a -> effectful a
+  | _ -> false
+
+(* A step, on one line, for error messages. *)
+let show c =
+  let rec items = function Seq (a, b) -> items a @ items b | c -> [ c ] in
+  String.concat "  "
+    (List.map (fun c -> String.concat " " (List.map String.trim (Format.ctl c))) (items c))
+
+let rec run prog c w s key : (Obj.t * sub) list =
+  let fail c = last_failure := show c; [] in
+  match c with
+  | Every a when not (effectful a) ->
+      (* every over a pure search: all of its answers, one after another *)
+      let out = ref [] in
+      Stream.iter (fun x -> out := x :: !out) (eval prog a w s key);
+      (match List.rev !out with [] -> fail c | xs -> xs)
+  | _ when not (effectful c) -> (
+      let out = ref [] in
+      Stream.iter ~limit:2 (fun x -> out := x :: !out) (eval prog c w s key);
+      match List.rev !out with
+      | [] -> fail c
+      | [ x ] -> [ x ]
+      | _ ->
+          raise
+            (Runtime
+               ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
+              ^ show c)))
+  | Seq (a, b) ->
+      List.concat (List.mapi (fun j (w', s') -> run prog b w' s' (child key 2 j)) (run prog a w s (child key 1 0)))
+  | Alt _ ->
+      let rec arms = function Alt (x, y) -> arms x @ arms y | x -> [ x ] in
+      let ordered = Prp.shuffle (child key 13 0) (List.mapi (fun i x -> (i, x)) (arms c)) in
+      List.concat_map (fun (i, x) -> run prog x w s (child key 14 i)) ordered
+  | Soft (a, b) -> ( match run prog a w s (child key 4 0) with [] -> run prog b w s (child key 4 1) | rs -> rs)
+  | Group a | Every a -> run prog a w s key
+  | Block a -> List.map (fun (w', _) -> (w', s)) (run prog a w SMap.empty key)
+  | One a -> ( match run prog a w s (child key 12 0) with r :: _ -> [ r ] | [] -> [])
+  | Any a ->
+      let rec arms = function Alt (x, y) -> arms x @ arms y | x -> [ x ] in
+      let body = match a with Group x -> x | x -> x in
+      let ordered = Prp.shuffle (child key 13 0) (List.mapi (fun i x -> (i, x)) (arms body)) in
+      let rec first = function
+        | [] -> []
+        | (i, x) :: rest -> ( match run prog x w s (child key 14 i) with [] -> first rest | rs -> rs)
+      in
+      first ordered
+  | Exe r -> (
+      match Resolve.SMap.find_opt (word_key r) prog.Resolve.words with
+      | Some (BBlock a) -> run prog (Block a) w s (child key 5 0)
+      | Some (BInline a) -> run prog a w s (child key 5 1)
+      | Some (BNative k) -> (
+          match (Builtins.find k).run w with [] -> fail c | xs -> List.map (fun o -> (o, s)) xs)
+      | None -> raise (Runtime ("unknown word " ^ word_key r)))
+  | _ -> raise (Runtime ("unexpected control in an effect word: " ^ show c))

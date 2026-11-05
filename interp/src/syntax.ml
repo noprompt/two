@@ -36,6 +36,7 @@ type ctl =
   | New of pat                      (* new p: initialize the custom variables in p *)
   | One of ctl                      (* one o: the first answer, by the seed *)
   | Any of ctl                      (* any ( a | b ): the answers of one arm *)
+  | Every of ctl                    (* every o: all answers; in an effect word, the rest runs once per answer *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 

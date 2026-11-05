@@ -1,10 +1,26 @@
 cat
-{  .main
-   {  nop "input: a file name; writes the file, or prints the error"
-      exe /io.read
-      (  set [/io:ok ?/text]
-         get ?/text
-         exe /io.write
-      |  set [/io:error ?/why]
-         get ?/why
-         exe /io.print ) } }
+{  !main
+   {  exe /io!stdin
+      set [/io:ok ?/in]
+      exe /io!stdout
+      set [/io:ok ?/out]
+      get [?/in ?/out]
+      exe !copy
+      get ?/in
+      exe /io!close
+      set [/io:ok]
+      get ?/out
+      exe /io!close
+      set [/io:ok] }
+
+   !copy
+   {  set [?/in ?/out]
+      get ?/in
+      exe /io!read
+      (  set [/io:ok ?/c]
+         get [?/out ?/c]
+         exe /io!write
+         set [/io:ok]
+         get [?/in ?/out]
+         exe !copy
+      |  set [/io:end] ) } }

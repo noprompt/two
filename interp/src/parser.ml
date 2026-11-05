@@ -123,7 +123,7 @@ and items s close =
   go []
 
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one") | LPAREN | LBRACE -> true
+  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one" | "every") | LPAREN | LBRACE -> true
   | _ -> false
 
 let rec control s =
@@ -161,6 +161,7 @@ and atom s =
   | IDENT "all" -> advance s; atom s
   | IDENT "any" -> advance s; Any (atom s)
   | IDENT "one" -> advance s; One (atom s)
+  | IDENT "every" -> advance s; Every (atom s)
   | IDENT "exe" -> (
       advance s;
       match (peek s).tok with
@@ -180,7 +181,7 @@ and atom s =
       Block c
   | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "max"; "min"; "char"; "in" ]
+let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "every"; "max"; "min"; "char"; "in" ]
 
 let rec decls s close =
   let rec go acc =

@@ -23,7 +23,5 @@ traps {
   .unbound    { get ?/typo }
   .twice      { set {?/x} . ?/rest }
   .kinds      { get [1] + [2] }
-  .io         { exe /io.read  set [/io:ok ?/text] }
-  .io-handled { exe /io.read  ( set [/io:ok ?/text] | set [/io:error ?/why] ) }
   .fine       { set [?/a ?/b]  get max(?/a ?/b)  set ?/b }
 }

@@ -72,6 +72,17 @@ let () =
     let word = Resolve.word tables (Parser.parse_word main) in
     where := "";
     let key = Hashtbl.hash ("two", !seed) in
+    if Resolve.is_effect word.name then begin
+      (* An effect word as the entry point: its effects are the output. *)
+      match Eval.run prog (Syntax.Exe word) input_obj Build.SMap.empty key with
+      | [] ->
+          flush stdout;
+          Printf.eprintf "error: %s failed; the last step that failed was:\n    %s\n"
+            (Syntax.word_key word) !Eval.last_failure;
+          exit 1
+      | _ -> flush stdout
+    end
+    else
     Stream.iter ?limit:!first
       (fun (o, _) -> if not !quiet then print_endline (Obj.to_string o))
       (Eval.eval prog (Syntax.Exe word) input_obj Build.SMap.empty key);

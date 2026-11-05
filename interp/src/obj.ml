@@ -12,6 +12,7 @@ type t =
   | Entry of t * t      (* <key value> *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
+  | Handle of int        (* a stream handle: only /io!open makes these *)
 
 (* A string is a view into an array of code points, so slicing shares
    storage and costs nothing. *)
@@ -25,7 +26,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ -> 5
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ -> 5 | Handle _ -> 6
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -85,6 +86,7 @@ let rec compare a b =
   | Num x, Num y -> Z.compare x y
   | Sym x, Sym y -> String.compare x y
   | Str x, Str y -> compare_str x y
+  | Handle x, Handle y -> Stdlib.compare x y
   | List xs, List ys -> compare_list xs ys
   | Entry (k1, v1), Entry (k2, v2) ->
       let c = compare k1 k2 in
@@ -246,6 +248,7 @@ let rec to_string = function
   | Num n -> Z.to_string n
   | Sym s -> s
   | Str v -> quote v
+  | Handle n -> "<handle " ^ string_of_int n ^ ">"
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
   | Entry (k, v) -> "<" ^ to_string k ^ " " ^ to_string v ^ ">"
   | Set xs -> "{" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ "}"

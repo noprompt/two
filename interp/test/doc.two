@@ -26,7 +26,6 @@ doc {
   .pick-big   { get ^u64  set {?/x} \. ?/r  get ?/x }
   .loop       { exe .loop ; get 1 }
   .mut        { get [1 2]  set [@mut/a @mut/a]  get @mut/a }
-  .say        { get [1 2]  exe /io.print  set [?/a ?/b]  get ?/b }
   .lookup     { set [?/k ?/m]  get ?/m  set {[?/k ?/v]} \. ?/rest  get ?/v }
   .pairs-only { set {[?/a ?/b]} \. ?/rest  get [?/a ?/b] }
   .get-entry  { set [?/k ?/m]  get ?/m  set {<?/k ?/v>} \. ?/rest  get ?/v }

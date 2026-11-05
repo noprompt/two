@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 dune build 2>&1 || exit 1
 TWO=./_build/default/bin/main.exe
-FILES="../examples/*.two test/doc.two"
+FILES="../examples/*.two test/doc.two test/effects.two"
 pass=0; fail=0
 
 check() {   # check NAME EXPECTED ARGS...
@@ -84,11 +84,6 @@ check widths         '2'                             --main doc.widths
 check decrement      '2'                             --main doc.decrement
 check_count pick-big 3                               --main doc.pick-big --first 3
 check mut            '2'                             --main doc.mut
-check say            $'[1 2]\n2'                     --main doc.say
-check hello          'hello, world'                  --main hello.main --quiet
-check cat            'meow'                          --main cat.main --quiet --input '"test/meow.txt"'
-check cat-missing    '"no-such-file: No such file or directory"' --main cat.main --quiet --input '"no-such-file"'
-check_count trace    6                               --main hello.trace --quiet
 
 # Indexing (doc/two.md §2): same answers with and without the index...
 same_without_index() {   # same_without_index NAME ARGS...
@@ -173,6 +168,35 @@ check str-index      '"apple"'                       --main doc.str-index
 n=$($TWO $FILES --main doc.str-index --stats --quiet 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL string prefix lookup examined $n elements"; fi
 
+# Effect words (doc/two.md §5.6): programs that read stdin and write stdout.
+effect() {   # effect NAME EXPECTED STDIN ARGS...
+  local name="$1" expected="$2" input="$3"; shift 3
+  local got
+  got=$(printf '%s' "$input" | timeout 20 $TWO $FILES "$@" 2>&1)
+  if [ "$got" == "$expected" ]; then pass=$((pass+1)); else
+    fail=$((fail+1)); echo "FAIL $name"; echo "  want: $expected"; echo "  got:  $got"; fi
+}
+effect hello      'hello, world'          ''                          --main hello!main
+effect cat        $'héllo\nwörld'          $'héllo\nwörld\n'           --main cat!main
+effect grep       $'apple pie\npineapple apple' $'apple pie\nbanana\npineapple apple\n' --main grep!main --input '"apple"'
+printf 'one\ntwo\n' > test/two-lines.txt
+effect nl         $'1  one\n2  two'        ''                          --main nl!main --input '"test/two-lines.txt"'
+effect nl-missing 'nl: no-such-file: No such file or directory' '' --main nl!main --input '"no-such-file"'
+got=$(printf '%s\n' '{"jsonrpc": "2.0", "method": "notifications/initialized"}' \
+  '{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 2, "b": 40}}}' \
+  | timeout 20 $TWO $FILES --main mcp!main)
+if [ "$(echo "$got" | wc -l)" -eq 1 ] && echo "$got" | grep -q '"id": 3' && echo "$got" | grep -q '"text": "42"'; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp: $got"; fi
+n=$(timeout 20 $TWO $FILES --main trace!main | sort -u | wc -l)
+if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
+effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or every ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
+effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [/io:ok]' '' --main effects!fails
+effect any-arm    $'b' '' --main effects!case
+got=$(timeout 20 $TWO test/pure-calls-effect.two --main bad.x 2>&1)
+if [ "$got" == "error: the pure word bad.x calls the effect word io.!print; make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL pure calls effect: $got"; fi
+got=$(timeout 20 $TWO test/effect-without-effect.two --main bad!x 2>&1)
+if [ "$got" == "error: the effect word bad.!x calls no effect word; make it a pure word (.x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect without effect: $got"; fi
+
 # The soft cut cannot see past a left arm that recurses forever.
 if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then
   fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi
@@ -193,10 +217,10 @@ done
 # The analyzer finds every trap we hit, and nothing in the examples
 # (patterns.two deliberately contains four programs that fail).
 out=$($TWO --check test/traps.two)
-for w in softcut reuse loop flounder unbound twice kinds io; do
+for w in softcut reuse loop flounder unbound twice kinds; do
   if echo "$out" | grep -q "^traps.$w:"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check misses traps.$w"; fi
 done
-for w in io-handled fine; do
+for w in fine; do
   if echo "$out" | grep -q "^traps.$w:"; then fail=$((fail+1)); echo "FAIL --check wrongly flags traps.$w"; else pass=$((pass+1)); fi
 done
 n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)

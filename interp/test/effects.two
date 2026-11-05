@@ -1,0 +1,21 @@
+effects
+{  !ambiguous
+   {  get "ab"
+      set ?/a . ?/b
+      exe /io!stdout }
+
+   !fails
+   {  exe /io!stdout
+      set [/io:ok ?/out]
+      get [?/out 42]
+      exe /io!write
+      set [/io:ok] }
+
+   !case
+   {  exe /io!stdout
+      set [/io:ok ?/out]
+      get [?/out "b\n"]
+      (  set [?/h "a\n"]
+         exe /io!write
+      |  set [?/h "b\n"]
+         exe /io!write ) } }

@@ -59,7 +59,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
 | `src/format.ml` | the formatter (`--fmt`) |
 | `src/analyze.ml` | the analyzer (`--check`) |
-| `src/builtins.ml` | builtin words (`io.print`, `io.write`, `io.read`, §5.6) |
+| `src/builtins.ml` | the native `io` module: handles and effect words (`/io!open`, `!read`, `!write`, …, §5.6) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across
@@ -85,6 +85,19 @@ sets, or numbers) fails at once against an object of another kind.
 **Custom variables** are replaced by fresh `?` variables before matching or
 building, and their rules then run left to right as blocks (§5.3).
 
+## Effect words
+
+A pure word runs as a lazy stream of answers. An effect word (`!word`) runs
+once, committed: `run` in `src/eval.ml` evaluates it step by step into a
+plain list of results. A step without effects is ordinary search and must
+have exactly one answer (otherwise an error names the step), unless it is
+wrapped in `one` or `every`. `|` runs every arm, one after another in
+seeded order, and a failing arm contributes nothing. An unhandled failure
+ends the program with an error naming the last step that failed. The
+resolver rejects pure words that call effect words and effect words that
+call none. Effect programs recurse once per character or line they read,
+so very large inputs need a large stack (`ulimit -s`).
+
 ## Quantifiers, `*`, `max` and `min`
 
 `*` multiplies; matching enumerates ordered factorizations (divisors found
@@ -107,8 +120,8 @@ function, so `max (` with a space is not the same thing.
   enclosing width, or 64 bits when none is written; `min(…)` uses each
   free operand's width as its upper bound.
 - **Strings** are their own kind: Unicode code points, stored as a view
-  into an array so that slicing shares storage. Source files, `io.read` and
-  `io.write` use UTF-8.
+  into an array so that slicing shares storage. Source files and the `io`
+  module use UTF-8.
 - **Entry point:** a word given with `--main`.
 - **Precedence:** sequencing binds tighter than `|` and `;`; mixing `|` and
   `;` needs parentheses.

@@ -139,6 +139,7 @@ and ctl c =
   | Block a -> body "{" "}" a
   | One a -> prefix "one " (ctl a)
   | Any a -> prefix "any " (ctl a)
+  | Every a -> prefix "every " (ctl a)
   | Seq _ | Alt _ | Soft _ -> body "(" ")" c
 
 and word n = if String.length n > 0 && n.[0] = '!' then n else "." ^ n

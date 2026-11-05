@@ -42,7 +42,7 @@ let rec syms = function
 let rec ctl_syms = function
   | Set p | Get p -> syms p
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> ctl_syms a @ ctl_syms b
-  | Group a | Block a | One a | Any a -> ctl_syms a
+  | Group a | Block a | One a | Any a | Every a -> ctl_syms a
   | _ -> []
 
 (* Variables a control reads before binding them itself (in get, and in
@@ -53,7 +53,7 @@ let rec reads bound c =
   | Set p -> S.diff (needs p) (S.union bound (binds p))
   | Seq (a, b) -> S.union (reads bound a) (reads (S.union bound (after bound a)) b)
   | Alt (a, b) | Soft (a, b) -> S.union (reads bound a) (reads bound b)
-  | Group a | One a | Any a -> reads bound a
+  | Group a | One a | Any a | Every a -> reads bound a
   | _ -> S.empty
 
 (* Variables definitely bound after a control (no warnings). *)
@@ -62,7 +62,7 @@ and after bound c =
   | Set p -> S.union bound (binds p)
   | Seq (a, b) -> after (after bound a) b
   | Alt (a, b) | Soft (a, b) -> S.inter (after bound a) (after bound b)
-  | Group a | One a | Any a -> after bound a
+  | Group a | One a | Any a | Every a -> after bound a
   | _ -> bound
 
 let compound = function PVar _ | PNum _ | PSym _ | PStr _ | PType _ | PNil | PEmpty -> false | _ -> true
@@ -128,12 +128,6 @@ let rec ctl ctx bound c =
       let rec go bound = function
         | [] -> bound
         | x :: rest ->
-            (match (x, rest) with
-             | Exe r, next :: _ when word_key r = "io.read" ->
-                 let ss = ctl_syms next in
-                 if List.mem "io:ok" ss && not (List.mem "io:error" ss) then
-                   warn ctx next "io.read can answer [io:error …], which this match never handles"
-             | _ -> ());
             go (ctl ctx bound x) rest
       in
       go bound xs
@@ -151,7 +145,7 @@ let rec ctl ctx bound c =
       let results = List.map (ctl ctx bound) (arms c) in
       List.fold_left S.inter (List.hd results) (List.tl results)
   | Any a -> ctl ctx bound a
-  | Group a | One a -> ctl ctx bound a
+  | Group a | One a | Every a -> ctl ctx bound a
   | Block a -> ignore (ctl ctx S.empty a); bound
   | New p -> S.union bound (binds p)
   | Exe r -> (
@@ -168,13 +162,13 @@ let rec ctl ctx bound c =
 let rec calls k = function
   | Exe r -> word_key r = k
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> calls k a || calls k b
-  | Group a | One a | Any a -> calls k a
+  | Group a | One a | Any a | Every a -> calls k a
   | _ -> false
 
 let rec sets = function
   | Set p -> binds p
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> S.union (sets a) (sets b)
-  | Group a | One a | Any a -> sets a
+  | Group a | One a | Any a | Every a -> sets a
   | _ -> S.empty
 
 let program (prog : Resolve.program) =

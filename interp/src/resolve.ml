@@ -111,6 +111,41 @@ let rec res_ctl t m c =
   | New p -> New (res_pat t m p)
   | One a -> One (res_ctl t m a)
   | Any a -> Any (res_ctl t m a)
+  | Every a -> Every (res_ctl t m a)
+
+let is_effect name = String.length name > 0 && name.[0] = '!'
+
+let rec effect_calls = function
+  | Exe r when is_effect r.name -> [ word_key r ]
+  | Seq (a, b) | Alt (a, b) | Soft (a, b) -> effect_calls a @ effect_calls b
+  | Group a | Block a | One a | Any a | Every a -> effect_calls a
+  | _ -> []
+
+(* ! is honest both ways: a pure word calls no effect word, and an effect
+   word calls at least one (doc/two.md §5.6). *)
+let check_effects words kinds =
+  SMap.iter
+    (fun k b ->
+      let name = match String.rindex_opt k '.' with Some i -> String.sub k (i + 1) (String.length k - i - 1) | None -> k in
+      match b with
+      | BBlock c | BInline c -> (
+          match (is_effect name, effect_calls c) with
+          | false, e :: _ -> raise (Error (Printf.sprintf "the pure word %s calls the effect word %s; make it an effect word (!%s)" k e name))
+          | true, [] -> raise (Error (Printf.sprintf "the effect word %s calls no effect word; make it a pure word (.%s)" k (String.sub name 1 (String.length name - 1))))
+          | _ -> ())
+      | BNative _ -> ())
+    words;
+  SMap.iter
+    (fun k r ->
+      List.iter
+        (function
+          | Some c -> (
+              match effect_calls c with
+              | e :: _ -> raise (Error (Printf.sprintf "a rule of the kind %s calls the effect word %s; custom variables are pure" k e))
+              | [] -> ())
+          | None -> ())
+        [ r.knew; r.kset; r.kget; r.kend ])
+    kinds
 
 let check_top decls =
   List.iter
@@ -146,6 +181,7 @@ let program ~prelude decls =
         { knew = r a; kset = r b; kget = r c; kend = r d })
       t.raw_kinds
   in
+  check_effects words kinds;
   ({ words; kinds }, t)
 
 (* Resolve something written at the top level, such as the input object or

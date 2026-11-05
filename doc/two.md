@@ -852,53 +852,94 @@ Groups nest the same way. A body with a single control stays on one line:
 `.f { get 1 }`. Compound items inside a literal are parenthesised, as in
 `[?/l (?/c . 1) ?/r]`, so the items are easy to tell apart.
 
-### 5.6 Builtins
+### 5.6 Effect words and `io`
 
-Some words are provided by the implementation. They live in root-level
-modules, are called like any other word (`exe /io.print`, or `exe io.print`,
-which reaches the root by the usual lookup), and cannot be redefined:
-declaring a module with a builtin module's name is an error.
+Effects happen in one place. There are two kinds of word:
 
-A builtin takes the current object and produces answers, like any control:
-none (failure), one, or several.
+| | `.word`: pure | `!word`: effect |
+|---|---|---|
+| may call effect words (`/io!write`, …) | no | yes, and must call at least one |
+| how it runs | search: every answer, fair, seeded | once, committed, one step after another |
 
-| Word | Behaviour |
-|---|---|
-| `io.print` | prints the object and passes it through |
-| `io.write` | writes a string as UTF-8 and passes it through; fails on anything else |
-| `io.read` | given a file name, answers `[io:ok contents]` (a string) or `[io:error reason]` |
+Both rules are static: `!` is honest both ways, so a pure word never hides
+an effect and an effect word never claims one it doesn't have. The
+interpreter rejects a program that breaks either rule. The separator in a
+name says what it is: `/io.read` would be a pure word, `/io:read` is a
+symbol, and `/io!read` is an effect word, so an effect is visible wherever
+it is called. A module may have both `.name` and `!name`.
 
-**Errors are answers, not failures.** Failure already means "this does not
-hold here". An error means the call happened and the result is bad news, so
-it is returned as data, tagged with a symbol owned by the builtin's module.
-Success is tagged too, so both cases are matched the same way, and handling
-an error is ordinary case analysis:
+**Running an effect word.**
+
+- **A step without effects** (a `get`, a `set`, a call to a pure word) is
+  ordinary search, and must have **exactly one answer**. A step with several
+  answers is an error that names the step, unless it is wrapped in
+  **`one ( … )`** (the first answer, in seeded order) or **`every ( … )`**
+  (the rest of the effect word runs once for each answer, in order, as in
+  Icon). So effects never depend on search order and never happen on a
+  branch that later fails.
+- **`|`** runs every arm. An arm that fails contributes nothing, and the
+  `|` fails only if every arm fails, so `|` does ordinary case analysis.
+  The interpreter runs the arms one after another in seeded order;
+  concurrency, with the seed as scheduler, is planned (§11). Effects
+  already performed by a failing arm are not undone.
+- **`;`** is the fallback, as everywhere.
+- **Failure** that nothing handles ends the program with an error naming
+  the last step that failed, so a failure is never silent.
+- **The entry point** may be an effect word (`two FILES --main hello!main`);
+  then its effects are the output. A pure entry point prints its answers.
+
+**The `io` module** is native. Names and handles are different things: the
+process streams (`/io:stdin`, `/io:stdout`, `/io:stderr`) and paths are
+names, and only opening makes a handle, an object of its own kind that no
+pattern can construct, so code can only use streams it was given. Every
+`io` word reports errors as data and never fails:
+
+| Word | Object in | Answers |
+|---|---|---|
+| `/io!open` | `[/io:read name]`, `[/io:write name]`, `[/io:append name]` | `[io:ok handle]` or `[io:error why]` |
+| `/io!stdin`, `/io!stdout`, `/io!stderr` | anything | `[io:ok handle]` for the process stream |
+| `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
+| `/io!unread` | `[handle c]` | `[io:ok]`: the next read returns `c` again |
+| `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
+| `/io!flush` | a handle | `[io:ok]` or `[io:error why]` |
+| `/io!close` | a handle | flushes, then `[io:ok]` or `[io:error why]`; closing twice is harmless |
+| `/io!print` | anything | prints the object and passes it through (for debugging) |
+
+The unit is the character (text is UTF-8); lines and the like are ordinary
+library words over handles (`examples/lines.two`). Push back belongs to the
+underlying stream. Whoever opens a handle closes it, explicitly. A step
+such as `set [/io:ok]` after each call asserts success: an error answer
+doesn't match, so it becomes a failure, and an unhandled failure is an
+error.
 
 ```
-exe /io.read
-( set [/io:ok ?/text]    get ?/text  exe /io.write
-| set [/io:error ?/why]  get ?/why   exe /io.print )
+cat
+{  !main
+   {  exe /io!stdin
+      set [/io:ok ?/in]
+      exe /io!stdout
+      set [/io:ok ?/out]
+      get [?/in ?/out]
+      exe !copy
+      … }
+
+   !copy
+   {  set [?/in ?/out]
+      get ?/in
+      exe /io!read
+      (  set [/io:ok ?/c]
+         get [?/out ?/c]
+         exe /io!write
+         set [/io:ok]
+         get [?/in ?/out]
+         exe !copy
+      |  set [/io:end] ) } }
 ```
 
-The risk is a caller that matches only the success shape: the error answer
-then fails to match, and the error silently becomes "no answer". An
-analyzer should warn when a word that can answer `io:error` is followed by
-a `set` that does not handle it, and a runner can report top-level answers
-that are errors.
-
-**Effects and search.** An effect happens when the search reaches the call,
-once for every branch that reaches it, including branches that fail later.
-Effects are not undone. Their order follows the search order, so although
-the seed never changes the *answers*, it does change the order in which
-*effects* happen. The reference semantics (§6) treats a builtin as its
-answers and ignores its effects.
-
-```
-hello { .trace { get {1 2 3}  exe sets.permutations  exe io.print } }
-```
-
-prints all six permutations, in an order set by the seed.
-
+Handles travel in the object, so a read loop is an ordinary `{ }` word
+with fresh `?` variables on every iteration. `examples/` has `hello`,
+`cat`, `grep` (where `one ( … )` collapses a search with several answers
+before writing), `nl`, `trace` (`every`) and a JSON-RPC (MCP-style) server.
 
 ### 5.7 The analyzer
 
@@ -1334,109 +1375,25 @@ giving 8. The total is 56.
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, and deciding equality between
   two descriptions.
-- **Builtins.** Which ones to provide, and how effects should interact with
-  search: allowed anywhere (as now), only where a control has exactly one
-  answer, or collected and performed at the end.
-- **Effects in a dedicated place** (the preferred direction). Two kinds of
-  word: pure words (`.word`), which search as now, and effect words
-  (`!word`), which run once, committed, one step after another, and may
-  call builtins such as `/io!read` and `/io!print`. The separator in a name
-  says what it is: `/io.read` a pure word, `/io:read` a symbol, `/io!read`
-  an effect word, so an effect is visible wherever it is called.
-  - A pure word's body may not call an effect word, and an effect word's
-    body must call at least one (otherwise it is a pure word with the wrong
-    sigil). Both are static, syntactic checks, so `!` is honest in both
-    directions: no hidden effects, and no false ones. Effectfulness spreads
-    upwards from the builtins to `!main`.
-  - A module may have both `.name` and `!name`; they are different words.
-  - An effect word calling a pure word must collapse its answers: `one`
-    (the first, in seeded order), `every` (the rest of the effect word once
-    per answer, in sequence, as in Icon), or else exactly one answer is
-    required and anything else is an error.
-  - Failure inside an effect word is an error unless handled with `;`.
-  - The entry point is an effect word.
-  - Then effects never depend on the search order, never happen on a branch
-    that later fails, and the seed only ever orders answers.
-  - `|` is allowed in effect words and means **structured concurrency**: both
-    arms run, and the word continues once both have finished. The seed is
-    the scheduler, so a given seed always gives the same interleaving and
-    concurrent programs are replayable (deterministic simulation testing).
-    What follows a `|` runs once per arm's result, so usually the results
-    are joined first. Effects are never undone (see below for failing
-    arms).
-  - **Testing by swapping `io`**: every effect goes through a named builtin,
-    so a run can replace the `io` module with an ordinary Two module that
-    reads from fixed values and records writes (effect handlers, at the
-    module level). With the seed as scheduler, I/O programs can be tested
-    deterministically, concurrency included.
-  - **The base for I/O** is handles, a few primitive builtins, and effect
-    words. Nothing else, until the base has proved itself.
-    1. **Names and handles are different things.** The process streams
-       and paths are *names*; only `/io!open` makes *handles*, for files and
-       process streams alike. The stream names and modes are `io`'s own
-       symbols, so outside `io` they are written in full:
-       `get [/io:read /io:stdin]  exe /io!open` (inside `io`, plain `:read`
-       and `:stdin` mean the same symbols).
-       A handle is its own kind of object, which patterns can match but not
-       construct, so handles can't be forged: code can only use streams it
-       was given. A wrong mode, such as `[:write :stdin]`, is an
-       `[io:error …]`, and swapping `io` for a test covers the process
-       streams too.
-    2. **A few primitive effects** are the only builtins that touch the
-       operating system, and they report errors as data:
-
-       | Builtin | Object in | Answers |
-       |---|---|---|
-       | `/io!open` | `[/io:read name]`, `[/io:write name]`, …, where a name is a path or `/io:stdin`, `/io:stdout`, `/io:stderr` | `[io:ok handle]` or `[io:error why]` |
-       | `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
-       | `/io!unread` | `[handle c]` | puts the character back for the next read |
-       | `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
-       | `/io!flush` | a handle | `[io:ok]` or `[io:error why]` |
-       | `/io!close` | a handle | flushes first, then `[io:ok]` or `[io:error why]`; closing twice is harmless |
-
-       The unit is the character, not the line; bytes would be a parallel
-       set for binary data. Push back belongs to the underlying stream, so
-       two handles to the same stream see the same position. Write errors
-       often appear only at flush or close, which is why those report errors
-       as data too.
-    3. **Everything else is ordinary words**, written in Two over the
-       primitives and **passing handles in the object**. That includes the
-       conveniences for the process streams, which make `io` a module that
-       is partly native and partly Two (`doc/sketches/io.two`):
-
-       ```
-       io
-       {  !stdout
-          {  get [:write :stdout]
-             exe !open }
-          … }
-       ```
-
-       Each passes on `!open`'s answer unchanged, so errors stay data:
-       `exe /io!stdout  set [/io:ok ?/out]`. Reading a line is
-       a library word (`/lines!read`, in `doc/sketches/lines.two`), not a
-       device. Because handles travel in the object, a read loop is an
-       ordinary `{ }` word with fresh `?` variables on every iteration, and
-       no special scoping rule is needed.
-    4. **Whoever opens a handle closes it**, explicitly, with `/io!close`.
-       Closing is never implicit, so a failed close is always an answer that
-       can be handled.
-  - **`|` inside an effect word** runs every arm (concurrently, with the
-    seed as scheduler). An arm that fails contributes nothing, and the `|`
-    fails only if every arm fails, the same as in pure words, so `|` still
-    does ordinary case analysis there (found while writing `nl.two`).
-    Effects already performed by a failing arm are not undone.
+- **Effects, still open** (effect words and `io` are in §5.6):
+  - **Concurrency.** `|` in an effect word should run its arms
+    concurrently, with the seed as the scheduler, so a given seed always
+    gives the same interleaving and concurrent programs are replayable
+    (deterministic simulation testing). Today the arms run one after another
+    in seeded order.
+  - **Testing by swapping `io`.** Every effect goes through a named `io`
+    word, so a run could replace `io` with a Two module that reads from
+    fixed values and records writes (effect handlers, at the module level).
   - **Later, maybe: devices.** Conveniences explored and deliberately set
-    aside until the base exists: effectful custom kinds (`@!kind/name`) such
-    as `@!stdin` and `@!stdout`; `new` as a third verb (initialize, beside
-    write and read); an `end` rule run when a variable's scope ends, for
-    closing automatically; and devices staying visible in nested blocks.
-    Devices would pass the get/set criterion (they never see the search:
-    the match is decided first, and in an effect word it must have one
-    answer), but they need more machinery than the base should have.
-  - `doc/sketches/` has hello, cat, grep, nl and a JSON-RPC (MCP-style)
-    server written on the base alone. The interpreter parses and formats
-    them (`two --fmt`) but does not run them yet.
+    aside until the base has proved itself: effectful custom kinds
+    (`@!kind/name`) such as `@!stdin` and `@!stdout`; `new` as a third verb
+    (initialize, beside write and read); an `end` rule run when a variable's
+    scope ends, for closing automatically; and devices staying visible in
+    nested blocks. Devices would pass the get/set criterion (they never see
+    the search: the match is decided first, and in an effect word it must
+    have one answer), but they need more machinery than the base should
+    have. The interpreter parses `new`, `@!kind/name` and `end` rules but
+    does not run them.
 - **Signed numbers.** JSON-RPC error codes are negative (`-32700`), and
   numbers are only naturals. Signed widths (`^i32`) are the natural next
   step; matching sums on them stays finite only because widths bound them,

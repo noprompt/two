@@ -50,9 +50,22 @@ not inside any module.
 | | `[3 9 4 1]` → `top.top-two` | `[9 4]` |
 | `patterns.two` | (one word per row of `doc/patterns.md`) | see `doc/patterns.md` |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
-| `hello.two` | `hello.main --quiet` | writes `hello, world` |
-| `cat.two` | `"some-file"` → `cat.main --quiet` | writes the file, or prints `[io:error …]`'s reason |
-| | `hello.trace --quiet` | prints the 6 permutations as the search reaches them |
+| `hello.two` | `--main hello!main` | writes `hello, world` |
+| `cat.two` | stdin → `--main cat!main` | copies stdin to stdout, character by character |
+| `grep.two` | stdin, `"apple"` → `--main grep!main` | writes the lines containing `apple`; a line containing it twice is written once (`one`) |
+| `nl.two` | `"some-file"` → `--main nl!main` | writes the file's lines numbered, or `nl: …` on stderr |
+| `trace.two` | `--main trace!main` | prints the 6 permutations of `{1 2 3}` (`every`) |
+| `mcp.two` | JSON-RPC lines on stdin → `--main mcp!main` | answers `initialize`, `tools/list` and `tools/call` (`add`); notifications get no reply |
+| `lines.two` | (a library) | `/lines!read` reads a line from a handle; `/lines!write` writes text |
+
+## Effect words
+
+`hello`, `cat`, `grep`, `nl`, `trace` and `mcp` are effect programs
+(`doc/two.md` §5.6): their entry point is an effect word, and they do I/O
+through the native `io` module with handles passed around in the object.
+`mcp.two` doesn't yet answer unknown methods or malformed JSON, because
+those error responses need negative codes (`-32601`, `-32700`) and numbers
+are only naturals for now.
 
 ## The JSON codec
 
@@ -100,7 +113,7 @@ Writing it showed:
 `two --check examples/*.two` reports no warnings except the four programs in
 `patterns.two` that fail on purpose. The traps listed below (the `;`
 precedence, reused variables, `?` variables in `( )` loops, floundering,
-`.` where `\.` was meant, unhandled `io:error`) are all reported by it;
+`.` where `\.` was meant) are all reported by it;
 `interp/test/traps.two` holds the original buggy versions.
 
 ## How it feels
