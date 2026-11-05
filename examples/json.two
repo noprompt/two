@@ -85,19 +85,9 @@ json
    {  (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
          get [:ok ?/acc [?/l (?/c + 1) ?/r]]
       |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
-         get ?/e
-         (  set 34
-            get ?/acc . "\""
-         |  set 92
-            get ?/acc . "\\"
-         |  set 47
-            get ?/acc . "/"
-         |  set 110
-            get ?/acc . "\n"
-         |  set 116
-            get ?/acc . "\t"
-         |  set 114
-            get ?/acc . "\r" )
+         get {<34 "\""> <92 "\\"> <47 "/"> <110 "\n"> <116 "\t"> <114 "\r">}
+         set {<?/e ?/out>} \. ?/others
+         get ?/acc . ?/out
          set ?/acc2
          get [?/l (?/c + 2) ?/r ?/acc2 ?/start]
          exe .string
