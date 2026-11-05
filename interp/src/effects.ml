@@ -378,7 +378,25 @@ let bind f sts = List.concat_map f sts
 
 let lenient = ref false
 
+(* in(S) where S is a set of single characters: one character, whose code
+   point lies in this range *)
+let char_range = function
+  | PCharset n ->
+      let ivs = Obj.charset_intervals n in
+      Some (Z.of_int (List.fold_left (fun m (a, _) -> min m a) max_int ivs), Z.of_int (List.fold_left (fun m (_, b) -> max m b) 0 ivs))
+  | q -> (
+      let rec singles = function
+        | PSet1 (PStr [| c |]) -> Some [ c ]
+        | POp (Cat, qs) ->
+            List.fold_left (fun acc q -> match (acc, singles q) with Some a, Some b -> Some (a @ b) | _ -> None) (Some []) qs
+        | _ -> None
+      in
+      match singles q with
+      | Some (_ :: _ as cs) -> Some (Z.of_int (List.fold_left min max_int cs), Z.of_int (List.fold_left max 0 cs))
+      | _ -> None)
+
 let rec pkind = function
+  | PIn q when char_range q <> None -> Some `Str
   | PNum _ | PWidth _ | POp ((Add | Mul | Max | Min), _) -> Some `Num
   | PStr _ | PChar _ -> Some `Str
   | PNil | PList1 _ -> Some `List
@@ -507,6 +525,10 @@ and am p t st : st list =
               bind (fun st -> bind (am vp b) (am kp a st)) (unify_st st v (Entry (a, b))))
             (refine_st st v { none with entry = true })
       | _ -> [])
+  | PIn s when char_range s <> None ->
+      (* a character from a known set: a string whose code points lie in its range *)
+      let lo, hi = Option.get (char_range s) in
+      refine_st st t { none with str = true; chars = Some (lo, hi) }
   | PIn s -> (
       match build s st with
       | [] -> [ st ] (* the set is bound later in the pattern: the check waits; no constraint *)
@@ -605,6 +627,7 @@ and am_seq k ps t st =
   let rec classify = function
     | PStr a -> List.map (fun c -> `Lit (Num (Z.of_int c))) (Array.to_list a)
     | PChar q | PList1 q -> [ `Pat q ]
+    | PIn q when k = KStr && char_range q <> None -> [ `Range (Option.get (char_range q)) ]
     | PNil -> []
     | POp (Cat, qs) -> List.concat_map classify qs
     | q -> [ `Flex q ]
@@ -625,7 +648,10 @@ and am_seq k ps t st =
   in
   let atom f a st =
     let sts = if k = KStr then refine_st st a code_point else [ st ] in
-    match f with `Lit c -> bind (fun st -> unify_st st c a) sts | `Pat q -> bind (am q a) sts
+    match f with
+    | `Lit c -> bind (fun st -> unify_st st c a) sts
+    | `Pat q -> bind (am q a) sts
+    | `Range (lo, hi) -> bind (fun st -> refine_st st a (only_num lo hi)) sts
   in
   (* take one atom from the front (or back) of a run *)
   let rec take rev ss st =
@@ -658,7 +684,7 @@ and am_seq k ps t st =
   in
   let rec ends rev pcs ss st =
     match pcs with
-    | ((`Lit _ | `Pat _) as f) :: rest ->
+    | ((`Lit _ | `Pat _ | `Range _) as f) :: rest ->
         bind (fun (a, ss, st) -> bind (fun st -> ends rev rest ss st) (atom f a st)) (take rev ss st)
     | _ -> if rev then middle (List.rev pcs) ss st else ends true (List.rev pcs) ss st
   and middle pcs ss st =
@@ -676,7 +702,7 @@ and am_seq k ps t st =
               (fun st ->
                 match pc with
                 | `Flex q -> let st, v = fresh_st st (kind_shape k) in am q v st
-                | (`Lit _ | `Pat _) as f -> (
+                | (`Lit _ | `Pat _ | `Range _) as f -> (
                     match atoms with
                     | Some az -> bind (fun a -> atom f a st) az
                     | None -> let st, a = fresh_st st (atom_shape k) in atom f a st))

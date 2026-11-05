@@ -13,15 +13,10 @@
       |  set [?/l ?/c (char(?/ch) . ?/r)]
          get [:error [?/l ?/c] "unexpected text after the value"] ) ) }
 
-/// [line column rest] with leading whitespace skipped
+/// [line column rest] with leading whitespace skipped; JSON's whitespace is
+/// narrower than ^space, and a newline starts a new line
 .ws
-{  (  set [?/l ?/c (" " . ?/r)]
-      get [?/l (?/c + 1) ?/r]
-      exe .ws
-   |  set [?/l ?/c ("\t" . ?/r)]
-      get [?/l (?/c + 1) ?/r]
-      exe .ws
-   |  set [?/l ?/c ("\r" . ?/r)]
+{  (  set [?/l ?/c (in({" " "\t" "\r"}) . ?/r)]
       get [?/l (?/c + 1) ?/r]
       exe .ws
    |  set [?/l ?/c ("\n" . ?/r)]
@@ -49,16 +44,14 @@
          exe .object
       |  set [?/l ?/c (char(?/ch) . ?/r)]
          get ?/ch
-         set 48 + ?/d
-         get max(?/d 9)
-         set 9
+         exe .digit
+         set ?/d
          get [?/l (?/c + 1) ?/r ?/d]
          exe .number
       |  set [?/l ?/c ("-" . char(?/ch) . ?/r)]
          get ?/ch
-         set 48 + ?/d
-         get max(?/d 9)
-         set 9
+         exe .digit
+         set ?/d
          get [?/l (?/c + 2) ?/r ?/d]
          exe .number
          exe .negate )
@@ -78,13 +71,21 @@
 |  set [:error ?/at ?/msg]
    get [:error ?/at ?/msg] }
 
+/// a code point → the value of the digit it is; fails for anything else
+.digit
+{  set ?/ch
+   get char(?/ch)
+   set in(^digit)
+   get ?/ch
+   set 48 + ?/d
+   get ?/d }
+
 /// [line column rest value-so-far]
 .number
 {  (  set [?/l ?/c (char(?/ch) . ?/r) ?/acc]
       get ?/ch
-      set 48 + ?/d
-      get max(?/d 9)
-      set 9
+      exe .digit
+      set ?/d
       get [?/l (?/c + 1) ?/r (10 * ?/acc + ?/d)]
       exe .number
    |  set [?/l ?/c ("." . ?/r) ?/acc]
@@ -101,14 +102,14 @@
 {  (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
       get [:ok ?/acc [?/l (?/c + 1) ?/r]]
    |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
-      get {<34 "\""> <92 "\\"> <47 "/"> <110 "\n"> <116 "\t"> <114 "\r">}
-      set {<?/e ?/out>} \. ?/others
+      get {<"\"" "\""> <"\\" "\\"> <"/" "/"> <"n" "\n"> <"t" "\t"> <"r" "\r">}
+      set {<char(?/e) ?/out>} \. ?/others
       get ?/acc . ?/out
       set ?/acc2
       get [?/l (?/c + 2) ?/r ?/acc2 ?/start]
       exe .string
    |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
-      get {?/ch} \. {34 92}
+      get {char(?/ch)} \. {"\"" "\\"}
       get max(?/ch 32)
       set ?/ch
       get [?/l (?/c + 1) ?/r (?/acc . char(?/ch)) ?/start]
@@ -116,7 +117,7 @@
 ;  (  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
       get [:error [?/l ?/c] "unknown escape"]
    |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
-      get {?/ch} \. {92}
+      get {char(?/ch)} \. {"\\"}
       get [:error [?/l ?/c] "control character in string"]
    |  set [?/l ?/c "\\" ?/acc ?/start]
       get [:error ?/start "unterminated string"]
@@ -322,7 +323,7 @@
    set ?/e
    get "\\r" . ?/e
 |  set char(?/ch) . ?/r
-   get {?/ch} \. {9 10 13 34 92}
+   get {char(?/ch)} \. {"\t" "\n" "\r" "\"" "\\"}
    get ?/r
    exe .escape
    set ?/e
