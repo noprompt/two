@@ -95,6 +95,14 @@ Writing it showed:
   lists of character codes it took 0.6 s; real strings slice without
   copying. Building a string one character at a time still copies.
 
+## Checking
+
+`two --check examples/*.two` reports no warnings except the four programs in
+`patterns.two` that fail on purpose. The traps listed below (the `;`
+precedence, reused variables, `?` variables in `( )` loops, floundering,
+`.` where `\.` was meant, unhandled `io:error`) are all reported by it;
+`interp/test/traps.two` holds the original buggy versions.
+
 ## How it feels
 
 **What works well**

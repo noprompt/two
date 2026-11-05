@@ -31,6 +31,8 @@ cd interp && dune build
 | `--stats` | print how many set elements matching examined |
 
 `two --fmt FILE…` prints the files in the standard layout (`doc/two.md` §5.5).
+`two --check FILE…` reports likely mistakes (`doc/two.md` §5.7) and exits
+with status 1 if there are any.
 
 Every answer's object is printed on its own line.
 
@@ -56,6 +58,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/prp.ml` | seeded permutations: swap-or-not and Fisher–Yates (§8) |
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
 | `src/format.ml` | the formatter (`--fmt`) |
+| `src/analyze.ml` | the analyzer (`--check`) |
 | `src/builtins.ml` | builtin words (`io.print`, `io.write`, `io.read`, §5.6) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a

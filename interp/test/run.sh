@@ -189,6 +189,18 @@ for f in ../examples/*.two; do
   if $TWO --fmt "$f" | cmp -s - "$f"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $f is not formatted"; fi
 done
 
+# The analyzer finds every trap we hit, and nothing in the examples
+# (patterns.two deliberately contains four programs that fail).
+out=$($TWO --check test/traps.two)
+for w in softcut reuse loop flounder unbound twice kinds io; do
+  if echo "$out" | grep -q "^traps.$w:"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check misses traps.$w"; fi
+done
+for w in io-handled fine; do
+  if echo "$out" | grep -q "^traps.$w:"; then fail=$((fail+1)); echo "FAIL --check wrongly flags traps.$w"; else pass=$((pass+1)); fi
+done
+n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
+if [ "$n" == "0 warnings" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check on examples: $n"; fi
+
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
 

@@ -1,0 +1,29 @@
+traps {
+  .softcut {
+    nop "the first stats.two: ; swallowed the sequence on its left"
+    set [?/k ?/t]
+    ( get ?/t  set {[?/k ?/n]} \. ?/rest )
+    ; ( get {[?/k 1]} \. ?/t )
+  }
+
+  .reuse {
+    nop "the first json.members: the second set compared ?/l and ?/c"
+    set [?/l ?/c ?/r]
+    get [?/l 5 "x"]
+    set [?/l ?/c ?/r]
+  }
+
+  .loop (
+      set []
+    | set [?/x] . ?/xs
+      get ?/xs  exe .loop
+  )
+
+  .flounder   { get 2  set in(?/s) }
+  .unbound    { get ?/typo }
+  .twice      { set {?/x} . ?/rest }
+  .kinds      { get [1] + [2] }
+  .io         { exe /io.read  set [/io:ok ?/text] }
+  .io-handled { exe /io.read  ( set [/io:ok ?/text] | set [/io:error ?/why] ) }
+  .fine       { set [?/a ?/b]  get max(?/a ?/b)  set ?/b }
+}

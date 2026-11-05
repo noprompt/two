@@ -899,6 +899,30 @@ hello { .trace { get {1 2 3}  exe sets.permutations  exe io.print } }
 
 prints all six permutations, in an order set by the seed.
 
+
+### 5.7 The analyzer
+
+`two --check FILE…` reports places where a program probably means
+something other than what it says. It never changes what a program means.
+It is one pass that tracks which `?` variables are definitely bound at each
+control, the same facts an optimiser needs to choose strategies (most
+constrained first, dispatch on arms):
+
+| Warning | Why it matters |
+|---|---|
+| `get` uses a variable that isn't bound | the get never succeeds (typos land here) |
+| the right arm of `;` uses variables only the left arm binds | `;` applies to the whole sequence on its left |
+| a compound `set` uses two or more variables that are already bound | it compares them instead of binding new values |
+| a recursive `( )` word binds a `?` variable | the second iteration compares instead of rebinding |
+| `in(…)` whose set is never bound | the match flounders |
+| `set {?/x} . ?/rest` | each element comes out twice; `\.` takes it out once |
+| `exe /io.read` followed by a match on `io:ok` only | the error answer is silently dropped |
+| operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
+
+Words written with `( )` run in their caller's scope, so the checks that
+depend on what is bound are skipped inside them; a call to such a word is
+followed into its body instead.
+
 ---
 
 ## 6. Reference semantics: answers
