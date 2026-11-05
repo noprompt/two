@@ -16,12 +16,13 @@ cd interp && dune build
 ```
 
 ```bash
-./_build/default/bin/main.exe ../examples/*.two --main sets.permutations --input '{1 2 3}'
+./_build/default/bin/main.exe ../examples/sets.two --main .permutations --input '{1 2 3}'
 ```
 
 | Option | Meaning |
 |---|---|
-| `--main m.word` | the word to run (required) |
+| `--main m.word` | the word to run: `.word` or `!word` in the first file named, or `mod/path.word` in any module of the project, loaded on demand |
+| `--root DIR` | the project root (default: the directory of the first file named); a file's module is its path from here |
 | `--input PATTERN` | the input object, written as a pattern without variables (default `[]`) |
 | `--input-file FILE` | the same, read from a file (for large inputs) |
 | `--seed TEXT` | the seed, any string (default `0`); all of it counts, and it changes the order of answers, never the answers |

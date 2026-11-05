@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Runs two in the project of the --main word's module: test/ if the module
+# is a file there, the examples otherwise.
+here="$(cd "$(dirname "$0")" && pwd)"
+TWO="$here/../_build/default/bin/main.exe"
+m="" prev=""
+for a in "$@"; do [ "$prev" = "--main" ] && m="$a"; prev="$a"; done
+mod=${m%%[.!]*}
+if [ -n "$mod" ] && [ -f "$here/$mod.two" ]; then exec "$TWO" --root "$here" "$@"; else exec "$TWO" --root "$here/../../examples" "$@"; fi

@@ -15,8 +15,7 @@ let name_ref sep r =
   (* an effect word's name carries its own ! *)
   let sep = if String.length r.name > 0 && r.name.[0] = '!' then "" else sep in
   let path = String.concat "/" r.path in
-  if r.absolute then "/" ^ path ^ sep ^ r.name
-  else if r.path = [] then sep ^ r.name
+  if r.path = [] then sep ^ r.name
   else path ^ sep ^ r.name
 
 let quote a = Obj.quote (Obj.str_of_array a)
@@ -165,7 +164,7 @@ and word n = if String.length n > 0 && n.[0] = '!' then n else "." ^ n
 and decl d =
   match d with
   | DComment text -> [ comment text ]
-  | DModule (n, ds) -> n :: block ds
+  | DReq path -> [ "req " ^ String.concat "/" path ]
   | DWord (n, BBlock c) -> word n :: body "{" "}" c
   | DWord (n, BInline c) -> word n :: body "(" ")" c
   | DWord (_, BNative _) -> []
@@ -191,4 +190,9 @@ and block_lines parts =
   | [] -> [ "{}" ]
   | _ -> close "}" (prefix "{  " joined |> List.map (fun l -> if String.trim l = "" then "" else l))
 
-let program ds = String.concat "\n\n" (List.map (String.concat "\n") (attach ds)) ^ "\n"
+(* The reqs come first, one per line, then the declarations. *)
+let program ds =
+  let reqs = List.filter (function DReq _ -> true | _ -> false) ds in
+  let rest = List.filter (function DReq _ -> false | _ -> true) ds in
+  let parts = (if reqs = [] then [] else [ List.concat_map decl reqs ]) @ attach rest in
+  String.concat "\n\n" (List.map (String.concat "\n") parts) ^ "\n"

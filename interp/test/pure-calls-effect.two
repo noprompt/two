@@ -1,1 +1,4 @@
-bad { .x { exe /io!print } }
+req std/io
+
+.x
+{ exe std/io!print }

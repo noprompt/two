@@ -4,7 +4,9 @@
 cd "$(dirname "$0")/.."
 dune build 2>&1 || exit 1
 TWO=./_build/default/bin/main.exe
-FILES="../examples/*.two test/doc.two test/effects.two test/signed.two test/lang.two test/order.two"
+# Two projects: the examples, and the test modules in test/. A run goes to
+# the project of its --main word's module.
+TWOP=test/two-in-project
 pass=0; fail=0
 
 # Every pure run checked below is also recorded, and at the end each answer
@@ -28,7 +30,7 @@ check() {   # check NAME EXPECTED ARGS...
   local name="$1" expected="$2"; shift 2
   record "$@"
   local got
-  got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort)
+  got=$(timeout 20 $TWOP "$@" 2>&1 | sort)
   local want
   want=$(printf '%s' "$expected" | sort)
   if [ "$got" == "$want" ]; then pass=$((pass+1)); else
@@ -39,15 +41,15 @@ check_count() {   # check_count NAME N ARGS...
   local name="$1" n="$2"; shift 2
   record "$@"
   local got
-  got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort -u | wc -l)
+  got=$(timeout 20 $TWOP "$@" 2>&1 | sort -u | wc -l)
   if [ "$got" -eq "$n" ]; then pass=$((pass+1)); else
     fail=$((fail+1)); echo "FAIL $name: want $n distinct answers, got $got"; fi
 }
 
 # examples/
-check reverse        '[3 2 1]'                       --main list.reverse --input '[1 2 3]'
-check length         '3'                             --main list.length --input '[1 2 3]'
-check member         $'1\n1'                         --main list.member --input '[1 [1 2 1]]'
+check reverse        '[3 2 1]'                       --main lists.reverse --input '[1 2 3]'
+check length         '3'                             --main lists.length --input '[1 2 3]'
+check member         $'1\n1'                         --main lists.member --input '[1 [1 2 1]]'
 check subset         '[{1} {1 2}]'                   --main sets.subset --input '[{1} {1 2}]'
 check not-subset     ''                              --main sets.subset --input '[{3} {1 2}]'
 check intersection   '{2}'                           --main sets.intersection --input '[{1 2} {2 3}]'
@@ -87,7 +89,7 @@ check lang-ident     '"snake_case"'                           --main lang.identi
 check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
 check die            'die: the config file is missing'        --main lang.die
 # which of its three messages it dies with depends on the seed (§6)
-got=$(timeout 20 $TWO $FILES --main lang.die-value 2>&1)
+got=$(timeout 20 $TWOP --main lang.die-value 2>&1)
 case "$got" in 'die: ["cannot split" [] [1 2]]'|'die: ["cannot split" [1] [2]]'|'die: ["cannot split" [1 2] []]') pass=$((pass+1));; *) fail=$((fail+1)); echo "FAIL die-value: $got";; esac
 check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die-unbuilt
 check die-unreached  '3'                                      --main lang.die-later
@@ -103,31 +105,31 @@ check many-ambiguous $'2\n2\n3'                               --main lang.ambigu
 check many-unpack    $'"ab"\n"abab"\n"ababab"'                --main lang.unpack
 check many-each      $'"aa"\n"ab"\n"ba"\n"bb"'               --main lang.unpack-each
 check many-unpack-n  '"xxx"'                                  --main lang.unpack-count --input 3
-got=$(timeout 20 $TWO $FILES --main lang.die 2>/dev/null; echo "exit $?")
+got=$(timeout 20 $TWOP --main lang.die 2>/dev/null; echo "exit $?")
 if [ "$got" == 'exit 1' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die exit status: $got"; fi
 # the whole seed counts: seeds that differ only in their last character
 long=$(printf 'x%.0s' $(seq 1 200))
-a=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
-b=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}b" | tr '\n' ' ')
-c=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
+a=$($TWOP --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
+b=$($TWOP --main rand.any-u32 --first 5 --seed "${long}b" | tr '\n' ' ')
+c=$($TWOP --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
 if [ "$a" != "$b" ] && [ "$a" == "$c" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL long seeds: $a / $b / $c"; fi
 # orders of large products (doc/two.md §8.3): mixed radix for get,
 # dovetailing for set; the first 8 answers must not share a first element
 for w in order.pairs order.picks; do
-  n=$($TWO $FILES --main $w --first 8 | sed 's/^\[\([0-9]*\) .*/\1/' | sort -u | wc -l)
+  n=$($TWOP --main $w --first 8 | sed 's/^\[\([0-9]*\) .*/\1/' | sort -u | wc -l)
   if [ "$n" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $w: the first 8 answers have $n first elements"; fi
 done
 for t in "order.two 16" "order.three 24" "order.big3 4096"; do
   set -- $t
   for sd in 0 1 2 hello; do
-    got=$($TWO $FILES --main $1 --seed $sd | sort | uniq | wc -l)/$($TWO $FILES --main $1 --seed $sd | wc -l)
+    got=$($TWOP --main $1 --seed $sd | sort | uniq | wc -l)/$($TWOP --main $1 --seed $sd | wc -l)
     if [ "$got" == "$2/$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1 seed $sd: distinct/total $got, want $2/$2"; fi
   done
 done
-got=$($TWO $FILES --main order.holes | sort -n | awk '/^(5|6|8191)$/{bad++} END{print NR, bad+0}')
+got=$($TWOP --main order.holes | sort -n | awk '/^(5|6|8191)$/{bad++} END{print NR, bad+0}')
 if [ "$got" == "8189 0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL order.holes (answers, removed ones): $got"; fi
 # whether a run errs does not depend on the seed, even when answers come first
-errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWO $FILES --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
+errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWOP --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
 got=$($TWO --check test/lang.two 2>&1)
 if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" \
@@ -136,14 +138,14 @@ if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" 
 got=$($TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
-got=$(timeout 20 $TWO test/rep-outside.two --main bad.x 2>&1)
+got=$(timeout 20 $TWO test/rep-outside.two --main rep-outside.x 2>&1)
 if [ "$got" == 'unsupported: listing the members of an infinite set, which never finishes' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL get many without a maximum: $got"; fi
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
 check json-fraction  '[json:error [1 2] "fractions are not supported"]' --main json.decode --input '"1.5"'
 check json-trailing  '[json:error [1 5] "unexpected text after the value"]' --main json.decode --input '"[1] x"'
-check json-bad-escape '[json:error [1 2] "unknown escape"]' --main doc.bad-escape
+check json-bad-escape '[json:error [1 2] "unknown escape"]' --main json.decode --input '"\"\\q\""'
 check json-escape    '[json:ok "tab\\q"]'      --main json.decode --input '"\"tab\\\\q\""'
 check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode --input '{<"k" [1 2]>}'
 check json-digits    '"18446744073709551615"'                  --main json.encode --input '18446744073709551615'
@@ -183,7 +185,7 @@ check mut            '2'                             --main doc.mut
 same_without_index() {   # same_without_index NAME ARGS...
   local name="$1"; shift
   local a b
-  a=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort); b=$(timeout 20 $TWO $FILES --no-index "$@" 2>&1 | sort)
+  a=$(timeout 20 $TWOP "$@" 2>&1 | sort); b=$(timeout 20 $TWOP --no-index "$@" 2>&1 | sort)
   if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name: index changes the answers"; fi
 }
 same_without_index idx-staff        --main db.staff
@@ -197,9 +199,9 @@ check pairs-only     $'[1 2]\n[3 4]'                 --main doc.pairs-only --inp
 big=$(mktemp)
 echo "[5000 {$(seq 0 19999 | awk '{printf "[%d %d] %d ", $1, $1*2, $1}')}]" > "$big"
 check lookup         '10000'                         --main doc.lookup --input-file "$big"
-n=$($TWO $FILES --main doc.lookup --stats --quiet --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+n=$($TWOP --main doc.lookup --stats --quiet --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lookup examined $n elements"; fi
-n=$($TWO $FILES --main doc.lookup --stats --quiet --no-index --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+n=$($TWOP --main doc.lookup --stats --quiet --no-index --input-file "$big" 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -ge 20000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL without the index, lookup examined only $n"; fi
 rm -f "$big"
 
@@ -214,39 +216,39 @@ check dup-key-input  'error: the input must be a ground object (no variables, no
 entries=$(mktemp)
 echo "[\"k5000\" {$(seq 0 19999 | awk '{printf "<\"k%d\" %d> %d ", $1, $1, $1}')}]" > "$entries"
 check entry-lookup   '5000'                           --main doc.get-entry --input-file "$entries"
-n=$($TWO $FILES --main doc.get-entry --stats --quiet --input-file "$entries" 2>&1 >/dev/null | awk '/examined/ {print $2}')
+n=$($TWOP --main doc.get-entry --stats --quiet --input-file "$entries" 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL entry lookup examined $n elements"; fi
 rm -f "$entries"
 
 # Quantifiers: one gives exactly one answer and any the answers of one arm,
 # for every seed; max ranges over everything up to the limit.
 for s in 1 2 3 4 5 6 7 8; do
-  n=$($TWO $FILES --main pat.one --seed $s | wc -l)
+  n=$($TWOP --main patterns.one --seed $s | wc -l)
   if [ "$n" -eq 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one (seed $s): $n answers"; fi
-  out=$($TWO $FILES --main pat.any --seed $s | sort | tr '\n' ' ')
-  if [ "$out" == "[1 2] [1] [] " ] || [ "$out" == "pat:other " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL any (seed $s): $out"; fi
+  out=$($TWOP --main patterns.any --seed $s | sort | tr '\n' ' ')
+  if [ "$out" == "[1 2] [1] [] " ] || [ "$out" == "patterns:other " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL any (seed $s): $out"; fi
 done
-firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main pat.one --seed $s; done | sort -u | wc -l)
+firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWOP --main patterns.one --seed $s; done | sort -u | wc -l)
 if [ "$firsts" -ge 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one ignores the seed"; fi
-check any-fallback   '3'                             --main pat.any-fallback
-check fold           '10'                            --main pat.fold
-check upto           $'0\n1\n2\n3\n4'               --main pat.upto
-check below          $'0\n1\n2\n3'                  --main pat.below
-check at-least-2     '[3 2 5]'                       --main list.at-least-2 --input '[3 1 2 0 5]'
-check min-u3         $'[5 5]\n[5 6]\n[5 7]\n[6 5]\n[7 5]'  --main pat.min-set
-check default-over   ''                              --main pat.default-over
-check wider          '18446744073709551616'          --main pat.wider
-check_count from-default 3                           --main pat.from-default
-check mul-factors    $'[1 12]\n[12 1]\n[2 6]\n[3 4]\n[4 3]\n[6 2]'  --main pat.mul-set
-check divmod         '[9 2]'                         --main pat.divmod
-check zero-product   '0'                             --main pat.zero-product
+check any-fallback   '3'                             --main patterns.any-fallback
+check fold           '10'                            --main patterns.fold
+check upto           $'0\n1\n2\n3\n4'               --main patterns.upto
+check below          $'0\n1\n2\n3'                  --main patterns.below
+check at-least-2     '[3 2 5]'                       --main lists.at-least-2 --input '[3 1 2 0 5]'
+check min-u3         $'[5 5]\n[5 6]\n[5 7]\n[6 5]\n[7 5]'  --main patterns.min-set
+check default-over   ''                              --main patterns.default-over
+check wider          '18446744073709551616'          --main patterns.wider
+check_count from-default 3                           --main patterns.from-default
+check mul-factors    $'[1 12]\n[12 1]\n[2 6]\n[3 4]\n[4 3]\n[6 2]'  --main patterns.mul-set
+check divmod         '[9 2]'                         --main patterns.divmod
+check zero-product   '0'                             --main patterns.zero-product
 check in-flounder    'error: in(…) was used before its set was known: bind it earlier in the program or the pattern'  --main doc.flounder
-check in-later       '{1 2 3}'                       --main pat.in-later
-check in-get         $'1\n2\n3'                       --main pat.in-get
+check in-later       '{1 2 3}'                       --main patterns.in-later
+check in-get         $'1\n2\n3'                       --main patterns.in-get
 check in-big         '5'                             --main doc.in-big
-check plus-lists     ''                              --main pat.plus-lists
-check dot-numbers    '5'                             --main pat.dot-numbers
-check precedence     '10'                            --main pat.precedence
+check plus-lists     ''                              --main patterns.plus-lists
+check dot-numbers    '5'                             --main patterns.dot-numbers
+check precedence     '10'                            --main patterns.precedence
 check largest        '9'                             --main top.largest --input '[3 9 4 1]'
 check top-two        '[9 4]'                         --main top.top-two --input '[3 9 4 1]'
 check top-two-dup    '[9 9]'                         --main top.top-two --input '[3 9 4 9 1]'
@@ -259,14 +261,14 @@ check char-get       '"A"'                           --main doc.char-get
 check char-set       '[104 "i"]'                     --main doc.char-set
 check unicode        '[955 "λx"]'                    --main doc.unicode
 check str-index      '"apple"'                       --main doc.str-index
-n=$($TWO $FILES --main doc.str-index --stats --quiet 2>&1 >/dev/null | awk '/examined/ {print $2}')
+n=$($TWOP --main doc.str-index --stats --quiet 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL string prefix lookup examined $n elements"; fi
 
 # Effect words (doc/two.md §5.6): programs that read stdin and write stdout.
 effect() {   # effect NAME EXPECTED STDIN ARGS...
   local name="$1" expected="$2" input="$3"; shift 3
   local got
-  got=$(printf '%s' "$input" | timeout 20 $TWO $FILES "$@" 2>&1)
+  got=$(printf '%s' "$input" | timeout 20 $TWOP "$@" 2>&1)
   if [ "$got" == "$expected" ]; then pass=$((pass+1)); else
     fail=$((fail+1)); echo "FAIL $name"; echo "  want: $expected"; echo "  got:  $got"; fi
 }
@@ -278,32 +280,32 @@ effect nl         $'1  one\n2  two'        ''                          --main nl
 effect nl-missing 'nl: no-such-file: No such file or directory' '' --main nl!main --input '"no-such-file"'
 got=$(printf '%s\n' '{"jsonrpc": "2.0", "method": "notifications/initialized"}' \
   '{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 2, "b": 40}}}' \
-  | timeout 20 $TWO $FILES --main mcp!main)
+  | timeout 20 $TWOP --main mcp!main)
 if [ "$(echo "$got" | wc -l)" -eq 1 ] && echo "$got" | grep -q '"id": 3' && echo "$got" | grep -q '"text": "42"'; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp: $got"; fi
 got=$(printf '%s\n' 'not json' '{"jsonrpc": "2.0", "id": 7, "method": "nope"}' \
-  | timeout 20 $TWO $FILES --main mcp!main)
+  | timeout 20 $TWOP --main mcp!main)
 if [ "$(echo "$got" | wc -l)" -eq 2 ] && echo "$got" | grep -q '"code": -32700' \
   && echo "$got" | grep '"id": 7' | grep -q '"code": -32601'; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp errors: $got"; fi
-n=$(timeout 20 $TWO $FILES --main trace!main | sort -u | wc -l)
+n=$(timeout 20 $TWOP --main trace!main | sort -u | wc -l)
 if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
 effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or every ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
-effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [/io:ok]' '' --main effects!fails
+effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [std/io:ok]' '' --main effects!fails
 effect any-arm    $'b' '' --main effects!case
-got=$(timeout 20 $TWO test/pure-calls-effect.two --main bad.x 2>&1)
-if [ "$got" == "error: the pure word bad.x calls the effect word io.!print; make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL pure calls effect: $got"; fi
-got=$(timeout 20 $TWO test/effect-without-effect.two --main bad!x 2>&1)
-if [ "$got" == "error: the effect word bad.!x calls no effect word; make it a pure word (.x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect without effect: $got"; fi
+got=$(timeout 20 $TWO test/pure-calls-effect.two --main pure-calls-effect.x 2>&1)
+if [ "$got" == "error: the pure word pure-calls-effect.x calls the effect word std/io.!print; make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL pure calls effect: $got"; fi
+got=$(timeout 20 $TWO test/effect-without-effect.two --main effect-without-effect!x 2>&1)
+if [ "$got" == "error: the effect word effect-without-effect.!x calls no effect word; make it a pure word (.x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect without effect: $got"; fi
 
 # The soft cut cannot see past a left arm that recurses forever.
-if timeout 3 $TWO $FILES --main doc.loop --first 1 >/dev/null 2>&1; then
+if timeout 3 $TWOP --main doc.loop --first 1 >/dev/null 2>&1; then
   fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi
 
 # Seeds change the order, never the answers.
-a=$($TWO $FILES --main app.main --seed 1 | head -1); b=$($TWO $FILES --main app.main --seed 1 | head -1)
+a=$($TWOP --main app.main --seed 1 | head -1); b=$($TWOP --main app.main --seed 1 | head -1)
 if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL same seed, different order"; fi
-firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWO $FILES --main app.main --seed $s | head -1; done | sort -u | wc -l)
+firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWOP --main app.main --seed $s | head -1; done | sort -u | wc -l)
 if [ "$firsts" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL seeds: only $firsts distinct first answers"; fi
 
 # The formatter is idempotent, and examples/ is already formatted
@@ -325,20 +327,39 @@ done
 n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
 if [ "$n" == "0 warnings" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check on examples: $n"; fi
 
+# modules: a file is a module, req loads and permits, paths from the root
+M=test/modules
+mod_check() {   # mod_check NAME EXPECTED ARGS...
+  local name="$1" want="$2"; shift 2
+  local got; got=$($TWO "$@" 2>&1)
+  if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL modules $name"; echo "  want: $want"; echo "  got:  $got"; fi
+}
+mod_check entry       '5'       $M/root.two --main .main
+mod_check cycle       '101'     --root $M --main a.from-root
+mod_check on-demand   'b/c:done' --root $M --main b/c.tag
+mod_check missing-req 'error: module missing-req uses a without requiring it: add req a' $M/missing-req.two --main .x
+mod_check no-file     "error: no module nowhere: $M/nowhere.two does not exist" $M/no-file.two --main .x
+mod_check wrapper     "$M/wrapper.two:1: a file is a module, so its declarations go at the top level: remove the wrapper wrapper { … }" $M/wrapper.two --main .x
+mod_check slash       "$M/slash.two:2: paths start at the project root, so there is no leading /: /a.twice" $M/slash.two --main .x
+mod_check std-no-req  'error: module std-no-req uses std/io without requiring it: add req std/io' $M/std-no-req.two --main '!x'
+mod_check unknown     "error: no module zzz: $M/zzz.two does not exist" --root $M --main zzz.x
+
 # /// comments survive formatting, and don't change what a program does.
-c=$(mktemp)
+cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
 if $TWO --fmt "$c" | cmp -s - "$c" && [ "$(grep -c '///' "$c")" -eq 6 ] \
-   && [ "$($TWO "$c" --main notes.pick)" == "notes:two" ] && [ "$($TWO test/comments.two --main notes.inc --input 41)" == "42" ]; then
+   && [ "$($TWO "$c" --main comments.pick)" == "comments:two" ] && [ "$($TWO test/comments.two --main comments.inc --input 41)" == "42" ]; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL comments"; fi
-rm -f "$c"
+rm -rf "$cdir"
 
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-got=$(timeout 120 $TWO $FILES --effects --cover "$COVER" 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two --effects --cover "$COVER.t") 2>&1)
+rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"
 
@@ -346,15 +367,15 @@ rm -f "$COVER"
 # the pattern guide, and test/cover.txt give the same multiset of answers
 # under other seeds and without the index. Words that choose with one or
 # any are left out: choosing by the seed is their point (tested above).
-grep -o '^  \.[a-z0-9-]*' ../examples/patterns.two | sed 's/^  \./pat./; s/$/ []/' >> "$SEEDS"
+grep -o '^  \.[a-z0-9-]*' ../examples/patterns.two | sed 's/^  \./patterns./; s/$/ []/' >> "$SEEDS"
 cat test/cover.txt >> "$SEEDS"
 diffs=""
 while IFS= read -r line; do
   w=${line%% *}; i=${line#* }
-  case "$w" in pat.one|pat.one-pick|pat.any|pat.any-fallback) continue;; esac
+  case "$w" in patterns.one|patterns.one-pick|patterns.any|patterns.any-fallback) continue;; esac
   # a run that stops with an error means "error" (doc/two.md §6): which
   # answers came out before it, and which error, may depend on the seed
-  outcome() { local o; o=$(timeout 10 $TWO $FILES --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
+  outcome() { local o; o=$(timeout 10 $TWOP --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
   base=$(outcome)
   for opt in "--seed 1" "--seed 2" "--seed 3" "--seed 12345" "--no-index"; do
     got=$(outcome $opt)
@@ -364,16 +385,16 @@ while IFS= read -r line; do
 done < "$SEEDS"
 rm -f "$SEEDS"
 if [ -z "$diffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL the seed changed the answers of:$diffs"; fi
-effects=$(timeout 60 $TWO $FILES --effects 2>&1)
+effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED
   local got; got=$(effect_of "$1")
   if [ "$got" == "$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect $1"; echo "  want: $2"; echo "  got:  $got"; fi
 }
-check_effect list.member  '{<[?/a (?/b . [])] ?/a>}'
+check_effect lists.member  '{<[?/a (?/b . [])] ?/a>}'
 check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
 check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}'
-check_effect pat.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
+check_effect patterns.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
 check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
 check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
 check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'

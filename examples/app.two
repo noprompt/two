@@ -1,5 +1,6 @@
-app
-{  /// the runner passes the input object in; every answer is printed
-   .main
-   {  get {1 2 3}
-      exe rand.shuffle } }
+req rand
+
+/// the runner passes the input object in; every answer is printed
+.main
+{  get {1 2 3}
+   exe rand.shuffle }

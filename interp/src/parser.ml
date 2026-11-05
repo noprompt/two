@@ -220,12 +220,15 @@ let rec decls s close =
 and decl s =
   match (peek s).tok with
   | COMMENT text -> advance s; DComment text
+  | IDENT "req" -> (
+      advance s;
+      match (peek s).tok with
+      | IDENT path -> advance s; DReq (String.split_on_char '/' path)
+      | _ -> fail s "expected a module path after req, such as req json or req std/io")
   | IDENT n when not (List.mem n keywords) ->
-      advance s;
-      expect s LBRACE "{ after a module name";
-      let ds = decls s RBRACE in
-      advance s;
-      DModule (n, ds)
+      fail s
+        ("a file is a module, so its declarations go at the top level: remove the wrapper " ^ n
+       ^ " { … }")
   | (DOTNAME _ | BANGNAME _) as t -> (
       let n = match t with BANGNAME n -> "!" ^ n | DOTNAME n -> n | _ -> assert false in
       advance s;
@@ -261,7 +264,7 @@ and decl s =
       go ();
       let rule r = Hashtbl.find_opt rules r in
       DKind (k, rule "new", rule "set", rule "get", rule "end")
-  | _ -> fail s "expected a module, .word or @kind declaration"
+  | _ -> fail s "expected req, a .word, a !word or an @kind declaration"
 
 let parse_program src =
   let s = { toks = tokenize src; pos = 0 } in
@@ -276,4 +279,6 @@ let parse_pattern src =
 let parse_word src =
   match tokenize src with
   | [| { tok = WREF r; _ }; { tok = EOF; _ } |] -> r
-  | _ -> raise (Error (1, "expected a word such as app.main: " ^ src))
+  | [| { tok = DOTNAME n; _ }; { tok = EOF; _ } |] -> { absolute = false; path = []; name = n }
+  | [| { tok = BANGNAME n; _ }; { tok = EOF; _ } |] -> { absolute = false; path = []; name = "!" ^ n }
+  | _ -> raise (Error (1, "expected a word such as app.main, or .main for a word of the file named: " ^ src))

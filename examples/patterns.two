@@ -1,4 +1,4 @@
-pat {
+
   @fifo {
     new { set ?/v  get [?/v] }
     set { set [?/in ?/q]  get ?/q . [?/in] }
@@ -168,4 +168,3 @@ pat {
     set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]
     get [?/name ?/dept]
   }
-}

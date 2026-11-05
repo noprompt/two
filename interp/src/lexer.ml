@@ -33,7 +33,9 @@ let split_path p = if p = "" then [] else String.split_on_char '/' p
 
 (* A run of name characters, possibly with '/', ':' or '.' inside. *)
 let classify_run line s =
-  let absolute = String.length s > 0 && s.[0] = '/' in
+  if String.length s > 0 && s.[0] = '/' then
+    raise (Error (line, "paths start at the project root, so there is no leading /: " ^ s));
+  let absolute = false in
   let body = if absolute then String.sub s 1 (String.length s - 1) else s in
   let check n = if n = "" then raise (Error (line, "malformed name " ^ s)) in
   match String.index_opt body ':' with

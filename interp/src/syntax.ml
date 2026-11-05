@@ -61,7 +61,7 @@ type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by
 (* Effect words and effectful kinds keep a leading ! in their name:
    !main, /io!read, @!stdout. *)
 type decl =
-  | DModule of string * decl list
+  | DReq of string list               (* req a/b: this file uses the module a/b *)
   | DComment of string                (* /// text *)
   | DWord of string * body
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)

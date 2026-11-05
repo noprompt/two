@@ -1,5 +1,7 @@
-trace
-{  !main
-   {  get {1 2 3}
-      every ( exe /sets.permutations )
-      exe /io!print } }
+req sets
+req std/io
+
+!main
+{  get {1 2 3}
+   every ( exe sets.permutations )
+   exe std/io!print }

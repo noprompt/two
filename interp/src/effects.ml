@@ -1004,17 +1004,17 @@ let native_entries key =
   let h0, inp = new_var h0 top in
   let mk outs = List.map (fun (h, o) -> { eh = h; ein = inp; eout = o }) outs in
   let lst ts = Seq (KList, List.map (fun t -> A t) ts) in
-  let ok ts = lst (Sym "io:ok" :: ts) in
-  let err h = let h, s = new_var h { none with str = true } in (h, lst [ Sym "io:error"; s ]) in
+  let ok ts = lst (Sym "std/io:ok" :: ts) in
+  let err h = let h, s = new_var h { none with str = true } in (h, lst [ Sym "std/io:error"; s ]) in
   let handle h = let h, v = new_var h { none with handle = true } in (h, ok [ v ]) in
   let ok0 = (h0, ok []) in
   match key with
-  | "io.!open" | "io.!stdin" | "io.!stdout" | "io.!stderr" -> Some (mk [ handle h0; err h0 ])
-  | "io.!read" ->
+  | "std/io.!open" | "std/io.!stdin" | "std/io.!stdout" | "std/io.!stderr" -> Some (mk [ handle h0; err h0 ])
+  | "std/io.!read" ->
       let h, c = new_var h0 code_point in
-      Some (mk [ (h, ok [ Seq (KStr, [ A c ]) ]); (h0, lst [ Sym "io:end" ]); err h0 ])
-  | "io.!unread" | "io.!write" | "io.!flush" | "io.!close" -> Some (mk [ ok0; err h0 ])
-  | "io.!print" -> Some (mk [ (h0, inp) ])
+      Some (mk [ (h, ok [ Seq (KStr, [ A c ]) ]); (h0, lst [ Sym "std/io:end" ]); err h0 ])
+  | "std/io.!unread" | "std/io.!write" | "std/io.!flush" | "std/io.!close" -> Some (mk [ ok0; err h0 ])
+  | "std/io.!print" -> Some (mk [ (h0, inp) ])
   | _ -> None
 
 (* ---------- the fixpoint ---------- *)

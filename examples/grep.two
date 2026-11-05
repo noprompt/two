@@ -1,29 +1,31 @@
-grep
-{  !main
-   {  set ?/needle
-      exe /io!stdin
-      set [/io:ok ?/in]
-      exe /io!stdout
-      set [/io:ok ?/out]
+req lines
+req std/io
+
+!main
+{  set ?/needle
+   exe std/io!stdin
+   set [std/io:ok ?/in]
+   exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/in ?/out ?/needle]
+   exe !each-line
+   get ?/in
+   exe std/io!close
+   set [std/io:ok]
+   get ?/out
+   exe std/io!close
+   set [std/io:ok] }
+
+!each-line
+{  set [?/in ?/out ?/needle]
+   (  get ?/in
+      exe lines!read
+      set ?/line
+      (  one (  get ?/line
+                set ?/before . ?/needle . ?/after )
+         get [?/out ?/line]
+         exe lines!write
+      ;  nop "no match: skip the line" )
       get [?/in ?/out ?/needle]
       exe !each-line
-      get ?/in
-      exe /io!close
-      set [/io:ok]
-      get ?/out
-      exe /io!close
-      set [/io:ok] }
-
-   !each-line
-   {  set [?/in ?/out ?/needle]
-      (  get ?/in
-         exe /lines!read
-         set ?/line
-         (  one (  get ?/line
-                   set ?/before . ?/needle . ?/after )
-            get [?/out ?/line]
-            exe /lines!write
-         ;  nop "no match: skip the line" )
-         get [?/in ?/out ?/needle]
-         exe !each-line
-      ;  nop "end of input" ) } }
+   ;  nop "end of input" ) }

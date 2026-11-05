@@ -1,17 +1,17 @@
-(* The io module (doc/two.md §5.6): native effect words. They are the only
+(* The std/io module (doc/two.md §5.6): native effect words. They are the only
    code that touches the operating system, and they report errors as data:
-   [io:ok …], [io:end] or [io:error why], never failure.
+   [std/io:ok …], [std/io:end] or [std/io:error why], never failure.
 
-   Names and handles are different things. The process streams (io:stdin,
-   io:stdout, io:stderr) and paths are names; only !open makes handles,
+   Names and handles are different things. The process streams (std/io:stdin,
+   std/io:stdout, std/io:stderr) and paths are names; only !open makes handles,
    which are objects no pattern can construct. *)
 
 type t = { path : string list; name : string; run : Obj.t -> Obj.t list }
 
 let sym s = Obj.Sym s
-let ok v = Obj.List [ sym "io:ok"; v ]
-let ok0 = Obj.List [ sym "io:ok" ]
-let at_end = Obj.List [ sym "io:end" ]
+let ok v = Obj.List [ sym "std/io:ok"; v ]
+let ok0 = Obj.List [ sym "std/io:ok" ]
+let at_end = Obj.List [ sym "std/io:end" ]
 
 let text s =
   match Obj.utf8_decode s with
@@ -19,7 +19,7 @@ let text s =
   | exception Obj.Bad_utf8 ->
       Obj.Str (Obj.str_of_array (Array.init (String.length s) (fun i -> Char.code s.[i])))
 
-let error why = Obj.List [ sym "io:error"; text why ]
+let error why = Obj.List [ sym "std/io:error"; text why ]
 
 (* A stream behind one or more handles. Push back belongs to the stream, so
    every handle to it sees the same characters. *)
@@ -72,28 +72,28 @@ let guard f = try f () with Sys_error m -> [ error m ]
 let open_ mode name =
   guard (fun () ->
       match (mode, name) with
-      | Obj.Sym "io:read", Obj.Sym "io:stdin" -> [ ok (make stdin_stream) ]
-      | Obj.Sym "io:write", Obj.Sym "io:stdout" -> [ ok (make stdout_stream) ]
-      | Obj.Sym "io:write", Obj.Sym "io:stderr" -> [ ok (make stderr_stream) ]
-      | Obj.Sym "io:read", Obj.Str path ->
+      | Obj.Sym "std/io:read", Obj.Sym "std/io:stdin" -> [ ok (make stdin_stream) ]
+      | Obj.Sym "std/io:write", Obj.Sym "std/io:stdout" -> [ ok (make stdout_stream) ]
+      | Obj.Sym "std/io:write", Obj.Sym "std/io:stderr" -> [ ok (make stderr_stream) ]
+      | Obj.Sym "std/io:read", Obj.Str path ->
           [ ok (make { input = Some (open_in_bin (Obj.utf8_encode path)); output = None; process = false; back = [] }) ]
-      | Obj.Sym "io:write", Obj.Str path ->
+      | Obj.Sym "std/io:write", Obj.Str path ->
           [ ok (make { input = None; output = Some (open_out_bin (Obj.utf8_encode path)); process = false; back = [] }) ]
-      | Obj.Sym "io:append", Obj.Str path ->
+      | Obj.Sym "std/io:append", Obj.Str path ->
           let oc = open_out_gen [ Open_wronly; Open_creat; Open_append; Open_binary ] 0o644 (Obj.utf8_encode path) in
           [ ok (make { input = None; output = Some oc; process = false; back = [] }) ]
-      | _ -> [ error "!open expects [io:read name], [io:write name] or [io:append name]" ])
+      | _ -> [ error "!open expects [std/io:read name], [std/io:write name] or [std/io:append name]" ])
 
-let native name run = { path = [ "io" ]; name; run }
+let native name run = { path = [ "std"; "io" ]; name; run }
 
 let all =
   [
     native "!open" (function
       | Obj.List [ mode; name ] -> open_ mode name
       | _ -> [ error "!open expects [mode name]" ]);
-    native "!stdin" (fun _ -> open_ (sym "io:read") (sym "io:stdin"));
-    native "!stdout" (fun _ -> open_ (sym "io:write") (sym "io:stdout"));
-    native "!stderr" (fun _ -> open_ (sym "io:write") (sym "io:stderr"));
+    native "!stdin" (fun _ -> open_ (sym "std/io:read") (sym "std/io:stdin"));
+    native "!stdout" (fun _ -> open_ (sym "std/io:write") (sym "std/io:stdout"));
+    native "!stderr" (fun _ -> open_ (sym "std/io:write") (sym "std/io:stderr"));
     native "!read" (fun h ->
         match stream_of h with
         | Some ({ back = c :: rest; _ } as s) -> s.back <- rest; [ ok (char_obj c) ]

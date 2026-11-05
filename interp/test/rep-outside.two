@@ -1,2 +1,2 @@
-bad
-{  .x { get many("a") } }
+.x
+{ get many("a") }

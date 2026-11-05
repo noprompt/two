@@ -88,7 +88,7 @@ w ∈ Obj  ::=  a
   lists. `char(p)` is a one-character string whose code point is the
   number `p`, which connects strings to numbers:
   `set char(?/c) . ?/rest` takes the first character's code point, and
-  `get char(65)` builds `"A"`. Reading and writing (`io.read`, `io.write`)
+  `get char(65)` builds `"A"`. Reading and writing (`std/io!read`, `std/io!write`)
   use UTF-8.
 - **Floats** are deferred: `f64` is a finite set, but float addition is not
   associative and NaN ≠ NaN, so it cannot be `.`.
@@ -96,7 +96,7 @@ w ∈ Obj  ::=  a
   `<u v>` binds a key to a value, and the one rule is that **no set contains
   two entries with the same key**. A "map" is a set whose elements are
   entries, such as the details of an error:
-  `[/mod:error {<"key" "value">}]`. Sets may mix entries with anything else
+  `[mod:error {<"key" "value">}]`. Sets may mix entries with anything else
   (`{<"foo" "bar"> 1 :x}`), and an entry is also a value on its own.
   Because of the rule, looking up a known key, `set {<?/k ?/v>} \. ?/rest`
   with `?/k` bound, has at most one answer, and with indexing (below) it is
@@ -781,7 +781,7 @@ left arm always has priority. Random committed choice is deferred (§11).
 standalone negation: nothing turns success into failure.
 
 **Errors and exceptions.** An *exception* is an expected condition, such as
-a missing file or an HTTP 500 response, and is data: `[io:error why]`, a
+a missing file or an HTTP 500 response, and is data: `[std/io:error why]`, a
 symbol, an error message in the object. A program handles it with `set`
 and `;` like any other object. An *error* means the program cannot run at
 all, and nothing in the program can handle it: `die p` stops the whole
@@ -925,24 +925,57 @@ well-behaved; `@fifo` deliberately is not.
 ### 5.4 Declarations, modules and names
 
 A program contains only declarations. Nothing executes at the top level.
+**A file is a module**, named by its path from the project root without
+`.two`: `<root>/mod/a.two` is the module `mod/a`. There are no module
+blocks inside a file.
 
 ```
-program ::= module*
-module  ::= m { decl* }                                     a bare name declares a module
-decl    ::= module                                          nested module
-          | .f { o }                                        word with a function body
-          | .f ( o )                                        word that runs in the caller's scope (proposed)
-          | @K { new { o }  set { o }  get { o } }           custom variable kind
+file  ::= (req path)* decl*
+decl  ::= .f { o }                                          word with a function body
+        | .f ( o )                                          word that runs in the caller's scope
+        | !f { o }  |  !f ( o )                             effect word (§5.6)
+        | @K { new { o }  set { o }  get { o } }             custom variable kind
 ```
 
 **Names.** Words and symbols are separate namespaces with separate
-separators:
+separators. A name without a module belongs to the file's own module; a
+name with one is written in full, from the root:
 
 | Written | Meaning |
 |---|---|
-| `json { .parse { … } }` | declares the word `json.parse` |
-| `exe .parse` inside `json`; `exe json.parse` anywhere | calls it |
-| `:true` inside `json`; `json:true` anywhere | the symbol (json, true), an atom |
+| `.parse { … }` in `json.two` | declares the word `json.parse` |
+| `exe .parse` in `json.two`; `exe json.parse` elsewhere | calls it |
+| `:true` in `json.two`; `json:true` elsewhere | the symbol (json, true), an atom |
+| `exe std/io!read`, `std/io:ok` | the built-in `std/io` module (§5.6) |
+
+**`req`.** A file names another module only if it says so: `req json` at
+the top of the file loads `json.two` from the project root and lets this
+file write `json.decode` and `json:ok`. Nothing is imported: a word, a
+symbol or a kind from another module is always written with its module, so
+every use can be found by searching for its full name, and a file's
+dependencies are the `req` lines at its top. Naming a module without
+requiring it is an error that says which `req` to add. The built-in modules
+live under `std/` (`std/io`) and are required like any other. Requiring
+is not ordered: modules may require each other in a cycle, since loading a
+module runs nothing. There are no aliases and no private words.
+
+```
+/// mod/a.two
+.word
+{  … }
+
+/// root.two
+req mod/a
+
+!main
+{  exe mod/a.word
+   … }
+```
+
+**Running.** `two FILE --main .word` runs a word of the file named;
+`--main mod/a.word` names any module, which is loaded from the root on
+demand. The root is the directory of the first file named, or `--root DIR`.
+Every `req` is followed, so a program is loaded from its entry point alone.
 
 Words are never data: `exe` takes only a literal word, so every call can be
 resolved before the program runs. A word and a symbol may share a name
@@ -950,16 +983,8 @@ resolved before the program runs. A word and a symbol may share a name
 
 **Rules.** The definitions Δ are fixed before anything runs, so they never
 differ between threads. Defining the same name twice in one module is a
-static error.
-
-*Proposed:*
-- the words in a module can see each other in any order, so mutual
-  recursion needs nothing special;
-- nested modules use `/` for path segments: `json { util { .escape { … } } }`
-  declares `json/util.escape`;
-- references are relative to the current module, and are looked up there
-  first, then in each enclosing module; a leading `/` makes a reference
-  absolute, as in `exe /json/util.escape` or `/json/util:quote`.
+static error. The words in a module can see each other in any order, so
+mutual recursion needs nothing special.
 
 Formally, a word and a symbol are each a pair (path, name), kept in separate
 tables, and the sigils above are provisional surface syntax for them.
@@ -990,20 +1015,20 @@ Groups nest the same way. A body with a single control stays on one line:
 `.f { get 1 }`. Compound items inside a literal are parenthesised, as in
 `[?/l (?/c . 1) ?/r]`, so the items are easy to tell apart.
 
-### 5.6 Effect words and `io`
+### 5.6 Effect words and `std/io`
 
 Effects happen in one place. There are two kinds of word:
 
 | | `.word`: pure | `!word`: effect |
 |---|---|---|
-| may call effect words (`/io!write`, …) | no | yes, and must call at least one |
+| may call effect words (`std/io!write`, …) | no | yes, and must call at least one |
 | how it runs | search: every answer, fair, seeded | once, committed, one step after another |
 
 Both rules are static: `!` is honest both ways, so a pure word never hides
 an effect and an effect word never claims one it doesn't have. The
 interpreter rejects a program that breaks either rule. The separator in a
-name says what it is: `/io.read` would be a pure word, `/io:read` is a
-symbol, and `/io!read` is an effect word, so an effect is visible wherever
+name says what it is: `std/io.read` would be a pure word, `std/io:read` is a
+symbol, and `std/io!read` is an effect word, so an effect is visible wherever
 it is called. A module may have both `.name` and `!name`.
 
 **Running an effect word.**
@@ -1023,40 +1048,40 @@ it is called. A module may have both `.name` and `!name`.
 - **`;`** is the fallback, as everywhere.
 - **Failure** that nothing handles ends the program with an error naming
   the last step that failed, so a failure is never silent.
-- **The entry point** may be an effect word (`two FILES --main hello!main`);
+- **The entry point** may be an effect word (`two hello.two --main !main`);
   then its effects are the output. A pure entry point prints its answers.
 
-**The `io` module** is native. Names and handles are different things: the
-process streams (`/io:stdin`, `/io:stdout`, `/io:stderr`) and paths are
+**The `std/io` module** is native, and a file uses it with `req std/io`. Names and handles are different things: the
+process streams (`std/io:stdin`, `std/io:stdout`, `std/io:stderr`) and paths are
 names, and only opening makes a handle, an object of its own kind that no
 pattern can construct, so code can only use streams it was given. Every
-`io` word reports errors as data and never fails:
+`std/io` word reports errors as data and never fails:
 
 | Word | Object in | Answers |
 |---|---|---|
-| `/io!open` | `[/io:read name]`, `[/io:write name]`, `[/io:append name]` | `[io:ok handle]` or `[io:error why]` |
-| `/io!stdin`, `/io!stdout`, `/io!stderr` | anything | `[io:ok handle]` for the process stream |
-| `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
-| `/io!unread` | `[handle c]` | `[io:ok]`: the next read returns `c` again |
-| `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
-| `/io!flush` | a handle | `[io:ok]` or `[io:error why]` |
-| `/io!close` | a handle | flushes, then `[io:ok]` or `[io:error why]`; closing twice is harmless |
-| `/io!print` | anything | prints the object and passes it through (for debugging) |
+| `std/io!open` | `[std/io:read name]`, `[std/io:write name]`, `[std/io:append name]` | `[std/io:ok handle]` or `[std/io:error why]` |
+| `std/io!stdin`, `std/io!stdout`, `std/io!stderr` | anything | `[std/io:ok handle]` for the process stream |
+| `std/io!read` | a handle | `[std/io:ok c]` (the next character), `[std/io:end]`, or `[std/io:error why]` |
+| `std/io!unread` | `[handle c]` | `[std/io:ok]`: the next read returns `c` again |
+| `std/io!write` | `[handle string]` | `[std/io:ok]` or `[std/io:error why]` |
+| `std/io!flush` | a handle | `[std/io:ok]` or `[std/io:error why]` |
+| `std/io!close` | a handle | flushes, then `[std/io:ok]` or `[std/io:error why]`; closing twice is harmless |
+| `std/io!print` | anything | prints the object and passes it through (for debugging) |
 
 The unit is the character (text is UTF-8); lines and the like are ordinary
 library words over handles (`examples/lines.two`). Push back belongs to the
 underlying stream. Whoever opens a handle closes it, explicitly. A step
-such as `set [/io:ok]` after each call asserts success: an error answer
+such as `set [std/io:ok]` after each call asserts success: an error answer
 doesn't match, so it becomes a failure, and an unhandled failure is an
 error.
 
 ```
 cat
 {  !main
-   {  exe /io!stdin
-      set [/io:ok ?/in]
-      exe /io!stdout
-      set [/io:ok ?/out]
+   {  exe std/io!stdin
+      set [std/io:ok ?/in]
+      exe std/io!stdout
+      set [std/io:ok ?/out]
       get [?/in ?/out]
       exe !copy
       … }
@@ -1064,14 +1089,14 @@ cat
    !copy
    {  set [?/in ?/out]
       get ?/in
-      exe /io!read
-      (  set [/io:ok ?/c]
+      exe std/io!read
+      (  set [std/io:ok ?/c]
          get [?/out ?/c]
-         exe /io!write
-         set [/io:ok]
+         exe std/io!write
+         set [std/io:ok]
          get [?/in ?/out]
          exe !copy
-      |  set [/io:end] ) } }
+      |  set [std/io:end] ) } }
 ```
 
 Handles travel in the object, so a read loop is an ordinary `{ }` word
@@ -1095,7 +1120,7 @@ constrained first, dispatch on arms):
 | a recursive `( )` word binds a `?` variable | later calls compare against the first value (often intended; `@mut` rebinds) |
 | `in(…)` whose set is never bound | the match flounders |
 | `set {?/x} . ?/rest` | each element comes out twice; `\.` takes it out once |
-| `exe /io.read` followed by a match on `io:ok` only | the error answer is silently dropped |
+| `exe std/io.read` followed by a match on `std/io:ok` only | the error answer is silently dropped |
 | operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
 | `get in(^(…))` of a set with an unbounded repetition | listing its members never finishes; the run stops with an error |
 | a `set` that can match in several ways inside an effect word, outside `one`/`every` | when it does, the run stops with an error |
@@ -1651,14 +1676,14 @@ giving 8. The total is 56.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, `^iₙ` and `^(…)`.
-- **Effects, still open** (effect words and `io` are in §5.6):
+- **Effects, still open** (effect words and `std/io` are in §5.6):
   - **Concurrency.** `|` in an effect word should run its arms
     concurrently, with the seed as the scheduler, so a given seed always
     gives the same interleaving and concurrent programs are replayable
     (deterministic simulation testing). Today the arms run one after another
     in seeded order.
-  - **Testing by swapping `io`.** Every effect goes through a named `io`
-    word, so a run could replace `io` with a Two module that reads from
+  - **Testing by swapping `io`.** Every effect goes through a named `std/io`
+    word, so a run could replace `std/io` with a Two module that reads from
     fixed values and records writes (effect handlers, at the module level).
   - **Later, maybe: devices.** Conveniences explored and deliberately set
     aside until the base has proved itself: effectful custom kinds

@@ -1,38 +1,41 @@
-nl
-{  !main
-   {  set ?/path
-      exe /io!stdout
-      set [/io:ok ?/out]
-      get [/io:read ?/path]
-      exe /io!open
-      (  set [/io:ok ?/in]
-         get [?/in ?/out 1]
-         exe !number
-         get ?/in
-         exe /io!close
-         set [/io:ok]
-      |  set [/io:error ?/why]
-         exe /io!stderr
-         set [/io:ok ?/err]
-         get [?/err ("nl: " . ?/why . "\n")]
-         exe /lines!write
-         get ?/err
-         exe /io!close
-         set [/io:ok] )
-      get ?/out
-      exe /io!close
-      set [/io:ok] }
+req json
+req lines
+req std/io
 
-   !number
-   {  set [?/in ?/out ?/n]
-      (  get ?/in
-         exe /lines!read
-         set ?/line
-         get ?/n
-         exe /json.encode
-         set ?/num
-         get [?/out (?/num . "  " . ?/line)]
-         exe /lines!write
-         get [?/in ?/out (?/n + 1)]
-         exe !number
-      ;  nop "end of file" ) } }
+!main
+{  set ?/path
+   exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [std/io:read ?/path]
+   exe std/io!open
+   (  set [std/io:ok ?/in]
+      get [?/in ?/out 1]
+      exe !number
+      get ?/in
+      exe std/io!close
+      set [std/io:ok]
+   |  set [std/io:error ?/why]
+      exe std/io!stderr
+      set [std/io:ok ?/err]
+      get [?/err ("nl: " . ?/why . "\n")]
+      exe lines!write
+      get ?/err
+      exe std/io!close
+      set [std/io:ok] )
+   get ?/out
+   exe std/io!close
+   set [std/io:ok] }
+
+!number
+{  set [?/in ?/out ?/n]
+   (  get ?/in
+      exe lines!read
+      set ?/line
+      get ?/n
+      exe json.encode
+      set ?/num
+      get [?/out (?/num . "  " . ?/line)]
+      exe lines!write
+      get [?/in ?/out (?/n + 1)]
+      exe !number
+   ;  nop "end of file" ) }

@@ -1,26 +1,27 @@
-lines
-{  /// a handle → its next line, newline included; fails at the end of input
-   !read
-   {  set ?/h
-      get [?/h ""]
-      exe !more }
+req std/io
 
-   !more
-   {  set [?/h ?/acc]
-      get ?/h
-      exe /io!read
-      (  set [/io:ok "\n"]
-         get ?/acc . "\n"
-      |  set [/io:ok ?/c]
-         get {?/c} \. {"\n"}
-         get [?/h (?/acc . ?/c)]
-         exe !more
-      |  set [/io:end]
-         get ?/acc
-         set char(?/first) . ?/rest
-         get ?/acc ) }
+/// a handle → its next line, newline included; fails at the end of input
+!read
+{  set ?/h
+   get [?/h ""]
+   exe !more }
 
-   /// [handle text] → writes the text, or fails
-   !write
-   {  exe /io!write
-      set [/io:ok] } }
+!more
+{  set [?/h ?/acc]
+   get ?/h
+   exe std/io!read
+   (  set [std/io:ok "\n"]
+      get ?/acc . "\n"
+   |  set [std/io:ok ?/c]
+      get {?/c} \. {"\n"}
+      get [?/h (?/acc . ?/c)]
+      exe !more
+   |  set [std/io:end]
+      get ?/acc
+      set char(?/first) . ?/rest
+      get ?/acc ) }
+
+/// [handle text] → writes the text, or fails
+!write
+{  exe std/io!write
+   set [std/io:ok] }

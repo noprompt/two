@@ -5,9 +5,13 @@ language. They run on the interpreter in `interp/`, and `interp/test/run.sh`
 checks every expected answer below. For example:
 
 ```bash
-interp/_build/default/bin/main.exe examples/*.two --main sets.permutations --input '{1 2 3}'
+interp/_build/default/bin/main.exe examples/sets.two --main .permutations --input '{1 2 3}'
 ```
 
+Each file is a module named after it (`sets.two` is `sets`), and a file
+that uses another says so at its top (`req json`, `req std/io`). The
+examples directory is the project root, so `--main mcp!main` works from any
+file there, and `--root examples --main json.decode` needs no file at all.
 Symbols in `--input` are written in full (`stats:a`), since the input is
 not inside any module.
 
@@ -15,8 +19,8 @@ not inside any module.
 
 - **Precedence:** sequencing binds tighter than `|` and `;`. Mixing `|` and
   `;` needs parentheses.
-- **Entry point:** the runner is given a word (e.g. `app.main`) and an input
-  object, and prints every answer.
+- **Entry point:** the runner is given a word (e.g. `app.main`, or `.main`
+  in the file named) and an input object, and prints every answer.
 - **Standard kinds:** `@mut` is available everywhere (naming kinds across
   modules is still open).
 - **Strings** are their own kind of object (Unicode code points).
@@ -28,10 +32,10 @@ not inside any module.
 
 | File | Program | Expected answers |
 |---|---|---|
-| `lists.two` | `[1 2 3]` → `list.reverse` | `[3 2 1]` |
-| | `[1 2 3]` → `list.length` | `3` |
-| | `[1 [1 2 1]]` → `list.member` | `1`, twice (one per occurrence) |
-| | `[3 1 2 0 5]` → `list.at-least-2` | `[3 2 5]` |
+| `lists.two` | `[1 2 3]` → `lists.reverse` | `[3 2 1]` |
+| | `[1 2 3]` → `lists.length` | `3` |
+| | `[1 [1 2 1]]` → `lists.member` | `1`, twice (one per occurrence) |
+| | `[3 1 2 0 5]` → `lists.at-least-2` | `[3 2 5]` |
 | `sets.two` | `[{1} {1 2}]` → `sets.subset` | `[{1} {1 2}]` |
 | | `[{1 2} {2 3}]` → `sets.intersection` | `{2}`, once |
 | | `{1 2}` → `sets.powerset` | `{}`, `{1}`, `{2}`, `{1 2}` |
@@ -50,19 +54,19 @@ not inside any module.
 | | `[3 9 4 1]` → `top.top-two` | `[9 4]` |
 | `patterns.two` | (one word per row of `doc/patterns.md`) | see `doc/patterns.md` |
 | `app.two` | `app.main` | the 6 orderings of `{1 2 3}`; the first is uniformly random |
-| `hello.two` | `--main hello!main` | writes `hello, world` |
-| `cat.two` | stdin → `--main cat!main` | copies stdin to stdout, character by character |
-| `grep.two` | stdin, `"apple"` → `--main grep!main` | writes the lines containing `apple`; a line containing it twice is written once (`one`) |
-| `nl.two` | `"some-file"` → `--main nl!main` | writes the file's lines numbered, or `nl: …` on stderr |
-| `trace.two` | `--main trace!main` | prints the 6 permutations of `{1 2 3}` (`every`) |
-| `mcp.two` | JSON-RPC lines on stdin → `--main mcp!main` | answers `initialize`, `tools/list` and `tools/call` (`add`); notifications get no reply |
+| `hello.two` | `hello.two --main !main` | writes `hello, world` |
+| `cat.two` | stdin → `cat.two --main !main` | copies stdin to stdout, character by character |
+| `grep.two` | stdin, `"apple"` → `grep.two --main !main` | writes the lines containing `apple`; a line containing it twice is written once (`one`) |
+| `nl.two` | `"some-file"` → `nl.two --main !main` | writes the file's lines numbered, or `nl: …` on stderr |
+| `trace.two` | `trace.two --main !main` | prints the 6 permutations of `{1 2 3}` (`every`) |
+| `mcp.two` | JSON-RPC lines on stdin → `mcp.two --main !main` | answers `initialize`, `tools/list` and `tools/call` (`add`); notifications get no reply |
 | `lines.two` | (a library) | `/lines!read` reads a line from a handle; `/lines!write` writes text |
 
 ## Effect words
 
 `hello`, `cat`, `grep`, `nl`, `trace` and `mcp` are effect programs
 (`doc/two.md` §5.6): their entry point is an effect word, and they do I/O
-through the native `io` module with handles passed around in the object.
+through the native `std/io` module with handles passed around in the object.
 `mcp.two` answers unknown methods with `-32601` and malformed JSON with
 `-32700`.
 

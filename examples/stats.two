@@ -1,28 +1,27 @@
-stats
-{  @tally
-   {  new
-      {  set ?/k
-         get {[?/k 1]} }
+@tally
+{  new
+   {  set ?/k
+      get {[?/k 1]} }
 
-      set
-      {  set [?/k ?/t]
-         (  (  get ?/t
-               set {[?/k ?/n]} \. ?/rest
-               get {[?/k (?/n + 1)]} \. ?/rest )
-         ;  ( get {[?/k 1]} \. ?/t ) ) }
+   set
+   {  set [?/k ?/t]
+      (  (  get ?/t
+            set {[?/k ?/n]} \. ?/rest
+            get {[?/k (?/n + 1)]} \. ?/rest )
+      ;  ( get {[?/k 1]} \. ?/t ) ) }
 
-      get
-      {  set ?/t
-         get [?/t ?/t] } }
+   get
+   {  set ?/t
+      get [?/t ?/t] } }
 
-   .walk
-   (  set []
-   |  set [@tally/h] . @mut/rest
-      get @mut/rest
-      exe .walk )
+.walk
+(  set []
+|  set [@tally/h] . @mut/rest
+   get @mut/rest
+   exe .walk )
 
-   /// [:a :b :a] gives {[:a 2] [:b 1]}
-   .histogram
-   {  exe .walk
-      (  get @tally/h
-      ;  get {} ) } }
+/// [:a :b :a] gives {[:a 2] [:b 1]}
+.histogram
+{  exe .walk
+   (  get @tally/h
+   ;  get {} ) }

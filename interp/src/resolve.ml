@@ -1,8 +1,10 @@
 (* Name resolution (doc/two.md §5.4).
 
-   Words, symbols and kinds are resolved relative to the module they are
-   written in: first that module, then each enclosing module. A leading /
-   makes a reference absolute. After resolution every name_ref is absolute. *)
+   A file is a module, named by its path from the project root. A name
+   written without a module (.word, :sym, @kind) belongs to the file's own
+   module (a kind may also come from the prelude). A name with a module
+   (json.decode, std/io!read) must name the file's own module or one it
+   requires with req. After resolution every name_ref is absolute. *)
 open Syntax
 
 module SMap = Map.Make (String)
@@ -13,61 +15,54 @@ exception Error of string
 type kind = { knew : ctl option; kset : ctl option; kget : ctl option; kend : ctl option }
 type program = { words : body SMap.t; kinds : kind SMap.t }
 
-let rec ancestors m =
-  m :: (match List.rev m with [] -> [] | _ :: rest -> ancestors (List.rev rest))
-
-let show r = (if r.absolute then "/" else "") ^ path_key r.path
+(* A loaded file: its module path, the modules it requires, its declarations. *)
+type source = { spath : string list; reqs : string list list; decls : decl list }
 
 type tables = {
   mutable modules : SSet.t;
+  mutable visible : SSet.t SMap.t;   (* module → the modules its file may name *)
   mutable raw_words : (string list * body) SMap.t;
   mutable raw_kinds : (string list * ctl option * ctl option * ctl option * ctl option) SMap.t;
 }
 
-let collect t ~root_kinds decls =
-  let rec go m d =
-    match d with
-    | DModule (n, ds) ->
-        let m' = m @ [ n ] in
-        if SSet.mem (path_key m') t.modules then
-          raise
-            (Error
-               (if List.exists (fun (b : Builtins.t) -> path_key b.path = path_key m') Builtins.all
-                then "module " ^ path_key m' ^ " is a builtin module"
-                else "module " ^ path_key m' ^ " is declared twice"));
-        t.modules <- SSet.add (path_key m') t.modules;
-        List.iter (go m') ds
-    | DWord (n, b) ->
-        if m = [] then raise (Error ("word ." ^ n ^ " must be inside a module"));
-        let k = word_key { absolute = true; path = m; name = n } in
-        if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
-        t.raw_words <- SMap.add k (m, b) t.raw_words
-    | DComment _ -> ()
-    | DKind (n, a, b, c, d) ->
-        if m = [] && not root_kinds then
-          raise (Error ("kind @" ^ n ^ " must be inside a module"));
-        let k = kind_key { absolute = true; path = m; name = n } in
-        if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
-        t.raw_kinds <- SMap.add k (m, a, b, c, d) t.raw_kinds
-  in
-  List.iter (go []) decls
+(* The top level (the command line's --main and --input) sees every module. *)
+let top = [ "" ]
+
+let collect t m decls =
+  List.iter
+    (function
+      | DWord (n, b) ->
+          let k = word_key { absolute = true; path = m; name = n } in
+          if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
+          t.raw_words <- SMap.add k (m, b) t.raw_words
+      | DKind (n, a, b, c, d) ->
+          let k = kind_key { absolute = true; path = m; name = n } in
+          if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
+          t.raw_kinds <- SMap.add k (m, a, b, c, d) t.raw_kinds
+      | DComment _ | DReq _ -> ())
+    decls
+
+let show_ref r =
+  let sep = if String.length r.name > 0 && r.name.[0] = '!' then "" else "." in
+  (if r.path = [] then "" else path_key r.path) ^ sep ^ r.name
 
 let find_in t m r ~exists ~what =
-  let candidate a = { absolute = true; path = a @ r.path; name = r.name } in
-  if r.absolute then
-    let c = { r with absolute = true } in
-    if exists c then c
-    else raise (Error (Printf.sprintf "unknown %s %s" what (show r ^ r.name)))
+  let own = { absolute = true; path = (if r.path = [] then m else r.path); name = r.name } in
+  if r.path = [] then
+    if exists own then own
+    else
+      let prelude = { own with path = [] } in
+      if exists prelude then prelude
+      else raise (Error (Printf.sprintf "unknown %s %s in module %s" what r.name (path_key m)))
   else
-    match List.find_opt (fun a -> exists (candidate a)) (ancestors m) with
-    | Some a -> candidate a
-    | None ->
-        raise
-          (Error
-             (Printf.sprintf "unknown %s %s (from module %s)" what
-                (path_key r.path ^ (if r.path = [] then "" else "/") ^ r.name)
-                (if m = [] then "/" else path_key m)))
-  [@@ocaml.warning "-27"]
+    let p = path_key r.path in
+    let may = m = top || p = path_key m || SSet.mem p (try SMap.find (path_key m) t.visible with Not_found -> SSet.empty) in
+    if not may then
+      raise (Error (Printf.sprintf "module %s uses %s without requiring it: add req %s" (path_key m) p p))
+    else if not (SSet.mem p t.modules) then
+      raise (Error (Printf.sprintf "unknown module %s (in %s)" p (show_ref r)))
+    else if exists own then own
+    else raise (Error (Printf.sprintf "unknown %s %s" what (show_ref r)))
 
 let resolve_word t m r =
   find_in t m r ~what:"word" ~exists:(fun c -> SMap.mem (word_key c) t.raw_words)
@@ -76,14 +71,8 @@ let resolve_kind t m r =
   find_in t m r ~what:"kind" ~exists:(fun c -> SMap.mem (kind_key c) t.raw_kinds)
 
 let resolve_sym t m r =
-  if r.path = [] && not r.absolute then { r with absolute = true; path = m }
-  else
-    let mod_exists c = SSet.mem (path_key c.path) t.modules in
-    let c =
-      find_in t m { r with name = r.name } ~what:"module for symbol"
-        ~exists:mod_exists
-    in
-    c
+  if r.path = [] then { r with absolute = true; path = m }
+  else find_in t m r ~what:"module for symbol" ~exists:(fun _ -> true)
 
 let rec res_pat ?(inside = false) t m p =
   let deeper = res_pat in
@@ -168,24 +157,31 @@ let check_effects words kinds =
         [ r.knew; r.kset; r.kget; r.kend ])
     kinds
 
-let check_top decls =
-  List.iter
-    (function
-      | DModule _ | DComment _ -> ()
-      | _ -> raise (Error "only modules may appear at the top level"))
-    decls
-
-let program ~prelude decls =
-  check_top decls;
-  let t = { modules = SSet.singleton ""; raw_words = SMap.empty; raw_kinds = SMap.empty } in
+let program ~prelude (sources : source list) =
+  let t = { modules = SSet.empty; visible = SMap.empty; raw_words = SMap.empty; raw_kinds = SMap.empty } in
   List.iter
     (fun (b : Builtins.t) ->
       t.modules <- SSet.add (path_key b.path) t.modules;
       let k = word_key { absolute = true; path = b.path; name = b.name } in
       t.raw_words <- SMap.add k (b.path, BNative k) t.raw_words)
     Builtins.all;
-  collect t ~root_kinds:true prelude;
-  collect t ~root_kinds:false decls;
+  collect t [] prelude;
+  List.iter
+    (fun src ->
+      let k = path_key src.spath in
+      if SSet.mem k t.modules then raise (Error ("module " ^ k ^ " is loaded twice"));
+      t.modules <- SSet.add k t.modules)
+    sources;
+  List.iter
+    (fun src ->
+      List.iter
+        (fun r ->
+          if not (SSet.mem (path_key r) t.modules) then
+            raise (Error (Printf.sprintf "module %s requires %s, which does not exist" (path_key src.spath) (path_key r))))
+        src.reqs;
+      t.visible <- SMap.add (path_key src.spath) (SSet.of_list (List.map path_key src.reqs)) t.visible;
+      collect t src.spath src.decls)
+    sources;
   let words =
     SMap.map
       (fun (m, b) ->
@@ -207,5 +203,5 @@ let program ~prelude decls =
 
 (* Resolve something written at the top level, such as the input object or
    the entry word. *)
-let pattern t p = res_pat t [] p
-let word t r = resolve_word t [] r
+let pattern t p = res_pat t top p
+let word t r = resolve_word t top r

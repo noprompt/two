@@ -1,21 +1,22 @@
-effects
-{  !ambiguous
-   {  get "ab"
-      set ?/a . ?/b
-      exe /io!stdout }
+req std/io
 
-   !fails
-   {  exe /io!stdout
-      set [/io:ok ?/out]
-      get [?/out 42]
-      exe /io!write
-      set [/io:ok] }
+!ambiguous
+{  get "ab"
+   set ?/a . ?/b
+   exe std/io!stdout }
 
-   !case
-   {  exe /io!stdout
-      set [/io:ok ?/out]
-      get [?/out "b\n"]
-      (  set [?/h "a\n"]
-         exe /io!write
-      |  set [?/h "b\n"]
-         exe /io!write ) } }
+!fails
+{  exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/out 42]
+   exe std/io!write
+   set [std/io:ok] }
+
+!case
+{  exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/out "b\n"]
+   (  set [?/h "a\n"]
+      exe std/io!write
+   |  set [?/h "b\n"]
+      exe std/io!write ) }
