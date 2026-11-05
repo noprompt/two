@@ -120,7 +120,9 @@ w ∈ Obj  ::=  a
   **Character sets** are built in: `^ascii`, `^latin1`, `^utf8` (every
   Unicode character, 1,112,064 of them) and the ASCII classes `^digit`,
   `^lower`, `^upper`, `^alpha`, `^alnum`, `^space` (space, tab, newline,
-  vertical tab, form feed, carriage return) and `^punct`. Their elements
+  vertical tab, form feed, carriage return), `^punct` and `^control`
+  (code points 0–31 and 127, as C's `iscntrl`; JSON's control characters
+  are only 0–31). Their elements
   are one-character strings, so `set in(^alpha)` tests a character and
   `^(many(in(^lower)))` is every lowercase word. The small ones are listed
   sets and print by name; `^utf8` is described by code point intervals,

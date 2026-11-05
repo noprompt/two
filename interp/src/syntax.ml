@@ -68,7 +68,7 @@ type decl =
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
 
 (* The built-in character sets, each a set of one-character strings. *)
-let charset_names = [ "ascii"; "utf8"; "latin1"; "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct" ]
+let charset_names = [ "ascii"; "utf8"; "latin1"; "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct"; "control" ]
 
 let rep_lo = PNum Z.zero
 let rep_hi = PNum rep_max

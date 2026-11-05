@@ -126,6 +126,7 @@
   .cs-ascii-fail  { get "é"  set in(^ascii) }
   .cs-utf8        { get "é"  set in(^utf8) }
   .cs-union       { get ^upper . ^lower }
+  .cs-control     { get char(7)  set in(^control) }
   .cs-listed      { get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} }
   .cs-word        { get "x_1"  set in(^(in(^alpha) . many(in(^alnum . {"_"})))) }
   .cs-minus       { get ^utf8  set {"a"} \. ?/rest  get ?/rest }

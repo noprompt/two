@@ -243,7 +243,7 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 
 ## Character sets `^ascii`, `^utf8`, …
 
-Built-in sets of one-character strings: `^ascii`, `^latin1`, `^utf8` (every Unicode character) and the ASCII classes `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^space` and `^punct`. They are ordinary sets, so `in(^alpha)` tests or picks one character, `.` takes unions, and inside `^(…)` they describe strings. A listed set equal to one of them prints by its name.
+Built-in sets of one-character strings: `^ascii`, `^latin1`, `^utf8` (every Unicode character) and the ASCII classes `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^space`, `^punct` and `^control` (code points 0–31 and 127). They are ordinary sets, so `in(^alpha)` tests or picks one character, `.` takes unions, and inside `^(…)` they describe strings. A listed set equal to one of them prints by its name.
 
 | Program | Answers |
 |---|---|
@@ -253,6 +253,7 @@ Built-in sets of one-character strings: `^ascii`, `^latin1`, `^utf8` (every Unic
 | `get "é" set in(^ascii)` | none |
 | `get "é" set in(^utf8)` | `"é"` |
 | `get ^upper . ^lower` | `^alpha` |
+| `get char(7) set in(^control)` | `"\u{7}"` |
 | `get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}` | `^digit` |
 | `get "x_1" set in(^(in(^alpha) . many(in(^alnum . {"_"}))))` | `"x_1"` |
 | `get ^utf8 set {"a"} \. ?/rest get ?/rest` | `^utf8 minus {"a"}` |

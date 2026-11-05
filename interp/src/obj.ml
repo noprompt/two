@@ -251,6 +251,7 @@ let charset_intervals = function
   | "alnum" -> [ (48, 57); (65, 90); (97, 122) ]
   | "space" -> [ (9, 13); (32, 32) ]
   | "punct" -> [ (33, 47); (58, 64); (91, 96); (123, 126) ]
+  | "control" -> [ (0, 31); (127, 127) ]
   | n -> invalid_arg ("Obj.charset " ^ n)
 
 let charset n = chars (charset_intervals n)
@@ -434,14 +435,14 @@ let quote v =
     | 0x0A -> Buffer.add_string b "\\n"
     | 0x09 -> Buffer.add_string b "\\t"
     | 0x0D -> Buffer.add_string b "\\r"
-    | c when c < 0x20 -> Buffer.add_string b (Printf.sprintf "\\u{%x}" c)
+    | c when c < 0x20 || c = 0x7f -> Buffer.add_string b (Printf.sprintf "\\u{%x}" c)
     | c -> Buffer.add_utf_8_uchar b (Uchar.of_int c)
   done;
   Buffer.add_char b '"';
   Buffer.contents b
 
 (* The name of a built-in character set equal to this listed set, if any. *)
-let named_sets = lazy (List.filter_map (fun n -> match charset n with Set _ as o -> Some (n, o) | _ -> None) [ "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct"; "ascii"; "latin1" ])
+let named_sets = lazy (List.filter_map (fun n -> match charset n with Set _ as o -> Some (n, o) | _ -> None) [ "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct"; "control"; "ascii"; "latin1" ])
 
 let charset_name s = List.find_map (fun (n, o) -> if compare o s = 0 then Some n else None) (Lazy.force named_sets)
 

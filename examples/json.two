@@ -110,6 +110,7 @@
       exe .string
    |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
       get {char(?/ch)} \. {"\"" "\\"}
+      nop "JSON's control characters are 0-31; ^control also has DEL, which JSON allows"
       get max(?/ch 32)
       set ?/ch
       get [?/l (?/c + 1) ?/r (?/acc . char(?/ch)) ?/start]
