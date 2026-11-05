@@ -85,23 +85,18 @@ json
    {  (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
          get [:ok ?/acc [?/l (?/c + 1) ?/r]]
       |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
-         (  get ?/e
-            set 34
+         get ?/e
+         (  set 34
             get ?/acc . "\""
-         |  get ?/e
-            set 92
+         |  set 92
             get ?/acc . "\\"
-         |  get ?/e
-            set 47
+         |  set 47
             get ?/acc . "/"
-         |  get ?/e
-            set 110
+         |  set 110
             get ?/acc . "\n"
-         |  get ?/e
-            set 116
+         |  set 116
             get ?/acc . "\t"
-         |  get ?/e
-            set 114
+         |  set 114
             get ?/acc . "\r" )
          set ?/acc2
          get [?/l (?/c + 2) ?/r ?/acc2 ?/start]
