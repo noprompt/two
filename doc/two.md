@@ -1357,8 +1357,31 @@ giving 8. The total is 56.
   - The entry point is an effect word.
   - Then effects never depend on the search order, never happen on a branch
     that later fails, and the seed only ever orders answers.
-  - Open: whether `|` is allowed in effect words (forbidden, or committed
-    like `any`).
+  - `|` is allowed in effect words and means **structured concurrency**: both
+    arms run, and the word continues once both have finished. The seed is
+    the scheduler, so a given seed always gives the same interleaving and
+    concurrent programs are replayable (deterministic simulation testing).
+    What follows a `|` runs once per arm's result, so usually the results
+    are joined first. If an arm fails, the whole `|` fails (the other arm is
+    cancelled) unless handled with `;`. Effects are never undone.
+  - **Resources belong to blocks**: anything opened inside `{ … }` is closed
+    when the block exits, by success or failure.
+  - **Testing by swapping `io`**: every effect goes through a named builtin,
+    so a run can replace the `io` module with an ordinary Two module that
+    reads from fixed values and records writes (effect handlers, at the
+    module level). With the seed as scheduler, I/O programs can be tested
+    deterministically, concurrency included.
+  - **Devices are custom variables** whose rules are effect words. `new`
+    (the first `set`) opens: the incoming value says what (a path, `:stdin`,
+    `:stdout`), and the state is the handle. Later `set`s write; `get`
+    reads the next piece and fails at end of input; a new `end` rule runs
+    when the variable's scope ends, and closes. Opening is binding and
+    closing is scope, with no new machinery. An instance of an effectful
+    kind is written with `!` instead of `/` (`@file!in`, beside `@mut/x`),
+    may appear only in `!` words, and an effectful kind's rules must call
+    at least one `!` word, so effects stay visible where they are used.
+    Reading and matching combine: `get @file!in  set "GET " . ?/path`.
+    End of input is failure (handled with `;`); real errors are answers.
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
 
