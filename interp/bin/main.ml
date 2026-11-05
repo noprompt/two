@@ -75,10 +75,10 @@ let () =
     if Resolve.is_effect word.name then begin
       (* An effect word as the entry point: its effects are the output. *)
       match Eval.run prog (Syntax.Exe word) input_obj Build.SMap.empty key with
-      | [] ->
+      | 0 ->
           flush stdout;
           Printf.eprintf "error: %s failed; the last step that failed was:\n    %s\n"
-            (Syntax.word_key word) !Eval.last_failure;
+            (Syntax.word_key word) (Eval.last_failure ());
           exit 1
       | _ -> flush stdout
     end

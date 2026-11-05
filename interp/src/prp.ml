@@ -26,6 +26,9 @@ let permute key n x =
     !x
 
 let shuffle key l =
+  match l with
+  | [] | [ _ ] -> l
+  | _ ->
   let a = Array.of_list l in
   let st = Random.State.make [| key; 0x7477 |] in
   for i = Array.length a - 1 downto 1 do

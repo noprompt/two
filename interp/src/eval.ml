@@ -200,7 +200,7 @@ and writes prog occs s key =
    failing arm contributes nothing. An empty list is failure, and the last
    step that failed is remembered for the error message. *)
 
-let last_failure = ref ""
+let last_failed : ctl option ref = ref None
 
 (* Whether a control must run step by step: it calls an effect word, or it
    uses every, which hands each answer to the rest of the effect word. *)
@@ -217,49 +217,103 @@ let show c =
   String.concat "  "
     (List.map (fun c -> String.concat " " (List.map String.trim (Format.ctl c))) (items c))
 
-let rec run prog c w s key : (Obj.t * sub) list =
-  let fail c = last_failure := show c; [] in
-  match c with
-  | Every a when not (effectful a) ->
-      (* every over a pure search: all of its answers, one after another *)
-      let out = ref [] in
-      Stream.iter (fun x -> out := x :: !out) (eval prog a w s key);
-      (match List.rev !out with [] -> fail c | xs -> xs)
-  | _ when not (effectful c) -> (
-      let out = ref [] in
-      Stream.iter ~limit:2 (fun x -> out := x :: !out) (eval prog c w s key);
-      match List.rev !out with
-      | [] -> fail c
-      | [ x ] -> [ x ]
-      | _ ->
-          raise
-            (Runtime
-               ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
-              ^ show c)))
-  | Seq (a, b) ->
-      List.concat (List.mapi (fun j (w', s') -> run prog b w' s' (child key 2 j)) (run prog a w s (child key 1 0)))
-  | Alt _ ->
-      let rec arms = function Alt (x, y) -> arms x @ arms y | x -> [ x ] in
-      let ordered = Prp.shuffle (child key 13 0) (List.mapi (fun i x -> (i, x)) (arms c)) in
-      List.concat_map (fun (i, x) -> run prog x w s (child key 14 i)) ordered
-  | Soft (a, b) -> ( match run prog a w s (child key 4 0) with [] -> run prog b w s (child key 4 1) | rs -> rs)
-  | Group a | Every a -> run prog a w s key
-  | Block a -> List.map (fun (w', _) -> (w', s)) (run prog a w SMap.empty key)
-  | One a -> ( match run prog a w s (child key 12 0) with r :: _ -> [ r ] | [] -> [])
-  | Any a ->
-      let rec arms = function Alt (x, y) -> arms x @ arms y | x -> [ x ] in
-      let body = match a with Group x -> x | x -> x in
-      let ordered = Prp.shuffle (child key 13 0) (List.mapi (fun i x -> (i, x)) (arms body)) in
-      let rec first = function
-        | [] -> []
-        | (i, x) :: rest -> ( match run prog x w s (child key 14 i) with [] -> first rest | rs -> rs)
-      in
-      first ordered
-  | Exe r -> (
-      match Resolve.SMap.find_opt (word_key r) prog.Resolve.words with
-      | Some (BBlock a) -> run prog (Block a) w s (child key 5 0)
-      | Some (BInline a) -> run prog a w s (child key 5 1)
-      | Some (BNative k) -> (
-          match (Builtins.find k).run w with [] -> fail c | xs -> List.map (fun o -> (o, s)) xs)
-      | None -> raise (Runtime ("unknown word " ^ word_key r)))
-  | _ -> raise (Runtime ("unexpected control in an effect word: " ^ show c))
+(* Effect words run on a work list, not on the OCaml stack, so a loop that
+   recurses once per character runs in constant stack. A thread is the list
+   of steps it still has to do. Markers record that a block ends (restore the
+   outer variables), that the left arm of a ; reached its end, and that a
+   one ( … ) found its first answer. The right arm of a ; waits underneath
+   its left arm's threads, and runs only if none of them reached the mark. *)
+type frame = Do of ctl | Restore of sub | Soft_mark of int | One_mark of int
+
+type thread = { frames : frame list; w : Obj.t; s : sub; key : int; owners : int list }
+type pending = Go of thread | Else of int * thread
+
+let run prog c w s key =
+  let marked = Hashtbl.create 16 and cancelled = Hashtbl.create 16 and next_id = ref 0 in
+  let fresh () = incr next_id; !next_id in
+  let work = ref [ Go { frames = [ Do c ]; w; s; key; owners = [] } ] in
+  let completed = ref 0 in
+  let push t = work := Go t :: !work in
+  let push_all ts = List.iter push (List.rev ts) in
+  let fail c = last_failed := Some c in
+  let arms c = let rec go = function Alt (x, y) -> go x @ go y | x -> [ x ] in go c in
+  let rec step t =
+    if List.exists (Hashtbl.mem cancelled) t.owners then ()
+    else
+      match t.frames with
+      | [] -> incr completed
+      | Restore s0 :: rest -> step { t with frames = rest; s = s0 }
+      | Soft_mark id :: rest -> Hashtbl.replace marked id (); step { t with frames = rest }
+      | One_mark id :: rest ->
+          Hashtbl.replace cancelled id ();
+          step { t with frames = rest; owners = List.filter (( <> ) id) t.owners }
+      | Do c :: rest -> (
+          let key = child t.key 17 0 in
+          let continue_with answers =
+            push_all
+              (List.mapi (fun j (w', s') -> { t with frames = rest; w = w'; s = s'; key = child key 18 j }) answers)
+          in
+          match c with
+          | Every a when not (effectful a) ->
+              let out = ref [] in
+              Stream.iter (fun x -> out := x :: !out) (eval prog a t.w t.s key);
+              if !out = [] then fail c else continue_with (List.rev !out)
+          | _ when not (effectful c) -> (
+              let out = ref [] in
+              Stream.iter ~limit:2 (fun x -> out := x :: !out) (eval prog c t.w t.s key);
+              match List.rev !out with
+              | [] -> fail c
+              | [ (w', s') ] -> step { t with frames = rest; w = w'; s = s'; key }
+              | _ ->
+                  raise
+                    (Runtime
+                       ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
+                      ^ show c)))
+          | Seq (a, b) -> step { t with frames = Do a :: Do b :: rest }
+          | Group a | Every a -> step { t with frames = Do a :: rest }
+          | Block a ->
+              (* A block in tail position needs no restore of its own: the
+                 enclosing one overwrites it (so loops don't pile them up). *)
+              let rest' = match rest with Restore _ :: _ -> rest | _ -> Restore t.s :: rest in
+              step { t with frames = Do a :: rest'; s = SMap.empty }
+          | Alt _ ->
+              let ordered = Prp.shuffle (child key 13 0) (arms c) in
+              push_all (List.map (fun a -> { t with frames = Do a :: rest; key = child key 14 (Hashtbl.hash a) }) ordered)
+          | Soft (a, b) ->
+              let id = fresh () in
+              work := Else (id, { t with frames = Do b :: rest; key = child key 4 1 }) :: !work;
+              push { t with frames = Do a :: Soft_mark id :: rest; key = child key 4 0 }
+          | One a ->
+              let id = fresh () in
+              step { t with frames = Do a :: One_mark id :: rest; owners = id :: t.owners }
+          | Any a ->
+              let body = match a with Group x -> x | x -> x in
+              let ordered = Prp.shuffle (child key 13 0) (arms body) in
+              let chain = List.fold_right (fun x acc -> match acc with None -> Some x | Some y -> Some (Soft (x, y))) ordered None in
+              (match chain with Some ch -> step { t with frames = Do ch :: rest } | None -> fail c)
+          | Exe r -> (
+              match Resolve.SMap.find_opt (word_key r) prog.Resolve.words with
+              | Some (BBlock a) -> step { t with frames = Do (Block a) :: rest }
+              | Some (BInline a) -> step { t with frames = Do a :: rest }
+              | Some (BNative k) -> (
+                  match (Builtins.find k).run t.w with
+                  | [] -> fail c
+                  | [ o ] -> step { t with frames = rest; w = o; key }
+                  | os -> continue_with (List.map (fun o -> (o, t.s)) os))
+              | None -> raise (Runtime ("unknown word " ^ word_key r)))
+          | _ -> raise (Runtime ("unexpected control in an effect word: " ^ show c)))
+  in
+  let rec loop () =
+    match !work with
+    | [] -> ()
+    | Go t :: rest -> work := rest; step t; loop ()
+    | Else (id, t) :: rest ->
+        work := rest;
+        if not (Hashtbl.mem marked id) then step t;
+        loop ()
+  in
+  loop ();
+  !completed
+
+(* Formatted only when the program fails. *)
+let last_failure () = match !last_failed with Some c -> show c | None -> ""
