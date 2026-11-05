@@ -46,6 +46,13 @@ provisional; where it is undecided, the abstract syntax is used. Items marked
 7. **No booleans.** Success and failure are the truth values. Comparison
    comes from matching: equality from `set`, order from `.` (and from `max`,
    if adopted; §3.3).
+8. **Relevance is downstream.** The language does not decide which answers
+   are useful. Every way a match succeeds is an answer, even when two of
+   them look alike: `"aaa"` against `many(in({"a" "aa"}) ?/n ?/n)` gives
+   `?/n = 2` twice, once for each way of reading it, because both are part
+   of the space. Choosing among answers, or limiting how much of the space
+   is explored, is the job of the tools built for it (`one`, `any`, the
+   seed, `--first`), not of the matching rules.
 
 ---
 
