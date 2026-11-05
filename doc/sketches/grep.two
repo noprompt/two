@@ -1,11 +1,16 @@
 grep
 {  !main
    {  set ?/needle
-      get :stdin
+      get [:read :stdin]
+      exe /io!open
+      set [/io:ok ?/h]
+      get ?/h
       new @!lines/in
       new @!stdout/out
       get ?/needle
-      exe !each-line }
+      exe !each-line
+      get ?/h
+      exe /io!close }
 
    !each-line
    {  set ?/needle

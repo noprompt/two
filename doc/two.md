@@ -1372,9 +1372,14 @@ giving 8. The total is 56.
     module level). With the seed as scheduler, I/O programs can be tested
     deterministically, concurrency included.
   - **I/O is built in three layers**, each made only from the one below:
-    1. **Handles are values**: `:stdin`, `:stdout` and `:stderr` for the
-       process's streams, and handles answered by `/io!open`. Variables stay
-       variables; handles can be passed, stored and matched.
+    1. **Names and handles are different things.** `:stdin`, `:stdout`,
+       `:stderr` and paths are *names*; only `/io!open` makes *handles*, for
+       files and process streams alike (`get [:read :stdin]  exe /io!open`).
+       A handle is its own kind of object, which patterns can match but not
+       construct, so handles can't be forged: code can only use streams it
+       was given. A wrong mode, such as `[:write :stdin]`, is an
+       `[io:error …]`, and swapping `io` for a test covers the process
+       streams too.
     2. **A few primitive effects** are the only builtins that touch the
        operating system, and they report errors as data:
 
@@ -1384,11 +1389,15 @@ giving 8. The total is 56.
        | `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
        | `/io!unread` | `[handle c]` | puts the character back for the next read |
        | `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
-       | `/io!close` | a handle | `[io:ok]` or `[io:error why]` |
+       | `/io!flush` | a handle | `[io:ok]` or `[io:error why]` |
+       | `/io!close` | a handle | flushes first, then `[io:ok]` or `[io:error why]`; closing twice is harmless |
 
        The unit is the character, not the line; bytes would be a parallel
-       set for binary data. Push back lives on the handle, so every reader
-       of a stream sees it.
+       set for binary data. Push back belongs to the underlying stream, so
+       two handles to the same stream (say, `:stdin` opened twice) see the
+       same position and the same pushed-back characters. Write errors often
+       appear only at flush or close, which is why those report errors as
+       data too.
     3. **Devices are library code**: effectful custom kinds written in Two
        out of the builtins (`doc/sketches/io.two`). An effectful kind is
        written `@!kind`, and an instance `@!kind/name`. Its rules are
@@ -1400,9 +1409,18 @@ giving 8. The total is 56.
        | `@!stdin` | the next character; fails at end of input | pushes the character back, so get-then-set leaves it unchanged (a well-behaved kind) |
        | `@!stdout`, `@!stderr` | no rule | writes the string; the object passes through |
 
-       `@!lines` is a layer over a handle: `get :stdin  new @!lines/in`
-       reads lines from stdin, and a file opened with `/io!open` is read
-       the same way through its handle.
+       The standard devices open their own stream in `new`
+       (`get [:read :stdin]  exe /io!open`), so `new @!stdin/in` stays a
+       one-liner. `@!lines` is a layer over a handle it is given, from
+       stdin or from a file alike.
+  - **Whoever opens a handle closes it.** A device that opens a handle in
+    `new` closes it in its `end` rule (the standard devices do; closing a
+    handle to a process stream releases the handle, not the stream). A
+    device that is given a handle, like `@!lines`, never closes it. `end`
+    rules run in reverse order of `new`. A flush or close that fails in an
+    `end` rule is an error, never ignored, because there is no answer for it
+    to come back in; to handle it as data, close explicitly first, and the
+    `end` rule then has nothing left to do.
   - **`new` is the third verb**: `new`, `set` and `get` are initialize, write
     and read, the original description of a variable. `new @!k/x` does not
     match anything: it brings the instance into existence, passing the

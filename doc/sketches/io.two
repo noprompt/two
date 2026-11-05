@@ -1,7 +1,10 @@
 io
 {  @!stdin
    {  new
-      { get :stdin }
+      {  get [:read :stdin]
+         exe /io!open
+         set [/io:ok ?/h]
+         get ?/h }
 
       set
       {  set [?/c ?/h]
@@ -15,29 +18,47 @@ io
          get ?/h
          exe /io!read
          set [/io:ok ?/c]
-         get [?/c ?/h] } }
+         get [?/c ?/h] }
+
+      end
+      {  exe /io!close
+         set [/io:ok] } }
 
    @!stdout
    {  new
-      { get :stdout }
+      {  get [:write :stdout]
+         exe /io!open
+         set [/io:ok ?/h]
+         get ?/h }
 
       set
       {  set [?/s ?/h]
          get [?/h ?/s]
          exe /io!write
          set [/io:ok]
-         get ?/h } }
+         get ?/h }
+
+      end
+      {  exe /io!close
+         set [/io:ok] } }
 
    @!stderr
    {  new
-      { get :stderr }
+      {  get [:write :stderr]
+         exe /io!open
+         set [/io:ok ?/h]
+         get ?/h }
 
       set
       {  set [?/s ?/h]
          get [?/h ?/s]
          exe /io!write
          set [/io:ok]
-         get ?/h } }
+         get ?/h }
+
+      end
+      {  exe /io!close
+         set [/io:ok] } }
 
    @!lines
    {  new

@@ -8,9 +8,9 @@ aren't implemented, and `mcp.two` also needs negative numbers.
 
 | File | Shows |
 |---|---|
-| `io.two` | the devices as library code: `@!stdin`, `@!stdout`, `@!stderr` and `@!lines`, written in Two over five primitive builtins |
+| `io.two` | the devices as library code: `@!stdin`, `@!stdout`, `@!stderr` (each opening its stream by name in `new` and closing it in `end`) and `@!lines`, written in Two over the primitive builtins |
 | `hello.two` | `new @!stdout/out` initializes; `set` writes |
 | `cat.two` | `get @!stdin/in  set @!stdout/out` copies a character |
-| `grep.two` | lines over a handle (`get :stdin  new @!lines/in`), and `one ( … )` collapsing a search with several answers before an effect |
+| `grep.two` | opening stdin by name and reading lines through the handle, and `one ( … )` collapsing a search with several answers before an effect |
 | `nl.two` | opening a file with `/io!open`, errors as data, and `\|` as case analysis inside an effect word |
 | `mcp.two` | a JSON-RPC server: one effect word, everything else pure, dispatch by entry patterns |

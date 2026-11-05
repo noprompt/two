@@ -1,9 +1,14 @@
 mcp
 {  !main
-   {  get :stdin
+   {  get [:read :stdin]
+      exe /io!open
+      set [/io:ok ?/h]
+      get ?/h
       new @!lines/in
       new @!stdout/out
-      exe !serve }
+      exe !serve
+      get ?/h
+      exe /io!close }
 
    !serve
    (  get @!lines/in
