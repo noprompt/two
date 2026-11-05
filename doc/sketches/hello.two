@@ -1,7 +1,6 @@
 hello
 {  !main
-   {  get [:write :stdout]
-      exe /io!open
+   {  exe /io!stdout
       set [/io:ok ?/out]
       get [?/out "hello, world\n"]
       exe /io!write

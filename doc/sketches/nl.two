@@ -1,10 +1,9 @@
 nl
 {  !main
    {  set ?/path
-      get [:write :stdout]
-      exe /io!open
+      exe /io!stdout
       set [/io:ok ?/out]
-      get [:read ?/path]
+      get [/io:read ?/path]
       exe /io!open
       (  set [/io:ok ?/in]
          get [?/in ?/out 1]
@@ -13,8 +12,7 @@ nl
          exe /io!close
          set [/io:ok]
       |  set [/io:error ?/why]
-         get [:write :stderr]
-         exe /io!open
+         exe /io!stderr
          set [/io:ok ?/err]
          get [?/err ("nl: " . ?/why . "\n")]
          exe /lines!write

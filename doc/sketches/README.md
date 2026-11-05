@@ -10,8 +10,9 @@ yet**: effect words and the `/io!…` builtins aren't implemented, and
 
 | File | Shows |
 |---|---|
+| `io.two` | the part of the `io` module written in Two: `!stdin`, `!stdout` and `!stderr` open the process streams through `!open` |
 | `lines.two` | a library of ordinary effect words over handles: `/lines!read` reads a line, `/lines!write` writes text |
-| `hello.two` | open stdout by name, write, close: every step's error is an answer, asserted with `set [/io:ok]` |
+| `hello.two` | open stdout (`/io!stdout`), write, close: every step's error is an answer, asserted with `set [/io:ok]` |
 | `cat.two` | a read loop as a `{ }` word, with the handles in the object |
 | `grep.two` | `one ( … )` collapsing a search with several answers before an effect |
 | `nl.two` | opening a file, errors as data, and `\|` as case analysis inside an effect word |

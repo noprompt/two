@@ -1,0 +1,12 @@
+io
+{  !stdout
+   {  get [:write :stdout]
+      exe !open }
+
+   !stdin
+   {  get [:read :stdin]
+      exe !open }
+
+   !stderr
+   {  get [:write :stderr]
+      exe !open } }

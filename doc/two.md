@@ -1371,9 +1371,12 @@ giving 8. The total is 56.
     deterministically, concurrency included.
   - **The base for I/O** is handles, a few primitive builtins, and effect
     words. Nothing else, until the base has proved itself.
-    1. **Names and handles are different things.** `:stdin`, `:stdout`,
-       `:stderr` and paths are *names*; only `/io!open` makes *handles*, for
-       files and process streams alike (`get [:read :stdin]  exe /io!open`).
+    1. **Names and handles are different things.** The process streams
+       and paths are *names*; only `/io!open` makes *handles*, for files and
+       process streams alike. The stream names and modes are `io`'s own
+       symbols, so outside `io` they are written in full:
+       `get [/io:read /io:stdin]  exe /io!open` (inside `io`, plain `:read`
+       and `:stdin` mean the same symbols).
        A handle is its own kind of object, which patterns can match but not
        construct, so handles can't be forged: code can only use streams it
        was given. A wrong mode, such as `[:write :stdin]`, is an
@@ -1384,7 +1387,7 @@ giving 8. The total is 56.
 
        | Builtin | Object in | Answers |
        |---|---|---|
-       | `/io!open` | `[:read path]`, `[:write path]`, … | `[io:ok handle]` or `[io:error why]` |
+       | `/io!open` | `[/io:read name]`, `[/io:write name]`, …, where a name is a path or `/io:stdin`, `/io:stdout`, `/io:stderr` | `[io:ok handle]` or `[io:error why]` |
        | `/io!read` | a handle | `[io:ok c]` (the next character), `[io:end]`, or `[io:error why]` |
        | `/io!unread` | `[handle c]` | puts the character back for the next read |
        | `/io!write` | `[handle string]` | `[io:ok]` or `[io:error why]` |
@@ -1397,7 +1400,20 @@ giving 8. The total is 56.
        often appear only at flush or close, which is why those report errors
        as data too.
     3. **Everything else is ordinary words**, written in Two over the
-       primitives and **passing handles in the object**. Reading a line is
+       primitives and **passing handles in the object**. That includes the
+       conveniences for the process streams, which make `io` a module that
+       is partly native and partly Two (`doc/sketches/io.two`):
+
+       ```
+       io
+       {  !stdout
+          {  get [:write :stdout]
+             exe !open }
+          … }
+       ```
+
+       Each passes on `!open`'s answer unchanged, so errors stay data:
+       `exe /io!stdout  set [/io:ok ?/out]`. Reading a line is
        a library word (`/lines!read`, in `doc/sketches/lines.two`), not a
        device. Because handles travel in the object, a read loop is an
        ordinary `{ }` word with fresh `?` variables on every iteration, and
