@@ -11,17 +11,9 @@ let rand_below key r n =
   in
   Z.erem (bits Z.zero 0 0) n
 
-(* A strong 64-bit mixer (the MurmurHash3 finalizer), keyed twice. *)
-let fmix x =
-  let open Int64 in
-  let x = logxor x (shift_right_logical x 33) in
-  let x = mul x 0xff51afd7ed558ccdL in
-  let x = logxor x (shift_right_logical x 33) in
-  let x = mul x 0xc4ceb9fe1a85ec53L in
-  logxor x (shift_right_logical x 33)
-
 (* The rounds of one permutation: each has a partner offset K below n and
-   a 128-bit key for its coins, all drawn from the 256-bit key. *)
+   a 128-bit SipHash key for its coins, all drawn from the 256-bit key with
+   BLAKE2s. *)
 type rounds = { ks : Z.t array; ka : int64 array; kb : int64 array; keys : Key.t array }
 
 let cache : (Key.t * Z.t, rounds) Hashtbl.t = Hashtbl.create 64
@@ -40,12 +32,12 @@ let rounds_of key n =
       Hashtbl.add cache (key, n) r;
       r
 
-(* The coin of round r for the pair whose larger member is hi. *)
+(* The coin of round r for the pair whose larger member is hi: one bit of
+   SipHash-2-4, keyed with the round's 128 bits, of hi. A pseudorandom
+   function, as swap-or-not's proof asks of its round function. *)
 let coin rs r hi =
-  if Z.numbits hi <= 62 then
-    let x = Int64.of_int (Z.to_int hi) in
-    Int64.logand (fmix (Int64.logxor (fmix (Int64.logxor x rs.ka.(r))) rs.kb.(r))) 1L = 1L
-  else Key.bit (Key.child_s rs.keys.(r) (Z.to_bits hi))
+  let msg = if Z.numbits hi <= 62 then (let v = Z.to_int hi in String.init 8 (fun i -> Char.chr ((v lsr (8 * i)) land 0xFF))) else Z.to_bits hi in
+  Int64.logand (Key.siphash24 rs.ka.(r) rs.kb.(r) msg) 1L = 1L
 
 (* A keyed bijection on 0 .. n-1 (Hoang, Morris & Rogaway 2012). *)
 let permute key n x =

@@ -139,3 +139,34 @@ let to_z (k : t) = Z.of_bits (digest k)
 let to_ints (k : t) =
   let d = digest k in
   Array.init 8 (fun i -> Char.code d.[4 * i] lor (Char.code d.[(4 * i) + 1] lsl 8) lor (Char.code d.[(4 * i) + 2] lsl 16) lor (Char.code d.[(4 * i) + 3] lsl 24))
+
+(* ---- SipHash-2-4 (Aumasson & Bernstein 2012) ----
+
+   A pseudorandom function on short messages with a 128-bit key: the coin
+   of each swap-or-not round (Prp). *)
+
+let siphash24 (k0 : int64) (k1 : int64) (msg : string) : int64 =
+  let open Int64 in
+  let v0 = ref (logxor k0 0x736f6d6570736575L) and v1 = ref (logxor k1 0x646f72616e646f6dL) in
+  let v2 = ref (logxor k0 0x6c7967656e657261L) and v3 = ref (logxor k1 0x7465646279746573L) in
+  let round () =
+    v0 := add !v0 !v1; v1 := rotl !v1 13; v1 := logxor !v1 !v0; v0 := rotl !v0 32;
+    v2 := add !v2 !v3; v3 := rotl !v3 16; v3 := logxor !v3 !v2;
+    v0 := add !v0 !v3; v3 := rotl !v3 21; v3 := logxor !v3 !v0;
+    v2 := add !v2 !v1; v1 := rotl !v1 17; v1 := logxor !v1 !v2; v2 := rotl !v2 32
+  in
+  let compress m = v3 := logxor !v3 m; round (); round (); v0 := logxor !v0 m in
+  let len = String.length msg in
+  let full = len / 8 in
+  for i = 0 to full - 1 do
+    compress (String.get_int64_le msg (8 * i))
+  done;
+  (* the last block: the remaining bytes, and the length in the top byte *)
+  let b = ref (shift_left (of_int (len land 0xff)) 56) in
+  for j = 0 to (len mod 8) - 1 do
+    b := logor !b (shift_left (of_int (Char.code msg.[(8 * full) + j])) (8 * j))
+  done;
+  compress !b;
+  v2 := logxor !v2 0xffL;
+  round (); round (); round (); round ();
+  logxor (logxor !v0 !v1) (logxor !v2 !v3)

@@ -1349,7 +1349,8 @@ be seen. So the seed is any string, and all of it counts:
   different parents give two different children. The address is absorbed
   with SipHash's round function, which is a bijection on 256 bits.
 - Randomness is drawn from a key with BLAKE2s: the partner offsets and coin
-  keys of swap-or-not (§8.1), and the seed of a Fisher–Yates shuffle.
+  keys of swap-or-not (§8.1), and the seed of a Fisher–Yates shuffle. Each
+  swap-or-not coin is SipHash-2-4 under its round's key.
 
 Covering every order of a large set would take far more: one of the
 (2⁶⁴)! orders of `^u64` needs about 1.2 × 10²¹ bits. What a 256-bit key
@@ -1449,8 +1450,11 @@ match.
   Running the rounds in reverse inverts the permutation, which gives `rank`.
   A Feistel network with cycle-walking is an alternative. In the
   interpreter, each round's offset K and its 128-bit coin key are drawn
-  from the choice point's key with BLAKE2s once, and each coin is a keyed
-  64-bit mixer (the MurmurHash3 finalizer) of the pair.
+  from the choice point's key with BLAKE2s once, and each coin is one bit
+  of SipHash-2-4 (Aumasson & Bernstein 2012) under that key, applied to the
+  pair's larger member. SipHash is a pseudorandom function on short
+  messages, which is what the proof of swap-or-not assumes of its round
+  function.
 
 ### 8.3 Orders of combined choices
 
@@ -1695,3 +1699,7 @@ giving 8. The total is 56.
   algorithm for the permanent of a matrix with non-negative entries" (2004).
 - S. Peyton Jones, A. Reid, T. Hoare, S. Marlow, F. Henderson, "A semantics
   for imprecise exceptions" (PLDI 1999).
+- J.-P. Aumasson, D. J. Bernstein, "SipHash: a fast short-input PRF"
+  (INDOCRYPT 2012).
+- M.-J. Saarinen, J.-P. Aumasson, "The BLAKE2 cryptographic hash and
+  message authentication code (MAC)", RFC 7693 (2015).
