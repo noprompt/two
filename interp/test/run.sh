@@ -345,8 +345,8 @@ mod_check std-no-req  'error: module std-no-req uses std/io without requiring it
 mod_check unknown     "error: no module zzz: $M/zzz.two does not exist" --root $M --main zzz.x
 
 # character sets
-got=$($TWO test/charsets.two --main .bad 2>&1)
-if [ "$got" == "test/charsets.two:2: unknown set ^nope: the character sets are ^ascii ^utf8 ^latin1 ^digit ^lower ^upper ^alpha ^alnum ^space ^punct" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
+got=$($TWO test/charset-bad.two --main .bad 2>&1)
+if [ "$got" == "test/charset-bad.two:2: unknown set ^nope: the character sets are ^ascii ^utf8 ^latin1 ^digit ^lower ^upper ^alpha ^alnum ^space ^punct" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
 n=$($TWO test/charsets.two --main .all --first 2000 | sort -u | wc -l)
 if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ^utf8 enumeration: $n distinct of 2000"; fi
 
