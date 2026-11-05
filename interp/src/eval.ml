@@ -109,19 +109,33 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   | Nop _ | Comment _ -> Stream.single (w, s)
   | Die p -> raise (Died (die_message p s))
   | Get p when has_in p ->
-      (* get in(S): each element of S, in seeded order. *)
+      (* get in(S₁) … in(Sₖ): every combination of elements, numbered in
+         mixed radix (one digit per set, the last varying fastest). Answer
+         i is the combination numbered permute(key, N, i), so the order is
+         spread over the whole product from the start, with nothing stored
+         (doc/two.md §8.3). *)
       let p', ins = abstract_in p in
-      let rec bind = function
-        | [] -> Seq.return s
-        | (f, sp) :: rest -> (
-            match Build.build sp s with
-            | Some set when Obj.is_set set ->
-                Seq.flat_map
-                  (fun e -> Seq.map (fun s' -> SMap.add (Matcher.var_key f) e s') (bind rest))
-                  (Matcher.candidates (child key 15 0) set (PVar f) s)
-            | _ -> Seq.empty)
+      let sets = List.map (fun (f, sp) -> (f, Build.build sp s)) ins in
+      let bind =
+        if List.exists (function _, Some set -> not (Obj.is_set set) | _, None -> true) sets then Seq.empty
+        else
+          let sets = List.map (fun (f, o) -> (f, Option.get o)) sets in
+          let sizes = List.map (fun (_, set) -> Obj.size set) sets in
+          let n = List.fold_left Z.mul Z.one sizes in
+          let pkey = child key 15 0 in
+          let digits = List.rev (List.combine sets sizes) in
+          let decode j =
+            fst
+              (List.fold_left
+                 (fun (acc, j) ((f, set), size) ->
+                   (SMap.add (Matcher.var_key f) (Obj.unrank set (Z.erem j size)) acc, Z.ediv j size))
+                 (s, j) digits)
+          in
+          Seq.map
+            (fun i -> decode (Prp.permute pkey n i))
+            (Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero)
       in
-      let st = fair key (bind ins) in
+      let st = fair key bind in
       Stream.bind_i st (fun j s' -> eval prog (Get p') w s' (child key 16 j))
       |> Stream.map (fun (v, s'') -> (v, List.fold_left (fun s (f, _) -> SMap.remove (Matcher.var_key f) s) s'' ins))
   | Get p ->

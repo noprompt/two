@@ -1401,6 +1401,9 @@ points can undo that, because the answers come out of different subtrees at
 different times. Making `set` one step puts all of its answers at the same
 depth, so a single seeded permutation orders them.
 
+**Combined choices within a step** are ordered by mixed radix (`get`) or
+dovetailing (`set`), so neither waits for the other to run out (§8.3).
+
 **Across choice points, uniformity is per choice point, not per answer.**
 For `A | B`, where `A` has 1 answer and `B` has 1000, the answer from `A` is
 released first half the time. Fixing this would mean counting the answers
@@ -1448,6 +1451,40 @@ match.
   interpreter, each round's offset K and its 128-bit coin key are drawn
   from the choice point's key with BLAKE2s once, and each coin is a keyed
   64-bit mixer (the MurmurHash3 finalizer) of the pair.
+
+### 8.3 Orders of combined choices
+
+A step that combines several choices could enumerate them like an odometer:
+the first choice stays put while the second runs through all of its values.
+That is a valid order, since every combination still comes out exactly once,
+but for large sets nobody ever sees the first choice move: in
+`get [in(^u16) in(^u16)]` the first 65,536 answers would share their first
+element. The order is the seed's business and never changes the answers
+(§7.4), so two better orders are used instead, one where the sizes are known
+and one where they are not.
+
+**`get`: mixed radix.** `get` with `in(S₁) … in(Sₖ)` knows every size.
+Number the combinations like a clock (one digit per set, digit i in base
+|Sᵢ|, the last varying fastest), so N = |S₁| × … × |Sₖ| combinations get
+the numbers 0 … N−1. Answer i is the combination numbered
+`permute(key, N, i)` (§8.1), decoded digit by digit with `unrank`. Every
+combination comes out once, the first answers are spread over the whole
+product, and nothing is stored but a counter.
+
+**`set`: dovetailing.** A match does not know how many answers each choice
+leads to until it tries, and some lead to none. Its choices are combined
+along diagonals, as in Cantor's enumeration of pairs: each round starts
+the answers of one more outer choice and takes one answer from every
+choice started so far, so the grid of (outer, inner) is walked
+(0,0), (0,1), (1,0), (0,2), (1,1), (2,0), …. Every answer still comes out
+once, no choice waits for another to run out, and after k answers about
+√(2k) choices are in progress. Each inner choice is keyed by the element
+the outer one chose, so every row has its own order.
+
+```
+get [in(^u16) in(^u16)]                             [18842 14303] [39484 48530] [29546 5036] …
+get ^u16  set {?/x} \. {?/y} \. ?/r  get [?/x ?/y]   [50090 36476] [50090 64484] [11851 36170] …
+```
 
 ### 8.2 Building blocks for plans
 

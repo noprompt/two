@@ -8,7 +8,32 @@ module SMap = Build.SMap
 
 type sub = Obj.t SMap.t
 
-let ( let* ) s f = Seq.flat_map f s
+(* Combining choices by dovetailing: each round starts the answers of one
+   more outer choice and takes one answer from every stream started so far,
+   walking the grid of (outer, inner) along diagonals. Every answer comes
+   out exactly once, as with flat_map, but no outer choice is stuck while
+   the answers of another run out (doc/two.md §8.3). *)
+let diagonal (f : 'a -> 'b Seq.t) (outer : 'a Seq.t) : 'b Seq.t =
+  let rec round outer active () =
+    let outer, active =
+      match outer with
+      | None -> (None, active)
+      | Some o -> ( match o () with Seq.Nil -> (None, active) | Seq.Cons (x, rest) -> (Some rest, active @ [ f x ]))
+    in
+    (* one answer from each active stream, in order *)
+    let rec take acc = function
+      | [] -> List.rev acc
+      | st :: rest -> ( match st () with Seq.Nil -> take acc rest | Seq.Cons (x, more) -> take ((x, more) :: acc) rest)
+    in
+    let got = take [] active in
+    let active = List.map snd got in
+    match (got, outer) with
+    | [], None -> Seq.Nil
+    | _ -> Seq.append (List.to_seq (List.map fst got)) (round outer active) ()
+  in
+  round (Some outer) []
+
+let ( let* ) s f = diagonal f s
 let guard b x = if b then Seq.return x else Seq.empty
 let var_key = Build.var_key
 
@@ -592,26 +617,29 @@ and m_set key op ps w s =
   let rests = List.filter (function PSet1 _ | PEmpty -> false | _ -> true) ps in
   match op with
   | Disj ->
-      let rec pick i qs set s =
+      let rec pick key i qs set s =
         match qs with
         | [] -> share_disjoint key rests set s
         | q :: qs' ->
             let* e = candidates (Key.child key 0 i) set q s in
+            (* the next pick's order depends on this one's element *)
+            let key = Key.child key 1 (Hashtbl.hash (Obj.to_string e)) in
             let* s' = m key q e s in
-            pick (i + 1) qs' (Obj.remove e set) s'
+            pick key (i + 1) qs' (Obj.remove e set) s'
       in
-      pick 0 singles w s
+      pick key 0 singles w s
   | Cat ->
-      let rec pick i qs covered s =
+      let rec pick key i qs covered s =
         match qs with
         | [] -> share_union key rests w covered s
         | q :: qs' ->
             let* e = candidates (Key.child key 0 i) w q s in
+            let key = Key.child key 1 (Hashtbl.hash (Obj.to_string e)) in
             let* s' = m key q e s in
             let covered = if List.exists (Obj.equal e) covered then covered else e :: covered in
-            pick (i + 1) qs' covered s'
+            pick key (i + 1) qs' covered s'
       in
-      pick 0 singles [] s
+      pick key 0 singles [] s
   | Max | Min | Mul | Add -> Seq.empty
 
 (* \. : every remaining element goes to exactly one rest operand. *)

@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 dune build 2>&1 || exit 1
 TWO=./_build/default/bin/main.exe
-FILES="../examples/*.two test/doc.two test/effects.two test/signed.two test/lang.two"
+FILES="../examples/*.two test/doc.two test/effects.two test/signed.two test/lang.two test/order.two"
 pass=0; fail=0
 
 # Every pure run checked below is also recorded, and at the end each answer
@@ -111,6 +111,14 @@ a=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
 b=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}b" | tr '\n' ' ')
 c=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
 if [ "$a" != "$b" ] && [ "$a" == "$c" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL long seeds: $a / $b / $c"; fi
+# orders of large products (doc/two.md §8.3): mixed radix for get,
+# dovetailing for set; the first 8 answers must not share a first element
+for w in order.pairs order.picks; do
+  n=$($TWO $FILES --main $w --first 8 | sed 's/^\[\([0-9]*\) .*/\1/' | sort -u | wc -l)
+  if [ "$n" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $w: the first 8 answers have $n first elements"; fi
+done
+got=$($TWO $FILES --main order.holes | sort -n | awk '/^(5|6|8191)$/{bad++} END{print NR, bad+0}')
+if [ "$got" == "8189 0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL order.holes (answers, removed ones): $got"; fi
 # whether a run errs does not depend on the seed, even when answers come first
 errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWO $FILES --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi

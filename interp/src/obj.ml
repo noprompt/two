@@ -261,7 +261,7 @@ let rec rx_finite = function
 let size = function
   | Set xs -> Z.of_int (Array.length xs)
   | Range (lo, hi, ex) -> Z.sub (Z.succ (Z.sub hi lo)) (Z.of_int (List.length ex))
-  | Lang _ -> raise (Unsupported "counting the members of ^(…), which has infinitely many")
+  | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | _ -> invalid_arg "Obj.size"
 
 let is_empty = function Lang l -> rx_empty l.rx | s -> Z.equal (size s) Z.zero
@@ -307,6 +307,16 @@ let remove x s =
   | Range (lo, hi, ex), Num v when mem x s -> range lo hi (v :: ex)
   | Lang l, _ when mem x s -> Lang { l with ex = List.sort_uniq compare (x :: l.ex) }
   | _ -> s
+
+(* The d-th element of a set in canonical order, 0 ≤ d < size. *)
+let unrank s d =
+  match s with
+  | Set xs -> xs.(Z.to_int d)
+  | Range (lo, _, ex) ->
+      (* ex is sorted: each removed number at or below the answer moves it up *)
+      Num (List.fold_left (fun v e -> if Z.leq e v then Z.succ v else v) (Z.add lo d) ex)
+  | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
+  | _ -> invalid_arg "Obj.unrank"
 
 let elements = function
   | Set xs -> Array.to_list xs
