@@ -1,0 +1,11 @@
+cat
+{  !main
+   {  get :stdin   set @file!in
+      get :stdout  set @file!out
+      exe !copy }
+
+   !copy
+   (  get @file!in
+      set @file!out
+      exe !copy
+   ;  nop "end of input" ) }

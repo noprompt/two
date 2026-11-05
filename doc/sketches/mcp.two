@@ -1,0 +1,52 @@
+mcp
+{  !main
+   {  get :stdin   set @file!in
+      get :stdout  set @file!out
+      exe !serve }
+
+   !serve
+   (  get @file!in
+      (  exe .reply
+         set @file!out
+      ;  nop "a notification: nothing to send" )
+      exe !serve
+   ;  nop "the client closed the connection" )
+
+   .reply
+   {  nop "one line of JSON in, one line of JSON out (pure)"
+      exe /json.decode
+      (  set [/json:ok ?/request]
+         get ?/request
+         exe .handle
+      |  set [/json:error ?/at ?/msg]
+         get {<"jsonrpc" "2.0"> <"id" /json:null> <"error" {<"code" -32700> <"message" ?/msg>}>} )
+      exe /json.encode
+      set ?/text
+      get ?/text . "\n" }
+
+   .handle
+   {  nop "requests have an id; notifications don't, so they get no answer"
+      set {<"id" ?/id>} \. ?/rest
+      get ?/rest
+      (  (  exe .result
+            set ?/result
+            get {<"jsonrpc" "2.0"> <"id" ?/id> <"result" ?/result>} )
+      ;  (  get {<"jsonrpc" "2.0"> <"id" ?/id> <"error" {<"code" -32601> <"message" "method not found">}>} ) ) }
+
+   .result
+   {  set {<"method" "initialize">} \. ?/r
+      get {<"protocolVersion" "2025-06-18">
+           <"serverInfo" {<"name" "two-demo"> <"version" "0.1">}>
+           <"capabilities" {<"tools" {}>}>}
+   |  set {<"method" "tools/list">} \. ?/r
+      get {<"tools" [{<"name" "add">
+                      <"description" "Add two numbers">
+                      <"inputSchema" {<"type" "object">
+                                      <"properties" {<"a" {<"type" "number">}> <"b" {<"type" "number">}>}>
+                                      <"required" ["a" "b"]>}>}]>}
+   |  set {<"method" "tools/call">
+           <"params" {<"name" "add"> <"arguments" {<"a" ?/a> <"b" ?/b>}>} \. ?/more>} \. ?/r
+      get ?/a + ?/b
+      exe /json.encode
+      set ?/sum
+      get {<"content" [{<"type" "text"> <"text" ?/sum>}]>} } }

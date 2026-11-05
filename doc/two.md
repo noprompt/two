@@ -1382,6 +1382,25 @@ giving 8. The total is 56.
     at least one `!` word, so effects stay visible where they are used.
     Reading and matching combine: `get @file!in  set "GET " . ?/path`.
     End of input is failure (handled with `;`); real errors are answers.
+  - Devices pass the get/set criterion because they never see the search:
+    the pure part of a match is decided first, device writes and reads
+    happen after or before it, left to right, and inside an effect word a
+    match must have exactly one answer (or be collapsed with `one` or
+    `every`). A device in an ambiguous position, such as
+    `set @file!out . ?/rest`, is an error the analyzer can catch. Devices
+    are not well-behaved kinds (the lens laws fail, as for `@fifo`).
+  - **Devices must be visible in nested blocks**, found while writing
+    `doc/sketches/grep.two`: a loop needs fresh `?` variables on each
+    iteration, so it is a `{ }` word, which would otherwise lose the
+    device. So `@k!x` instances are visible in every block nested in the
+    one that opened them (and closed when it ends), while `?` variables and
+    pure `@k/x` variables still reset.
+  - `doc/sketches/` has hello, cat, grep and a JSON-RPC (MCP-style) server
+    written this way.
+- **Signed numbers.** JSON-RPC error codes are negative (`-32700`), and
+  numbers are only naturals. Signed widths (`^i32`) are the natural next
+  step; matching sums on them stays finite only because widths bound them,
+  as with `min`.
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
 

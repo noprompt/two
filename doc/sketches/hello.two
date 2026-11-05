@@ -1,0 +1,6 @@
+hello
+{  !main
+   {  get :stdout
+      set @file!out
+      get "hello, world\n"
+      set @file!out } }
