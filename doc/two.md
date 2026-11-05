@@ -1343,8 +1343,12 @@ giving 8. The total is 56.
   call builtins such as `/io!read` and `/io!print`. The separator in a name
   says what it is: `/io.read` a pure word, `/io:read` a symbol, `/io!read`
   an effect word, so an effect is visible wherever it is called.
-  - A pure word may not call an effect word: a static error, visible by eye
-    (`exe …!…` inside a `.word`).
+  - A pure word's body may not call an effect word, and an effect word's
+    body must call at least one (otherwise it is a pure word with the wrong
+    sigil). Both are static, syntactic checks, so `!` is honest in both
+    directions: no hidden effects, and no false ones. Effectfulness spreads
+    upwards from the builtins to `!main`.
+  - A module may have both `.name` and `!name`; they are different words.
   - An effect word calling a pure word must collapse its answers: `one`
     (the first, in seeded order), `every` (the rest of the effect word once
     per answer, in sequence, as in Icon), or else exactly one answer is
@@ -1354,8 +1358,7 @@ giving 8. The total is 56.
   - Then effects never depend on the search order, never happen on a branch
     that later fails, and the seed only ever orders answers.
   - Open: whether `|` is allowed in effect words (forbidden, or committed
-    like `any`), and whether one module may have both `.name` and `!name`
-    (probably not: too easy to misread).
+    like `any`).
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
 
