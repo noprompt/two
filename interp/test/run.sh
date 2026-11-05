@@ -80,13 +80,31 @@ check lang-list-all  'unsupported: listing the members of ^(…), which has infi
 check lang-pick      'unsupported: listing the members of ^(…), which has infinitely many' --main lang.pick-unknown
 check lang-no-kind   'unsupported: ^(…) must show whether it describes strings or lists: begin it with "" . or [] .' --main lang.no-kind
 check lang-mixed     'unsupported: ^(…) mixes strings and lists' --main lang.mixed
-check lang-union-in  '^("ab" . many("c"))'                    --main lang.union-in
+check lang-union-in  '^("ab" . "c"{,})'                    --main lang.union-in
 check lang-union-out 'unsupported: union of ^(…) with objects outside it' --main lang.union-out
 check lang-empty     ''                                       --main lang.empty
 check lang-ident     '"snake_case"'                           --main lang.identifier --input '"snake_case"'
 check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
-got=$(timeout 20 $TWO test/many-outside.two --main bad.x 2>&1)
-if [ "$got" == 'error: many(…) is only allowed inside ^(…), where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL many-outside: $got"; fi
+check die            'die: the config file is missing'        --main lang.die
+check die-value      'die: ["cannot split" [1] [2]]'          --main lang.die-value
+check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die-unbuilt
+check die-unreached  '3'                                      --main lang.die-later
+check rep            '{"abcc" "abccc"}'                       --main lang.rep
+check rep-exact      '[1 2 3]'                                --main lang.rep-exact
+got=$(timeout 20 $TWO $FILES --main lang.die 2>/dev/null; echo "exit $?")
+if [ "$got" == 'exit 1' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die exit status: $got"; fi
+# whether a run errs does not depend on the seed, even when answers come first
+errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWO $FILES --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
+if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
+got=$($TWO --check test/lang.two 2>&1)
+if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" \
+  && echo "$got" | grep -q "lang.die-unbuilt: ?/x is not bound here, so this die cannot build its message"; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lang --check: $got"; fi
+got=$($TWO --check test/effects.two 2>&1)
+if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
+got=$(timeout 20 $TWO test/rep-outside.two --main bad.x 2>&1)
+if [ "$got" == 'error: a repetition p{n,m} is only allowed inside ^(…), where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL rep-outside: $got"; fi
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
@@ -301,9 +319,12 @@ diffs=""
 while IFS= read -r line; do
   w=${line%% *}; i=${line#* }
   case "$w" in pat.one|pat.one-pick|pat.any|pat.any-fallback) continue;; esac
-  base=$(timeout 10 $TWO $FILES --main "$w" --input "$i" 2>&1 | sort | md5sum)
+  # a run that stops with an error means "error" (doc/two.md §6): which
+  # answers came out before it, and which error, may depend on the seed
+  outcome() { local o; o=$(timeout 10 $TWO $FILES --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
+  base=$(outcome)
   for opt in "--seed 1" "--seed 2" "--seed 3" "--seed 12345" "--no-index"; do
-    got=$(timeout 10 $TWO $FILES --main "$w" --input "$i" $opt 2>&1 | sort | md5sum)
+    got=$(outcome $opt)
     [ "$got" != "$base" ] && diffs="$diffs
   $w $i ($opt)"
   done
@@ -318,8 +339,8 @@ check_effect() {   # check_effect WORD EXPECTED
 }
 check_effect list.member  '{<[?/a (?/b . [])] ?/a>}'
 check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
-check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}'
-check_effect pat.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
+check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}){,}))>}'
+check_effect pat.set-set  '{<?/a in(^([] . [in({1 2})]{,}))>}'
 check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
 check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
 check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'

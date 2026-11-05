@@ -71,7 +71,7 @@ let () =
                             Printf.printf "not covered: %s %s gave %s\n" w (Obj.to_string inp) (Obj.to_string o)
                           end)
                         (Eval.eval prog (Syntax.Exe word) inp Build.SMap.empty (Hashtbl.hash ("two", 0)))
-                    with Eval.Runtime _ | Matcher.Flounder _ | Obj.Unsupported _ | Failure _ -> ()))
+                    with Eval.Runtime _ | Eval.Died _ | Matcher.Flounder _ | Obj.Unsupported _ | Failure _ -> ()))
               (String.split_on_char '\n' (read_file file));
             exit (if !bad = 0 then 0 else 1)
         | None -> ());
@@ -144,6 +144,7 @@ let () =
   | Lexer.Error (l, m) | Parser.Error (l, m) ->
       Printf.eprintf "%s:%d: %s\n" !where l m; exit 1
   | Resolve.Error m -> Printf.eprintf "error: %s\n" m; exit 1
+  | Eval.Died m -> flush stdout; Printf.eprintf "die: %s\n" m; exit 1
   | Eval.Runtime m -> Printf.eprintf "runtime error: %s\n" m; exit 1
   | Matcher.Flounder m -> Printf.eprintf "error: %s\n" m; exit 1
   | Obj.Unsupported m -> Printf.eprintf "unsupported: %s\n" m; exit 1

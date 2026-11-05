@@ -84,12 +84,12 @@ and build_ width p (s : Obj.t SMap.t) =
               (Some v) rest
         | _ -> None)
   | PIn _ -> None
-  | PMany _ -> None (* only inside ^( ) *)
+  | PRep _ -> None (* only inside ^( ) *)
   | PLang q -> lang q s
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
 
 (* ^(p): the strings or lists p describes, as a regular language. Pieces
-   that are not many(…) or in(…) are built as usual, so bound variables
+   that are not p{n,m} or in(…) are built as usual, so bound variables
    may appear; an unbound one makes the whole pattern undefined. A finite
    language with few members is listed, like a small range. *)
 and lang q s =
@@ -138,7 +138,7 @@ and lang q s =
             let* k2, r2 = compile p in
             Some (agree k1 k2, rcat r1 r2))
           (Some (None, REps)) ps
-    | PMany p -> let* k, r = compile p in Some (k, rstar r)
+    | PRep (p, lo, hi) -> let* k, r = compile p in Some (k, rrep r lo hi)
     | PIn sp -> let* set = build sp s in Some (of_set set)
     | _ -> (
         let* v = build q s in
@@ -159,7 +159,17 @@ and lang q s =
     | RAtom (Set xs) -> Some (List.map (fun x -> [ x ]) (Array.to_list xs))
     | RAtom _ -> None
     | RIn (_, r) -> words r
-    | RStar r -> if rx_empty r then Some [ [] ] else None
+    | RRep (r, lo, hi) ->
+        let* ws = words r in
+        if ws = [] then Some (if Z.equal lo Z.zero then [ [] ] else [])
+        else if Z.gt hi (Z.of_int 64) then None
+        else
+          (* the words of r, k times over, for every k from lo to hi *)
+          let rec power k = if k = 0 then Some [ [] ] else let* p = power (k - 1) in
+            if List.length p * List.length ws > limit then None else Some (List.concat_map (fun u -> List.map (fun v -> u @ v) ws) p) in
+          List.fold_left
+            (fun acc k -> let* acc = acc in let* p = power k in if List.length acc + List.length p > limit then None else Some (acc @ p))
+            (Some []) (List.init (Z.to_int hi - Z.to_int lo + 1) (fun i -> Z.to_int lo + i))
     | RAlt (a, b) -> let* x = words a in let* y = words b in Some (x @ y)
     | RCat (a, b) ->
         let* x = words a in

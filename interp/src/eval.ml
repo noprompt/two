@@ -84,6 +84,16 @@ let fair key (sq : sub Seq.t) =
 
 exception Runtime of string
 
+(* die p: the program cannot run. Not a failure and not data: the whole run
+   stops with the message (doc/two.md §5.1, §6). *)
+exception Died of string
+
+let die_message p s =
+  match Build.build p s with
+  | Some (Obj.Str v) -> Obj.utf8_encode v
+  | Some o -> Obj.to_string o
+  | None -> "(the message " ^ Format.pat p ^ " could not be built)"
+
 let find_kind (prog : Resolve.program) k =
   match Resolve.SMap.find_opt k prog.kinds with
   | Some x -> x
@@ -96,6 +106,7 @@ let rule kind name = function
 let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
   | Nop _ | Comment _ -> Stream.single (w, s)
+  | Die p -> raise (Died (die_message p s))
   | Get p when has_in p ->
       (* get in(S): each element of S, in seeded order. *)
       let p', ins = abstract_in p in

@@ -116,17 +116,19 @@ pat {
   .negate         { get 0  set ?/n^i64 + 5  get ?/n }
   .neg-half       { get -6  set 2 * ?/x^i8  get ?/x }
 
-  .lang-get       { get ^("ab" . many("c")) }
-  .lang-mem       { get "abccc"  set in(^("ab" . many("c"))) }
-  .lang-mem-fail  { get "abcd"  set in(^("ab" . many("c"))) }
+  .lang-get       { get ^("ab" . "c"{,}) }
+  .lang-mem       { get "abccc"  set in(^("ab" . "c"{,})) }
+  .lang-range     { get ^("ab" . "c"{2,3}) }
+  .lang-exact     { get [1 2]  set in(^([in(^u8)]{3})) }
+  .lang-mem-fail  { get "abcd"  set in(^("ab" . "c"{,})) }
   .lang-finite    { get ^("a" . in({"b" "c"}) . "!") }
-  .lang-pick      { get ^("ab" . many("c"))  set {"abc"} \. ?/rest  get ?/rest }
-  .lang-list      { get [1 2 3 2 3]  set in(^([1] . many([2 3]))) }
-  .lang-bytes     { get [7 200 3]  set in(^(many([in(^u8)]))) }
-  .lang-bytes-not { get [7 300 3]  set in(^(many([in(^u8)]))) }
-  .lang-string    { get "héllo"  set in(^("" . many(char(in(^u21))))) }
-  .lang-bound     { get "ab"  set ?/w  get ^(?/w . many(?/w)) }
-  .lang-equal     { get ^("x" . many("x"))  set ^(many("x") . "x") }
+  .lang-pick      { get ^("ab" . "c"{,})  set {"abc"} \. ?/rest  get ?/rest }
+  .lang-list      { get [1 2 3 2 3]  set in(^([1] . [2 3]{,})) }
+  .lang-bytes     { get [7 200 3]  set in(^([in(^u8)]{,})) }
+  .lang-bytes-not { get [7 300 3]  set in(^([in(^u8)]{,})) }
+  .lang-string    { get "héllo"  set in(^("" . char(in(^u21)){,})) }
+  .lang-bound     { get "ab"  set ?/w  get ^(?/w . ?/w{,}) }
+  .lang-equal     { get ^("x" . "x"{,})  set ^("x"{,} . "x") }
 
   .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
   .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }

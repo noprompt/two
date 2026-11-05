@@ -429,7 +429,7 @@ let rec build p st : (term * st) list =
   | PEntry (a, b) ->
       bind (fun (ta, st) -> List.map (fun (tb, st) -> (Entry (ta, tb), st)) (build b st)) (build a st)
   | PType _ | PLang _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
-  | PMany _ -> []
+  | PRep _ -> []
   | PWidth (q, w) ->
       bind (fun (t, st) -> List.map (fun st -> (t, st)) (refine_st st t (only_num (width_lo w) (width_hi w)))) (build q st)
   | PIn s ->
@@ -485,7 +485,7 @@ and am p t st : st list =
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
   | PType _ | PLang _ -> refine_st st t { none with set = true }
-  | PMany _ -> []
+  | PRep _ -> []
   | PWidth (q, w) -> bind (am q t) (refine_st st t (only_num (width_lo w) (width_hi w)))
   | PEntry (kp, vp) -> (
       match norm st.heap t with
@@ -861,12 +861,12 @@ let rec elem_set s =
             else if Z.gt u (Z.of_int 255) then Some (PChar (PIn (PType { signed = false; bits = 21 })))
             else Option.map (fun p -> PChar (PIn p)) (num_set (l, u))
           in
-          Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PMany p ]))) one)
+          Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PRep (p, Z.zero, rep_max) ]))) one)
   | { list = true; str = false; num = None; set = false; entry = false; sym = NoSym; handle = false; elem; _ } -> (
       match elem with
       | None -> None
       | Some e when is_none e -> Some (PSet1 PNil)
-      | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PMany (PList1 (PIn p)) ]))) (elem_set e))
+      | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PRep (PList1 (PIn p), Z.zero, rep_max) ]))) (elem_set e))
   | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
       Some (mk_op Cat (List.map (fun x -> PSet1 (PSym (sym_ref x))) (SSet.elements xs)))
   | _ -> None
@@ -1228,6 +1228,7 @@ let analyze (prog : Resolve.program) =
     | Get p -> bind (fun st -> List.map (fun (t, st) -> { st with cur = t }) (build p st)) sts
     | Set p -> bind (fun st -> am p st.cur st) sts
     | Nop _ | Comment _ | New _ -> sts
+    | Die _ -> [] (* the run stops: no answers come out of here *)
     | Syntax.Seq (a, b) -> exec b (exec a sts)
     | Alt (a, b) | Soft (a, b) -> exec a sts @ exec b sts
     | Group c | One c | Any c | Every c -> exec c sts

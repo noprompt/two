@@ -28,7 +28,7 @@ let rec binds = function
 (* every variable in a pattern, for the inside of ^(…), where all are inputs *)
 let rec all_vars = function
   | PVar x -> S.singleton x
-  | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q | PMany q -> all_vars q
+  | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q | PRep (q, _, _) -> all_vars q
   | PEntry (k, v) -> S.union (all_vars k) (all_vars v)
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (all_vars q)) S.empty qs
   | _ -> S.empty
@@ -87,7 +87,46 @@ let compound = function PVar _ | PNum _ | PSym _ | PStr _ | PType _ | PNil | PEm
 let rec items = function Seq (a, b) -> items a @ items b | c -> [ c ]
 let rec arms = function Alt (a, b) | Soft (a, b) -> arms a @ arms b | c -> [ c ]
 
-type ctx = { prog : Resolve.program; where : string; open_scope : bool; stack : string list }
+type ctx = {
+  prog : Resolve.program;
+  where : string;
+  open_scope : bool;
+  stack : string list;
+  effect : bool;  (* in an effect word, outside one/any/every: a step must have one answer *)
+}
+
+(* Can matching p give several answers, given the bound variables? A
+   syntactic over-approximation: two open parts of a split, picking an
+   unknown element of a set, or an unknown operand of max/min. *)
+let rec several bound p =
+  let unbound q = not (S.is_empty (S.diff (binds q) bound)) in
+  match p with
+  | POp ((Cat | Disj), ps) ->
+      let open_parts = List.filter (fun q -> match q with PVar x -> not (S.mem x bound) | POp _ -> unbound q | _ -> false) ps in
+      List.length open_parts >= 2
+      || List.exists (function PSet1 q -> unbound q && List.length ps > 1 | _ -> false) ps
+      || List.exists (several bound) ps
+  | POp ((Max | Min), ps) -> List.exists unbound ps
+  | POp ((Add | Mul), ps) -> List.length (List.filter unbound ps) >= 2 || List.exists (several bound) ps
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> several bound q
+  | PEntry (k, v) -> several bound k || several bound v
+  | _ -> false
+
+(* in(^(…)) with an unbounded repetition: listing its members never ends *)
+let rec lists_infinite = function
+  | PIn (PLang q) -> unbounded q
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> lists_infinite q
+  | PEntry (k, v) -> lists_infinite k || lists_infinite v
+  | POp (_, ps) -> List.exists lists_infinite ps
+  | _ -> false
+
+and unbounded = function
+  | PRep (q, _, hi) -> Z.gt hi (Z.of_int 4096) && not (empty_only q) || unbounded q
+  | PList1 q | PChar q | PLang q -> unbounded q
+  | POp (_, ps) -> List.exists unbounded ps
+  | _ -> false
+
+and empty_only = function PStr [||] | PNil -> true | _ -> false
 
 let warn ctx c msg = found := { where = ctx.where; msg; at = show c } :: !found
 
@@ -120,8 +159,15 @@ let pick_union ctx c p =
 let rec ctl ctx bound c =
   match c with
   | Nop _ | Comment _ -> bound
+  | Die p ->
+      let missing = S.diff (S.union (binds p) (needs p)) bound in
+      if (not ctx.open_scope) && not (S.is_empty missing) then
+        warn ctx c (vars missing ^ is missing ^ " not bound here, so this die cannot build its message");
+      bound
   | Get p ->
       kinds ctx c p;
+      if lists_infinite p then
+        warn ctx c "this lists the members of an infinite ^(…) set, which never finishes: test membership with set in(…) instead";
       let missing = S.diff (S.union (binds p) (needs p)) bound in
       if (not ctx.open_scope) && not (S.is_empty missing) then
         warn ctx c (vars missing ^ is missing ^ " not bound here, so this get never succeeds");
@@ -129,6 +175,9 @@ let rec ctl ctx bound c =
   | Set p ->
       kinds ctx c p;
       pick_union ctx c p;
+      if ctx.effect && several bound p then
+        warn ctx c
+          "this set can match in several ways inside an effect word, which stops the program when it does: choose with one ( … ) or every ( … )";
       let b = binds p in
       let again = S.inter b bound in
       if compound p && S.cardinal again >= 2 then
@@ -164,8 +213,8 @@ let rec ctl ctx bound c =
   | Alt _ ->
       let results = List.map (ctl ctx bound) (arms c) in
       List.fold_left S.inter (List.hd results) (List.tl results)
-  | Any a -> ctl ctx bound a
-  | Group a | One a | Every a -> ctl ctx bound a
+  | Any a | One a | Every a -> ctl { ctx with effect = false } bound a
+  | Group a -> ctl ctx bound a
   | Block a -> ignore (ctl ctx S.empty a); bound
   | New p -> S.union bound (binds p)
   | Exe r -> (
@@ -191,11 +240,13 @@ let rec sets = function
   | Group a | One a | Any a | Every a -> sets a
   | _ -> S.empty
 
+let word_name k = match String.rindex_opt k '.' with Some i -> String.sub k (i + 1) (String.length k - i - 1) | None -> k
+
 let program (prog : Resolve.program) =
   found := [];
   SMap.iter
     (fun k b ->
-      let ctx = { prog; where = k; open_scope = false; stack = [ k ] } in
+      let ctx = { prog; where = k; open_scope = false; stack = [ k ]; effect = Resolve.is_effect (word_name k) } in
       match b with
       | BBlock c -> ignore (ctl ctx S.empty c)
       | BInline c ->
@@ -217,7 +268,7 @@ let program (prog : Resolve.program) =
     (fun k (r : Resolve.kind) ->
       List.iter
         (fun (name, c) ->
-          ignore (ctl { prog; where = k ^ " " ^ name; open_scope = false; stack = [] } S.empty c))
+          ignore (ctl { prog; where = k ^ " " ^ name; open_scope = false; stack = []; effect = false } S.empty c))
         (List.filter_map (fun (n, c) -> Option.map (fun c -> (n, c)) c)
            [ ("new", r.knew); ("set", r.kset); ("get", r.kget); ("end", r.kend) ]))
     prog.kinds;

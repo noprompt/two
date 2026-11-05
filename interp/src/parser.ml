@@ -60,6 +60,19 @@ and prim s =
   let b = base s in
   match (peek s).tok with
   | TYPE (signed, bits) when not (peek s).ws -> advance s; PWidth (b, { signed; bits })
+  | LBRACE when not (peek s).ws ->
+      (* p{n,m}, p{n,}, p{,m}, p{n}, p{,}: a repetition *)
+      advance s;
+      let num () = match (peek s).tok with NUM n -> advance s; Some n | _ -> None in
+      let lo = num () in
+      let lo, hi =
+        match (peek s).tok with
+        | COMMA -> advance s; let hi = num () in (Option.value lo ~default:Z.zero, Option.value hi ~default:rep_max)
+        | _ -> (match lo with Some n -> (n, n) | None -> fail s "a repetition is p{n,m}, p{n,}, p{,m}, p{n} or p{,}")
+      in
+      expect s RBRACE "} (a repetition is p{n,m})";
+      if Z.lt lo Z.zero || Z.gt lo hi || Z.gt hi rep_max then fail s "a repetition p{n,m} needs 0 ≤ n ≤ m ≤ the top of u64";
+      PRep (b, lo, hi)
   | _ -> b
 
 and base s =
@@ -100,12 +113,12 @@ and base s =
       match ps with
       | [ p ] -> PIn p
       | _ -> fail s "in( takes exactly one pattern")
-  | FUNC (("^" | "many") as f) -> (
+  | FUNC "^" -> (
       advance s;
       let ps = items s RPAREN in
       advance s;
-      let p = match ps with [ p ] -> p | _ -> mk_op Cat ps in
-      if ps = [] then fail s (f ^ "( needs a pattern") else if f = "^" then PLang p else PMany p)
+      match ps with [] -> fail s "^( needs a pattern" | [ p ] -> PLang p | ps -> PLang (mk_op Cat ps))
+  | FUNC "many" -> fail s "many( is written p{,} (or p{n,m} for n to m copies)"
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;
@@ -130,7 +143,7 @@ and items s close =
   go []
 
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one" | "every") | LPAREN | LBRACE | COMMENT _ -> true
+  | IDENT ("get" | "set" | "nop" | "die" | "exe" | "new" | "all" | "any" | "one" | "every") | LPAREN | LBRACE | COMMENT _ -> true
   | _ -> false
 
 let rec control s =
@@ -164,6 +177,7 @@ and atom s =
   | IDENT "get" -> advance s; Get (pattern s)
   | IDENT "set" -> advance s; Set (pattern s)
   | IDENT "nop" -> advance s; Nop (pattern s)
+  | IDENT "die" -> advance s; Die (pattern s)
   | COMMENT text -> advance s; Comment text
   | IDENT "new" -> advance s; New (pattern s)
   | IDENT "all" -> advance s; atom s
@@ -189,7 +203,7 @@ and atom s =
       Block c
   | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "exe"; "new"; "all"; "any"; "one"; "every"; "max"; "min"; "char"; "in" ]
+let keywords = [ "get"; "set"; "nop"; "die"; "exe"; "new"; "all"; "any"; "one"; "every"; "max"; "min"; "char"; "in" ]
 
 let rec decls s close =
   let rec go acc =

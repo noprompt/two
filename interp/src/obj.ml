@@ -25,7 +25,7 @@ and rx =
   | RAtom of t           (* one atom, any element of this set *)
   | RCat of rx * rx
   | RAlt of rx * rx
-  | RStar of rx          (* many(…) *)
+  | RRep of rx * Z.t * Z.t  (* r{n,m}: n to m copies *)
   | RIn of t * rx        (* in(S), with S's words as a language, kept for printing *)
 
 (* A string is a view into an array of code points, so slicing shares
@@ -123,14 +123,16 @@ let rec compare a b =
   | _ -> Stdlib.compare (rank a) (rank b)
 
 and compare_rx a b =
-  let tag = function RNone -> 0 | REps -> 1 | RAtom _ -> 2 | RCat _ -> 3 | RAlt _ -> 4 | RStar _ -> 5 | RIn _ -> 6 in
+  let tag = function RNone -> 0 | REps -> 1 | RAtom _ -> 2 | RCat _ -> 3 | RAlt _ -> 4 | RRep _ -> 5 | RIn _ -> 6 in
   match (a, b) with
   | RIn (_, x), RIn (_, y) -> compare_rx x y
   | RAtom x, RAtom y -> compare x y
   | RCat (a1, a2), RCat (b1, b2) | RAlt (a1, a2), RAlt (b1, b2) ->
       let c = compare_rx a1 b1 in
       if c <> 0 then c else compare_rx a2 b2
-  | RStar x, RStar y -> compare_rx x y
+  | RRep (x, l1, h1), RRep (y, l2, h2) ->
+      let c = compare_rx x y in
+      if c <> 0 then c else let c = Z.compare l1 l2 in if c <> 0 then c else Z.compare h1 h2
   | _ -> Stdlib.compare (tag a) (tag b)
 
 and compare_array xs ys =
@@ -217,18 +219,27 @@ let ralt a b =
   | _ when compare_rx a b = 0 -> a
   | _ -> RAlt (a, b)
 
-let rstar = function RNone | REps -> REps | RStar _ as r -> r | r -> RStar r
+let rep_max = Z.pred (Z.shift_left Z.one 64)
+
+let rrep r lo hi =
+  match r with
+  | _ when Z.equal hi Z.zero -> REps
+  | REps -> REps
+  | RNone -> if Z.equal lo Z.zero then REps else RNone
+  | _ -> RRep (r, lo, hi)
 
 let rec nullable = function
   | RNone | RAtom _ -> false
-  | REps | RStar _ -> true
+  | REps -> true
+  | RRep (r, lo, _) -> Z.equal lo Z.zero || nullable r
   | RCat (a, b) -> nullable a && nullable b
   | RAlt (a, b) -> nullable a || nullable b
   | RIn (_, r) -> nullable r
 
 let rec rx_empty = function
   | RNone -> true
-  | REps | RStar _ -> false
+  | REps -> false
+  | RRep (r, lo, _) -> Z.gt lo Z.zero && rx_empty r
   | RAtom s -> set_empty s
   | RCat (a, b) -> rx_empty a || rx_empty b
   | RAlt (a, b) -> rx_empty a && rx_empty b
@@ -242,7 +253,7 @@ and set_empty = function
 
 let rec rx_finite = function
   | RNone | REps | RAtom _ -> true
-  | RStar r -> rx_empty r
+  | RRep (r, _, hi) -> rx_empty r || (Z.leq hi (Z.of_int 4096) && rx_finite r)
   | RCat (a, b) -> rx_empty a || rx_empty b || (rx_finite a && rx_finite b)
   | RAlt (a, b) -> rx_finite a && rx_finite b
   | RIn (_, r) -> rx_finite r
@@ -282,7 +293,7 @@ and deriv a = function
       let d = rcat (deriv a r) t in
       if nullable r then ralt d (deriv a t) else d
   | RAlt (r, t) -> ralt (deriv a r) (deriv a t)
-  | RStar r as st -> rcat (deriv a r) st
+  | RRep (r, lo, hi) -> rcat (deriv a r) (rrep r (Z.max Z.zero (Z.pred lo)) (Z.pred hi))
   | RIn (_, r) -> deriv a r
 
 let remove x s =
@@ -408,7 +419,14 @@ and rx_string k r =
     | r :: rest -> go (one r :: acc) rest
   and one = function
     | RAtom s -> ( match k with `Str -> "char(in(" ^ set_name s ^ "))" | `List -> "[in(" ^ set_name s ^ ")]")
-    | RStar r -> "many(" ^ rx_string k r ^ ")"
+    | RRep (r, lo, hi) ->
+        let inner = rx_string k r in
+        let simple = match parts r with [ (RAtom _ | RIn _) ] -> true | ps -> List.for_all (fun r -> single r <> None) ps in
+        (if simple then inner else "(" ^ inner ^ ")")
+        ^ "{"
+        ^ (if Z.equal lo hi then Z.to_string lo
+           else (if Z.equal lo Z.zero then "" else Z.to_string lo) ^ "," ^ if Z.equal hi rep_max then "" else Z.to_string hi)
+        ^ "}"
     | RIn (s, _) -> "in(" ^ to_string s ^ ")"
     | REps -> ( match k with `Str -> "\"\"" | `List -> "[]")
     | RNone -> "in({})"

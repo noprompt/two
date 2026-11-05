@@ -111,7 +111,7 @@ w ∈ Obj  ::=  a
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
   `^(p)` (§3.3) is the other kind: the set of every string or list `p`
-  describes, which can be infinite, such as `^("ab" . many("c"))`. For these
+  describes, which can be infinite, such as `^("ab" . "c"{,})`. For these
   `size` and `unrank` do not exist, so the principle is **every test is
   finite** rather than every set: membership, `S ∖ {w}` and union with
   members it is missing are decided directly, and a step that would have to
@@ -279,25 +279,30 @@ The linear solver (`10 * ?/q + ?/d^u4`) and the factorizations of `*`
 still assume non-negative operands; a signed operand there is matched by
 enumerating its width.
 
-**Sets of strings and lists: `^(…)` and `many(…)`.** `^(p)` is the set of
+**Sets of strings and lists: `^(…)` and repetition `p{n,m}`.** `^(p)` is the set of
 every object `p` can build, where `p` describes strings or lists and may use
-`many(q)`, zero or more copies of `q` joined with `.`. It generalizes `^u8`,
-the set of all bytes, from widths to patterns. `many` is allowed only inside
-`^(…)`, because outside it a repetition would stand for infinitely many
-values. Inside, the choices come from `many(…)`, `in(S)` (one of the
+repetition: `q{n,m}` is from n to m copies of `q` joined with `.`, as in
+regular expressions. The bounds default to 0 and the top of `u64`, so
+`q{,}` is any number of copies, `q{2,}` at least two, `q{,3}` at most three
+and `q{3}` exactly three; `{` follows `q` with no space, like a width. It generalizes `^u8`,
+the set of all bytes, from widths to patterns. A repetition is allowed only
+inside `^(…)`, because outside it, it would stand for many values (§11).
+Inside, the choices come from repetitions, `in(S)` (one of the
 strings or lists in S, or one member of another `^(…)`), `char(in(S))` (one
 character whose code point is in S) and `[in(S)]` (one element in S).
 Everything else is built as usual, so bound variables may appear, and an
 unbound one makes the pattern undefined.
 
 ```
-get ^("ab" . many("c"))                       the set {"ab" "abc" "abcc" …}
-get "abccc"  set in(^("ab" . many("c")))      succeeds: a member
-get [7 200 3]  set in(^(many([in(^u8)])))     succeeds: a list of bytes
-get "héllo"  set in(^("" . many(char(in(^u21)))))   succeeds: a string
+get ^("ab" . "c"{,})                          the set {"ab" "abc" "abcc" …}
+get ^("ab" . "c"{2,3})                        {"abcc" "abccc"}: finite, so listed
+get "abccc"  set in(^("ab" . "c"{,}))         succeeds: a member
+get [7 200 3]  set in(^([in(^u8)]{,}))        succeeds: a list of bytes
+get [1 2]  set in(^([in(^u8)]{3}))            fails: not three bytes
+get "héllo"  set in(^("" . char(in(^u21)){,}))   succeeds: a string
 get ^("a" . in({"b" "c"}))                    {"ab" "ac"}: finite, so listed
-get ^("ab" . many("c"))  set {"abc"} \. ?/r   ?/r = ^("ab" . many("c")) minus {"abc"}
-get in(^("ab" . many("c")))                   error: its members cannot be listed
+get ^("ab" . "c"{,})  set {"abc"} \. ?/r      ?/r = ^("ab" . "c"{,}) minus {"abc"}
+get in(^("ab" . "c"{,}))                      error: its members cannot be listed
 ```
 
 The `"" .` (or `[] .`) says which kind is meant when nothing else does: zero
@@ -306,7 +311,7 @@ sets and numbers. Such a set is a regular language over code points or
 elements, so membership is decided by derivatives, in time linear in the
 length of the string or list. A finite one with at most 4096 members is
 listed, like a small range. Two descriptions are equal when they are the
-same regular expression; `^(many("x") . "x")` and `^("x" . many("x"))` are
+same regular expression; `^("x"{,} . "x")` and `^("x" . "x"{,})` are
 the same set but compare unequal, since deciding equality in general is
 open (§11).
 
@@ -714,6 +719,7 @@ permanent-shaped set pattern.
 o ∈ Op  ::=  get p          replace the object with σ(p)
           |  set p          match the object against p, extending σ
           |  nop p          pass the object through unchanged; p is a comment and is never evaluated
+          |  die p          the program cannot run: stop it, with σ(p) as the message
           |  o o            sequence: the second runs on the first's results
           |  o | o          both: every answer of either arm
           |  o ; o          soft cut: the left arm's answers if it has any, otherwise the right arm's
@@ -728,6 +734,19 @@ left arm always has priority. Random committed choice is deferred (§11).
 
 `;` gives "if this matches, do it, otherwise do that", but there is no
 standalone negation: nothing turns success into failure.
+
+**Errors and exceptions.** An *exception* is an expected condition, such as
+a missing file or an HTTP 500 response, and is data: `[io:error why]`, a
+symbol, an error message in the object. A program handles it with `set`
+and `;` like any other object. An *error* means the program cannot run at
+all, and nothing in the program can handle it: `die p` stops the whole
+program with the message `σ(p)` (a string is shown as its text), as
+Haskell's `error` does. The interpreter raises the same kind of error
+itself when a program asks for something the language refuses: an `in(…)`
+whose set is never bound, listing the members of an infinite `^(…)` set, a
+step with several answers inside an effect word. There is no `catch`; §6
+gives the meaning, and the analyzer (§5.7) reports most of them before the
+program runs.
 
 In a control position `{ … }` is a block; in a pattern position (after
 `get` or `set`) it is a set. The grammar always knows which, so this is not
@@ -1033,6 +1052,9 @@ constrained first, dispatch on arms):
 | `set {?/x} . ?/rest` | each element comes out twice; `\.` takes it out once |
 | `exe /io.read` followed by a match on `io:ok` only | the error answer is silently dropped |
 | operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
+| `get in(^(…))` of a set with an unbounded repetition | listing its members never finishes; the run stops with an error |
+| a `set` that can match in several ways inside an effect word, outside `one`/`every` | when it does, the run stops with an error |
+| `die p` where `p` uses an unbound variable | the message cannot be built |
 
 Words written with `( )` run in their caller's scope, so the checks that
 depend on what is bound are skipped inside them; a call to such a word is
@@ -1054,15 +1076,15 @@ default range, `max(?/a 9)` at most 9, `min(?/a 10)` at least 10, `?/a^u8` a
 byte, and `in({:x :y})` one of a few symbols. A plain `?/a` is anything.
 When the analysis knows what a string or list is made of, and the variable
 occurs only once (so it needs no name), it is written as the set it belongs
-to, with `^(…)` (§3.3): `in(^("" . many(in({"0" "1" … "9"}))))` is a string
-of digits, `in(^([] . many([in(^u8)])))` a list of bytes.
+to, with `^(…)` (§3.3): `in(^("" . in({"0" "1" … "9"}){,}))` is a string
+of digits, `in(^([] . [in(^u8)]{,}))` a list of bytes.
 
 ```
 list.member   {<[?/a (?/b . [])] ?/a>}
 json.decode   {<(?/a . "") [json:error ?/b ?/c]>
                <(?/a . "") [json:ok ?/b]>}
 json.digits   {<?/a^i7 char(?/a + 48)>
-               <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}
+               <min(?/a 10) in(^("" . in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}){,}))>}
 list.reverse  {<([?/a] . ?/b) (?/c . [?/a])>
                <[] []>}
 json.number   {<[?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]]>
@@ -1120,6 +1142,31 @@ Ans(exe f)(w, σ)    =  Ans(Δ(f))(w, σ)                   for a { } body this 
 ```
 
 Patterns with custom variables follow §5.3.
+
+**Errors.** A run can also mean *error*. `Ans` returns either a multiset of
+answers or `Err(E)`, where E is the non-empty set of messages the program
+could stop with, following the "imprecise exceptions" of Peyton Jones et al.
+(1999): the meaning says which errors are possible, and the machine reports
+one of them.
+
+```
+Ans(die p)(w, σ)    =  Err({σ(p)})
+```
+
+An error anywhere is an error of the whole: in `o₁ o₂`, `o₁ | o₂`, `( o )`,
+`{ o }` and `exe f`, if any part that runs is `Err`, the result is `Err`
+with the union of their messages; in `o₁ ; o₂`, an error in `o₁` is the
+result, since an error is not "no answers". The other errors (§5.1) are
+`Err` of their message at the step that raises them.
+
+The machine stops at the first error it reaches. Its search is fair (§7.4),
+so for a complete run (no `one`, `any` or `--first`) it stops with an error
+exactly when `Ans` is `Err`, and the message is in E. *Whether* a run errs
+therefore does not depend on the seed; *which* message it reports, and how
+many answers it emitted before stopping, may. Those answers are not the
+program's answers: an error has none. `one`, `any` and `--first` stop the
+search early, so the seed decides whether an error is reached at all, as it
+decides their answers.
 
 **Recursion.** With `exe`, programs can recurse, and then these equations no
 longer pin down `Ans`. Because `;` is not monotone, they can have no least
@@ -1246,12 +1293,13 @@ the same traversal, independently of the order in which BFS reaches nodes.
 ### 7.4 Properties to prove
 
 - **Adequacy.** For every seed, the multiset of emitted answers equals
-  `Ans(o)(w, σ)`.
+  `Ans(o)(w, σ)`; when that is `Err(E)`, the machine stops with a message
+  in E.
 - **The seed only orders.** This follows from adequacy. It is not proven,
   but it is tested: the test suite replays every run it checks, every word
   of the pattern guide and the inputs in `interp/test/cover.txt` under
   several seeds and with the index off, and requires the same multiset of
-  answers each time. Words that choose with `one` or `any` are left out,
+  answers each time, or an error each time. Words that choose with `one` or `any` are left out,
   since choosing by the seed is what they are for; a fold that uses `one`
   but whose result does not depend on the order (`pat.fold`) stays in.
 - **Fairness.** Every node in `Q` is eventually stepped. Choice points
@@ -1468,10 +1516,11 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
-- **Repetition beyond `^(…)`.** `^(p)` and `many` are in the language
+- **Repetition beyond `^(…)`.** `^(p)` and `p{n,m}` are in the language
   (§3.3), as described sets: the set is an unlisted object and every test
   on it is finite. Still open:
-  - `many` in an ordinary `set`: matching a finite string against a
+  - `p{n,m}` in an ordinary `set` or `get`: with a finite maximum, `get "ab"{3}`
+    would simply be `"ababab"`. Matching a finite string against a
     repetition has finitely many answers, provided a repeated pattern can't
     match the empty value over and over; but a variable inside binds once,
     so it would mean "the same piece repeated", and collecting every piece
@@ -1542,3 +1591,5 @@ giving 8. The total is 56.
 - L. G. Valiant, "The complexity of computing the permanent" (1979).
 - M. Jerrum, A. Sinclair, E. Vigoda, "A polynomial-time approximation
   algorithm for the permanent of a matrix with non-negative entries" (2004).
+- S. Peyton Jones, A. Reid, T. Hoare, S. Marlow, F. Henderson, "A semantics
+  for imprecise exceptions" (PLDI 1999).

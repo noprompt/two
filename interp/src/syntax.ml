@@ -33,12 +33,16 @@ type pat =
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * width           (* p^uN, p^iN *)
   | PLang of pat                    (* ^(p): the set of every object p can build *)
-  | PMany of pat                    (* many(p): zero or more copies joined by . (only inside ^( )) *)
+  | PRep of pat * Z.t * Z.t         (* p{n,m}: n to m copies joined by . (only inside ^( )) *)
+
+(* The default bounds of a repetition p{n,m}: 0 and the top of u64. *)
+let rep_max = Z.pred (Z.shift_left Z.one 64)
 
 type ctl =
   | Get of pat
   | Set of pat
   | Nop of pat
+  | Die of pat                      (* die p: the program cannot run; stop with the message p *)
   | Seq of ctl * ctl
   | Alt of ctl * ctl                (* | *)
   | Soft of ctl * ctl               (* ; *)

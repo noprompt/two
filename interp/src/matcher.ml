@@ -35,7 +35,7 @@ let rec kind_of = function
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
   | PEmpty | PSet1 _ | PType _ | PLang _ -> Some 5
-  | PMany _ -> None
+  | PRep _ -> None
   | POp ((Max | Min | Mul | Add), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ | PIn _ -> None
@@ -288,7 +288,7 @@ let rec m key p w s : sub Seq.t =
       | None -> Seq.return (SMap.add (var_key x) w s))
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
   | PLang _, _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
-  | PMany _, _ -> Seq.empty
+  | PRep _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
   | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Lang _) -> guard (Obj.is_empty w) s

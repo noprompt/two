@@ -20,6 +20,11 @@ let name_ref sep r =
   else path ^ sep ^ r.name
 
 let quote a = Obj.quote (Obj.str_of_array a)
+
+(* the bounds of p{n,m}, leaving out the defaults *)
+let rep_bounds lo hi =
+  if Z.equal lo hi then Z.to_string lo
+  else (if Z.equal lo Z.zero then "" else Z.to_string lo) ^ "," ^ (if Z.equal hi rep_max then "" else Z.to_string hi)
 let width w = (if w.signed then "^i" else "^u") ^ string_of_int w.bits
 
 let rec pat p =
@@ -84,7 +89,9 @@ and atom p =
   | PChar q -> "char(" ^ pat q ^ ")"
   | PIn q -> "in(" ^ pat q ^ ")"
   | PLang q -> "^(" ^ pat q ^ ")"
-  | PMany q -> "many(" ^ pat q ^ ")"
+  | PRep (q, lo, hi) ->
+      let inner = match q with PNum _ | PStr _ | PVar _ | PSym _ | PNil | PEmpty | PType _ | PChar _ | PIn _ | PLang _ | PList1 _ -> pat q | _ -> "(" ^ pat q ^ ")" in
+      inner ^ "{" ^ rep_bounds lo hi ^ "}"
   | PSym r -> name_ref ":" r
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x
@@ -142,6 +149,7 @@ and ctl c =
   | Get p -> [ "get " ^ pat p ]
   | Set p -> [ "set " ^ pat p ]
   | Nop p -> [ "nop " ^ pat p ]
+  | Die p -> [ "die " ^ pat p ]
   | Exe r -> [ "exe " ^ name_ref "." r ]
   | New p -> [ "new " ^ pat p ]
   | Comment text -> [ comment text ]
