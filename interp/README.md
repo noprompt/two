@@ -88,15 +88,16 @@ building, and their rules then run left to right as blocks (§5.3).
 ## Effect words
 
 A pure word runs as a lazy stream of answers. An effect word (`!word`) runs
-once, committed: `run` in `src/eval.ml` evaluates it step by step into a
-plain list of results. A step without effects is ordinary search and must
+once, committed: `run` in `src/eval.ml` executes it on an explicit work list
+of threads (the steps each still has to do), so a loop that recurses once
+per character runs in constant stack; `cat` copies a million characters in
+about 20 seconds. A step without effects is ordinary search and must
 have exactly one answer (otherwise an error names the step), unless it is
 wrapped in `one` or `every`. `|` runs every arm, one after another in
 seeded order, and a failing arm contributes nothing. An unhandled failure
 ends the program with an error naming the last step that failed. The
 resolver rejects pure words that call effect words and effect words that
-call none. Effect programs recurse once per character or line they read,
-so very large inputs need a large stack (`ulimit -s`).
+call none.
 
 ## Quantifiers, `*`, `max` and `min`
 
