@@ -1,5 +1,5 @@
 app
-{  .main
-   {  nop "the runner passes the input object in; every answer is printed"
-      get {1 2 3}
+{  /// the runner passes the input object in; every answer is printed
+   .main
+   {  get {1 2 3}
       exe rand.shuffle } }

@@ -1,0 +1,15 @@
+/// Comments sit before declarations,
+/// at the top level too.
+notes {
+  /// Adds one.
+  .inc { set ?/x  get ?/x + 1 }
+
+  .pick {
+    /// between controls
+    get 2
+    ( set 1  get :one   /// at the end of an arm
+    | set 2  get :two
+      /// the last line of a block
+    )
+  }
+}

@@ -112,6 +112,7 @@ and base s =
       let p = pattern s in
       expect s RPAREN ")";
       p
+  | COMMENT _ -> fail s "a comment can't go inside a pattern"
   | _ -> fail s "expected a pattern"
 
 and items s close =
@@ -123,7 +124,7 @@ and items s close =
   go []
 
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one" | "every") | LPAREN | LBRACE -> true
+  | IDENT ("get" | "set" | "nop" | "exe" | "new" | "all" | "any" | "one" | "every") | LPAREN | LBRACE | COMMENT _ -> true
   | _ -> false
 
 let rec control s =
@@ -157,6 +158,7 @@ and atom s =
   | IDENT "get" -> advance s; Get (pattern s)
   | IDENT "set" -> advance s; Set (pattern s)
   | IDENT "nop" -> advance s; Nop (pattern s)
+  | COMMENT text -> advance s; Comment text
   | IDENT "new" -> advance s; New (pattern s)
   | IDENT "all" -> advance s; atom s
   | IDENT "any" -> advance s; Any (atom s)
@@ -193,6 +195,7 @@ let rec decls s close =
 
 and decl s =
   match (peek s).tok with
+  | COMMENT text -> advance s; DComment text
   | IDENT n when not (List.mem n keywords) ->
       advance s;
       expect s LBRACE "{ after a module name";
@@ -228,6 +231,7 @@ and decl s =
             expect s RBRACE "}";
             Hashtbl.replace rules r c;
             go ()
+        | COMMENT _ -> fail s "a comment goes before the kind, or inside one of its rules"
         | _ -> fail s "expected new, set, get or end"
       in
       go ();

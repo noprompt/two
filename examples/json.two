@@ -1,7 +1,7 @@
 json
-{  .decode
-   {  nop "a string → [json:ok value] or [json:error [line column] message]"
-      set ?/text
+{  /// a string → [json:ok value] or [json:error [line column] message]
+   .decode
+   {  set ?/text
       get [1 1 ?/text]
       exe .value
       (  set [:error ?/at ?/msg]
@@ -14,9 +14,9 @@ json
          |  set [?/l ?/c (char(?/ch) . ?/r)]
             get [:error [?/l ?/c] "unexpected text after the value"] ) ) }
 
+   /// [line column rest] with leading whitespace skipped
    .ws
-   {  nop "[line column rest] with leading whitespace skipped"
-      (  set [?/l ?/c (" " . ?/r)]
+   {  (  set [?/l ?/c (" " . ?/r)]
          get [?/l (?/c + 1) ?/r]
          exe .ws
       |  set [?/l ?/c ("\t" . ?/r)]
@@ -30,9 +30,9 @@ json
          exe .ws )
    ;  nop "no more whitespace" }
 
+   /// [line column rest] → [:ok value state] or [:error position message]
    .value
-   {  nop "[line column rest] → [:ok value state] or [:error position message]"
-      exe .ws
+   {  exe .ws
       (  (  set [?/l ?/c ("null" . ?/r)]
             get [:ok :null [?/l (?/c + 4) ?/r]]
          |  set [?/l ?/c ("true" . ?/r)]
@@ -62,9 +62,9 @@ json
          |  set [?/l ?/c (char(?/ch) . ?/r)]
             get [:error [?/l ?/c] "expected a value"] ) ) }
 
+   /// [line column rest value-so-far]
    .number
-   {  nop "[line column rest value-so-far]"
-      (  set [?/l ?/c (char(?/ch) . ?/r) ?/acc]
+   {  (  set [?/l ?/c (char(?/ch) . ?/r) ?/acc]
          get ?/ch
          set 48 + ?/d
          get max(?/d 9)
@@ -80,9 +80,9 @@ json
    ;  (  set [?/l ?/c ?/r ?/acc]
          get [:ok ?/acc [?/l ?/c ?/r]] ) }
 
+   /// [line column rest text-so-far start], just after the opening quote
    .string
-   {  nop "[line column rest text-so-far start], just after the opening quote"
-      (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
+   {  (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
          get [:ok ?/acc [?/l (?/c + 1) ?/r]]
       |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
          (  get ?/e
@@ -122,9 +122,9 @@ json
       |  set [?/l ?/c "" ?/acc ?/start]
          get [:error ?/start "unterminated string"] ) }
 
+   /// [line column rest start], just after [
    .array
-   {  nop "[line column rest start], just after ["
-      set [?/l ?/c ?/r ?/start]
+   {  set [?/l ?/c ?/r ?/start]
       get [?/l ?/c ?/r]
       exe .ws
       (  (  set [?/l2 ?/c2 ("]" . ?/r2)]
@@ -152,9 +152,9 @@ json
          ;  (  set [?/l ?/c ?/r]
                get [:error [?/l ?/c] "expected , or ]"] ) ) ) }
 
+   /// [line column rest start], just after {
    .object
-   {  nop "[line column rest start], just after {"
-      set [?/l ?/c ?/r ?/start]
+   {  set [?/l ?/c ?/r ?/start]
       get [?/l ?/c ?/r]
       exe .ws
       (  (  set [?/l2 ?/c2 ("}" . ?/r2)]
@@ -187,9 +187,9 @@ json
          ;  (  set [?/l2 ?/c2 ?/r2]
                get [:error [?/l2 ?/c2] "expected :"] ) ) ) }
 
+   /// add one key/value pair, then expect , or }
    .member
-   {  nop "add one key/value pair, then expect , or }"
-      set [?/res ?/k ?/acc ?/start ?/keypos]
+   {  set [?/res ?/k ?/acc ?/start ?/keypos]
       get ?/res
       (  set [:error ?/at ?/msg]
          get [:error ?/at ?/msg]
@@ -209,9 +209,9 @@ json
                      get [:error [?/l ?/c] "expected , or }"] ) ) )
          ;  ( get [:error ?/keypos "duplicate key"] ) ) ) }
 
+   /// value → text
    .encode
-   {  nop "value → text"
-      set :null
+   {  set :null
       get "null"
    |  set :true
       get "true"
@@ -318,9 +318,9 @@ json
       set ?/e
       get char(?/ch) . ?/e }
 
+   /// a number in decimal: n = 10·q + d, solved by matching
    .digits
-   {  nop "a number in decimal: n = 10·q + d, solved by matching"
-      set ?/n
+   {  set ?/n
       get max(?/n 9)
       set 9
       get char(?/n + 48)

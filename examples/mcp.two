@@ -26,9 +26,9 @@ mcp
          exe !serve
       ;  nop "the client closed the connection" ) }
 
+   /// one line of JSON in, one line of JSON out (pure)
    .reply
-   {  nop "one line of JSON in, one line of JSON out (pure)"
-      exe /json.decode
+   {  exe /json.decode
       (  set [/json:ok ?/request]
          get ?/request
          exe .handle
@@ -38,9 +38,9 @@ mcp
       set ?/text
       get ?/text . "\n" }
 
+   /// requests have an id; notifications don't, so they get no answer
    .handle
-   {  nop "requests have an id; notifications don't, so they get no answer"
-      set {<"id" ?/id>} \. ?/rest
+   {  set {<"id" ?/id>} \. ?/rest
       get ?/rest
       (  (  exe .result
             set ?/result

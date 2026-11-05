@@ -95,7 +95,7 @@ let rule kind name = function
 
 let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
-  | Nop _ -> Stream.single (w, s)
+  | Nop _ | Comment _ -> Stream.single (w, s)
   | Get p when has_in p ->
       (* get in(S): each element of S, in seeded order. *)
       let p', ins = abstract_in p in

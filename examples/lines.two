@@ -1,7 +1,7 @@
 lines
-{  !read
-   {  nop "a handle → its next line, newline included; fails at the end of input"
-      set ?/h
+{  /// a handle → its next line, newline included; fails at the end of input
+   !read
+   {  set ?/h
       get [?/h ""]
       exe !more }
 
@@ -20,7 +20,7 @@ lines
          set char(?/first) . ?/rest
          get ?/acc ) }
 
+   /// [handle text] → writes the text, or fails
    !write
-   {  nop "[handle text] → writes the text, or fails"
-      exe /io!write
+   {  exe /io!write
       set [/io:ok] } }

@@ -21,7 +21,8 @@ stats
       get @mut/rest
       exe .walk )
 
+   /// [:a :b :a] gives {[:a 2] [:b 1]}
    .histogram
-   {  nop "[:a :b :a] gives {[:a 2] [:b 1]}"
-      exe .walk
-      get @tally/h } }
+   {  exe .walk
+      (  get @tally/h
+      ;  get {} ) } }

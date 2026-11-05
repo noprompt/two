@@ -37,6 +37,7 @@ type ctl =
   | One of ctl                      (* one o: the first answer, by the seed *)
   | Any of ctl                      (* any ( a | b ): the answers of one arm *)
   | Every of ctl                    (* every o: all answers; in an effect word, the rest runs once per answer *)
+  | Comment of string               (* /// text: does nothing *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 
@@ -44,6 +45,7 @@ type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by
    !main, /io!read, @!stdout. *)
 type decl =
   | DModule of string * decl list
+  | DComment of string                (* /// text *)
   | DWord of string * body
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
 

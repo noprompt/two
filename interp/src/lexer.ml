@@ -17,6 +17,7 @@ type tok =
   | WREF of name_ref               (* a/b.name *)
   | IDENT of string
   | FUNC of string                 (* name( with no space: a pattern function *)
+  | COMMENT of string              (* /// text, to the end of the line *)
   | EOF
 
 type token = { tok : tok; ws : bool; line : int }
@@ -93,6 +94,10 @@ let tokenize src =
       | '+' -> incr i; push PLUS
       | ';' -> incr i; push SEMI
       | '\\' when peek 1 = '.' -> i := !i + 2; push DISJ
+      | '/' when peek 1 = '/' && peek 2 = '/' ->
+          i := !i + 3;
+          let text = read_while (fun c -> c <> '\n') in
+          push (COMMENT (String.trim text))
       | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))
       | '!' when is_ident (peek 1) -> incr i; push (BANGNAME (name "!"))
       | '-' when is_digit (peek 1) ->

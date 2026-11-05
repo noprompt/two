@@ -137,40 +137,26 @@ precedence, reused variables, `?` variables in `( )` loops, floundering,
   keeps all its loop state in `@tally/h` and `@mut/rest`, which answers the
   open question about loop state in practice.
 
-**What rubs**
+**Deliberate choices**
 
-1. **Folding over a set multiplies answers.** Taking a set apart with Pick
-   visits every order, so `sets.sum` returns 6 six times, and
-   `rand.subset-sum` returned each subset |subset|! times. It's honest,
-   but it makes every fold over a set factorial. **Now fixed with `one`:**
-   `sets.sum-once` takes the set apart once, in an order chosen by the seed,
-   and `rand.subset-sum` uses it.
-2. **`( )` loops can't use `?` variables.** A `?` variable binds once, so in
-   a loop the second iteration compares instead of rebinding.
-   `stats.walk` works only because it uses custom variables throughout. An
-   analyzer should flag `?` variables in recursive `( )` words.
-3. **Empty input leaves a custom variable unreadable.** `new` runs only on
-   the first `set`, so `stats.histogram` on `[]` never writes `@tally/h`, and
-   the final `get` fails instead of returning `{}`.
-4. **Choosing `.` or `\.` is easy to get wrong.** `{?/x} . ?/rest` yields
-   every element twice. An analyzer could warn when a singleton is united
-   with a rest variable using `.`.
-5. **Every rest must be named.** With no anonymous variables, patterns
-   accumulate names that are never used (`?/other-people`, `?/before`).
-6. **Words aren't bidirectional, only patterns are.** `json.decode` has to be
-   written by hand; it can't be derived by running `json.encode` backwards.
-7. **No comments at declaration level.** `nop` is a control, so it only fits
-   inside bodies.
-8. **Widths are noisy.** `(?/n . 1)^u32` on every arithmetic step adds up
-   quickly (`list.length`).
-9. **No "first answer only" inside the language.** *Now there is:* `one ( o )`
-   gives the first answer of `o`, in seeded order.
-10. **`;` captures the whole sequence on its left.** Sequencing binds
-    tighter than `;`, so `set [?/k ?/t] (A) ; (B)` means
-    `(set [?/k ?/t] (A)) ; (B)`, and `B` runs without `?/k` and `?/t`.
-    The first version of `stats.two` had exactly this bug; the fix is
-    `set [?/k ?/t] ( (A) ; (B) )`. Found by running it.
-11. **Reusing a `?` variable within a word compares instead of rebinding.**
-    `.members` in `json.two` first matched the key's position into
-    `?/l ?/c ?/r` and later the `:`'s position into the same names, so the
-    second match silently failed. Found by running it.
+These looked like friction at first, and turned out to be the design:
+
+- **Words aren't bidirectional; patterns are.** `json.decode` is written by
+  hand, not derived by running `json.encode` backwards. Running whole words
+  backwards would need a single kind of variable that unification can
+  solve for anywhere, as in Prolog, which rules out custom variables and
+  effects. Two keeps bidirectionality where it is honest and finite: in
+  `get` and `set`.
+- **`?` variables bind once, everywhere.** In a recursive `( )` word, a
+  later call compares against the first value. That is often what you
+  want; when each call should rebind, a custom variable (`@mut`) does it.
+- **A word decides its own defaults.** A custom variable that was never
+  written can't be read, so `stats.histogram` says what an empty input
+  gives: `( get @tally/h ; get {} )`.
+- **Every rest is named.** There are no anonymous variables, so a pattern
+  names the parts it doesn't use (`?/before`, `?/other-people`).
+
+Everything else first listed here has since been fixed: `one` folds over a
+set once, numbers default to 64 bits, `///` comments work at every level,
+and the analyzer (`two --check`) catches the `;` precedence trap, reused
+variables and `.` where `\.` was meant.

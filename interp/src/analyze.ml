@@ -102,7 +102,7 @@ let pick_union ctx c p =
    return those definitely bound after it. *)
 let rec ctl ctx bound c =
   match c with
-  | Nop _ -> bound
+  | Nop _ | Comment _ -> bound
   | Get p ->
       kinds ctx c p;
       let missing = S.diff (S.union (binds p) (needs p)) bound in
@@ -187,7 +187,7 @@ let program (prog : Resolve.program) =
                 where = k;
                 msg =
                   vars loop
-                  ^ " bound by set in a ( ) loop: the second time round, set compares instead of rebinding (keep loop state in a custom variable such as @mut)";
+                  ^ " bound by set in this recursive ( ) word: they bind once, so later calls compare against the first values (fine if intended; a custom variable such as @mut rebinds)";
                 at = "(" ^ k ^ ")";
               }
               :: !found

@@ -104,6 +104,9 @@ let rec arms_of = function
 
 let rec seq_items = function Seq (a, b) -> seq_items a @ seq_items b | c -> [ c ]
 
+let comment text = if text = "" then "///" else "/// " ^ text
+let is_comment l = let t = String.trim l in String.length t >= 3 && String.sub t 0 3 = "///"
+
 let indent k lines = List.map (fun l -> String.make k ' ' ^ l) lines
 
 let prefix p = function
@@ -113,7 +116,8 @@ let prefix p = function
 let rec body opening closing c =
   let op, arms = arms_of c in
   match arms with
-  | [ a ] when (match List.concat_map ctl (seq_items a) with [ _ ] -> true | _ -> false) ->
+  | [ a ]
+    when match List.concat_map ctl (seq_items a) with [ l ] -> not (is_comment l) | _ -> false ->
       [ opening ^ " " ^ List.hd (List.concat_map ctl (seq_items a)) ^ " " ^ closing ]
   | _ ->
   let arm i a =
@@ -122,9 +126,11 @@ let rec body opening closing c =
   in
   close closing (List.concat (List.mapi arm arms))
 
-(* The closing bracket goes at the end of the last line. *)
+(* The closing bracket goes at the end of the last line, unless that line
+   is a comment, which would swallow it. *)
 and close closing lines =
   match List.rev lines with
+  | last :: _ when is_comment last -> lines @ [ closing ]
   | last :: rest -> List.rev ((last ^ " " ^ closing) :: rest)
   | [] -> [ closing ]
 
@@ -135,6 +141,7 @@ and ctl c =
   | Nop p -> [ "nop " ^ pat p ]
   | Exe r -> [ "exe " ^ name_ref "." r ]
   | New p -> [ "new " ^ pat p ]
+  | Comment text -> [ comment text ]
   | Group a -> body "(" ")" a
   | Block a -> body "{" "}" a
   | One a -> prefix "one " (ctl a)
@@ -146,6 +153,7 @@ and word n = if String.length n > 0 && n.[0] = '!' then n else "." ^ n
 
 and decl d =
   match d with
+  | DComment text -> [ comment text ]
   | DModule (n, ds) -> n :: block ds
   | DWord (n, BBlock c) -> word n :: body "{" "}" c
   | DWord (n, BInline c) -> word n :: body "(" ")" c
@@ -154,7 +162,16 @@ and decl d =
       let rule r = function Some c -> r :: body "{" "}" c | None -> [] in
       ("@" ^ n) :: block_lines [ rule "new" a; rule "set" b; rule "get" c; rule "end" d ]
 
-and block ds = block_lines (List.map decl ds)
+(* A comment stays attached to the declaration after it. *)
+and block ds = block_lines (attach ds)
+
+and attach ds =
+  let rec go pending acc = function
+    | [] -> List.rev (if pending = [] then acc else pending :: acc)
+    | DComment t :: rest -> go (pending @ [ comment t ]) acc rest
+    | d :: rest -> go [] ((pending @ decl d) :: acc) rest
+  in
+  go [] [] ds
 
 and block_lines parts =
   let parts = List.filter (fun p -> p <> []) parts in
@@ -163,4 +180,4 @@ and block_lines parts =
   | [] -> [ "{}" ]
   | _ -> close "}" (prefix "{  " joined |> List.map (fun l -> if String.trim l = "" then "" else l))
 
-let program ds = String.concat "\n\n" (List.map (fun d -> String.concat "\n" (decl d)) ds) ^ "\n"
+let program ds = String.concat "\n\n" (List.map (String.concat "\n") (attach ds)) ^ "\n"

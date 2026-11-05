@@ -5,9 +5,9 @@ db
    .depts
    { get {[1 :math] [3 :navy]} }
 
+   /// a join: ?/id appears in both tables
    .staff
-   {  nop "a join: ?/id appears in both tables"
-      exe .people
+   {  exe .people
       set ?/ps
       exe .depts
       set ?/ds

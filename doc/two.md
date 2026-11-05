@@ -848,6 +848,13 @@ the last line, on the right (as in Hehner's style).
    set ?/y }
 ```
 
+**Comments** are written `/// text` and run to the end of the line. They
+may stand before any declaration (including at the top level) and between
+controls, but not inside a pattern, and the formatter keeps them: a comment
+stays attached to the declaration after it, and a closing bracket never
+follows a comment on the same line. `nop p` remains for a step that does
+nothing, such as an arm of `;`.
+
 Groups nest the same way. A body with a single control stays on one line:
 `.f { get 1 }`. Compound items inside a literal are parenthesised, as in
 `[?/l (?/c . 1) ?/r]`, so the items are easy to tell apart.
@@ -954,7 +961,7 @@ constrained first, dispatch on arms):
 | `get` uses a variable that isn't bound | the get never succeeds (typos land here) |
 | the right arm of `;` uses variables only the left arm binds | `;` applies to the whole sequence on its left |
 | a compound `set` uses two or more variables that are already bound | it compares them instead of binding new values |
-| a recursive `( )` word binds a `?` variable | the second iteration compares instead of rebinding |
+| a recursive `( )` word binds a `?` variable | later calls compare against the first value (often intended; `@mut` rebinds) |
 | `in(…)` whose set is never bound | the match flounders |
 | `set {?/x} . ?/rest` | each element comes out twice; `\.` takes it out once |
 | `exe /io.read` followed by a match on `io:ok` only | the error answer is silently dropped |

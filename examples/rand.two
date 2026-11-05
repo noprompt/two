@@ -1,13 +1,13 @@
 rand
-{  .any-u32
-   {  nop "first answer: a uniformly random u32; all answers: every u32 once"
-      get ^u32
+{  /// first answer: a uniformly random u32; all answers: every u32 once
+   .any-u32
+   {  get ^u32
       set {?/x} \. ?/rest
       get ?/x }
 
+   /// first answer: a uniformly random ordering of the set
    .shuffle
-   {  nop "first answer: a uniformly random ordering of the set"
-      exe sets.permutations }
+   { exe sets.permutations }
 
    .subset-sum
    {  set [?/s ?/target]

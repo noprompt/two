@@ -55,7 +55,7 @@ check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode
 check json-digits    '"18446744073709551615"'                  --main json.encode --input '18446744073709551615'
 check json-quote     '"[\"a \\\"q\\\"\"]"'                  --main json.encode --input '["a \"q\""]'
 check histogram      '{[stats:a 2] [stats:b 1]}'     --main stats.histogram --input '[stats:a stats:b stats:a]'
-check histogram-empty ''                             --main stats.histogram --input '[]'
+check histogram-empty '{}'                             --main stats.histogram --input '[]'
 check subset-sum     $'{1 4}\n{2 3}'                 --main rand.subset-sum --input '[{1 2 3 4} 5]'
 check sum-once       '6'                             --main sets.sum-once --input '{1 2 3}'
 check_count any-u32  5                               --main rand.any-u32 --first 5
@@ -225,6 +225,14 @@ for w in fine; do
 done
 n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
 if [ "$n" == "0 warnings" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check on examples: $n"; fi
+
+# /// comments survive formatting, and don't change what a program does.
+c=$(mktemp)
+$TWO --fmt test/comments.two > "$c"
+if $TWO --fmt "$c" | cmp -s - "$c" && [ "$(grep -c '///' "$c")" -eq 6 ] \
+   && [ "$($TWO "$c" --main notes.pick)" == "notes:two" ] && [ "$($TWO test/comments.two --main notes.inc --input 41)" == "42" ]; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL comments"; fi
+rm -f "$c"
 
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi

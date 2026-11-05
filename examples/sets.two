@@ -1,20 +1,20 @@
 sets
-{  .subset
-   {  nop "[a b] succeeds when a is a subset of b: a ∪ b = b"
-      set [?/a ?/b]
+{  /// [a b] succeeds when a is a subset of b: a ∪ b = b
+   .subset
+   {  set [?/a ?/b]
       get ?/a . ?/b
       set ?/b
       get [?/a ?/b] }
 
+   /// [a b] gives a ∩ b: a common part i whose leftovers are disjoint
    .intersection
-   {  nop "[a b] gives a ∩ b: a common part i whose leftovers are disjoint"
-      set [(?/i \. ?/x) (?/i \. ?/y)]
+   {  set [(?/i \. ?/x) (?/i \. ?/y)]
       get ?/x \. ?/y
       get ?/i }
 
+   /// every subset exactly once; with . instead of \. it would be 3^n answers
    .powerset
-   {  nop "every subset exactly once; with . instead of \\. it would be 3^n answers"
-      set ?/sub \. ?/rest
+   {  set ?/sub \. ?/rest
       get ?/sub }
 
    .permutations
@@ -26,9 +26,9 @@ sets
       set ?/p
       get [?/x] . ?/p }
 
+   /// one: take the set apart once, so {1 2 3} gives 6 once
    .sum-once
-   {  nop "one: take the set apart once, so {1 2 3} gives 6 once"
-      set {}
+   {  set {}
       get 0
    |  one ( set {?/x} \. ?/rest )
       get ?/rest
@@ -36,9 +36,9 @@ sets
       set ?/n
       get ?/x + ?/n }
 
+   /// honest, so {1 2 3} gives 6 six times: once per order of picking
    .sum
-   {  nop "honest, so {1 2 3} gives 6 six times: once per order of picking"
-      set {}
+   {  set {}
       get 0
    |  set {?/x} \. ?/rest
       get ?/rest

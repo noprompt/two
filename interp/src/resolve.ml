@@ -42,6 +42,7 @@ let collect t ~root_kinds decls =
         let k = word_key { absolute = true; path = m; name = n } in
         if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
         t.raw_words <- SMap.add k (m, b) t.raw_words
+    | DComment _ -> ()
     | DKind (n, a, b, c, d) ->
         if m = [] && not root_kinds then
           raise (Error ("kind @" ^ n ^ " must be inside a module"));
@@ -101,7 +102,7 @@ let rec res_ctl t m c =
   match c with
   | Get p -> Get (res_pat t m p)
   | Set p -> Set (res_pat t m p)
-  | Nop _ -> c
+  | Nop _ | Comment _ -> c
   | Seq (a, b) -> Seq (res_ctl t m a, res_ctl t m b)
   | Alt (a, b) -> Alt (res_ctl t m a, res_ctl t m b)
   | Soft (a, b) -> Soft (res_ctl t m a, res_ctl t m b)
@@ -150,7 +151,7 @@ let check_effects words kinds =
 let check_top decls =
   List.iter
     (function
-      | DModule _ -> ()
+      | DModule _ | DComment _ -> ()
       | _ -> raise (Error "only modules may appear at the top level"))
     decls
 
