@@ -1,0 +1,5 @@
+.bad
+{  get ^nope }
+
+.all
+{  get in(^utf8) }

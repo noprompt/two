@@ -117,6 +117,15 @@ w ∈ Obj  ::=  a
   Example: `^uₙ = {0, 1, …, 2ⁿ − 1}`. The object `^u64` is never listed;
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
+  **Character sets** are built in: `^ascii`, `^latin1`, `^utf8` (every
+  Unicode character, 1,112,064 of them) and the ASCII classes `^digit`,
+  `^lower`, `^upper`, `^alpha`, `^alnum`, `^space` (space, tab, newline,
+  vertical tab, form feed, carriage return) and `^punct`. Their elements
+  are one-character strings, so `set in(^alpha)` tests a character and
+  `^(many(in(^lower)))` is every lowercase word. The small ones are listed
+  sets and print by name; `^utf8` is described by code point intervals,
+  which is enough for membership, `S ∖ {w}`, union and lazy enumeration.
+
   `^(p)` (§3.3) is the other kind: the set of every string or list `p`
   describes, which can be infinite, such as `^("ab" . many("c"))`. For these
   `size` and `unrank` do not exist, so the principle is **every test is

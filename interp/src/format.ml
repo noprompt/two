@@ -95,6 +95,7 @@ and atom p =
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x
   | PType w -> width w
+  | PCharset n -> "^" ^ n
   | PNil -> "[]"
   | PList1 q -> "[" ^ item q ^ "]"
   | PEmpty -> "{}"

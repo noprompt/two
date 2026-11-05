@@ -70,6 +70,10 @@ and base s =
   | CVAR (k, x) -> advance s; PCustom (k, x)
   | SYM r -> advance s; PSym r
   | TYPE (signed, bits) -> advance s; PType { signed; bits }
+  | CHARSET n ->
+      advance s;
+      if List.mem n charset_names then PCharset n
+      else fail s ("unknown set ^" ^ n ^ ": the character sets are " ^ String.concat " " (List.map (fun n -> "^" ^ n) charset_names))
   | LBRACK ->
       advance s;
       let ps = items s RBRACK in

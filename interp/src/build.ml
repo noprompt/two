@@ -40,6 +40,7 @@ and build_ width p (s : Obj.t SMap.t) =
   | PSym r -> Some (Sym (sym_key r))
   | PVar x -> SMap.find_opt (var_key x) s
   | PType w -> Some (range (width_lo w) (width_hi w) [])
+  | PCharset n -> Some (charset n)
   | PNil -> Some (List [])
   | PList1 q -> Option.map (fun v -> List [ v ]) (build q s)
   | PEmpty -> Some (Set [||])
@@ -111,6 +112,10 @@ and lang q s =
   in
   let of_set set =
     match set with
+    (* one character from a set of characters: one atom, tested by code point *)
+    | Set xs when Array.length xs > 0 && Array.for_all (fun x -> code_of x <> None) xs ->
+        (Some `Str, RIn (set, RAtom (Set (Array.map (fun x -> Num (Z.of_int (Option.get (code_of x)))) xs))))
+    | Chars _ -> (Some `Str, RIn (set, RAtom set))
     | Set xs ->
         let k = Array.fold_left (fun k x -> agree k (match kind_of_obj x with Some k -> Some k | None -> ignore (word x); None)) None xs in
         (k, RIn (set, Array.fold_left (fun r x -> ralt r (word x)) RNone xs))

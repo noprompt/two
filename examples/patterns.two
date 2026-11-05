@@ -120,6 +120,15 @@
   .lang-mem       { get "abccc"  set in(^("ab" . many("c"))) }
   .lang-range     { get ^("ab" . many("c" 2 3)) }
   .lang-exact     { get [1 2]  set in(^(many([in(^u8)] 3 3))) }
+  .cs-digit       { get in(^digit) }
+  .cs-mem         { get "q"  set in(^alpha) }
+  .cs-mem-fail    { get "7"  set in(^alpha) }
+  .cs-ascii-fail  { get "é"  set in(^ascii) }
+  .cs-utf8        { get "é"  set in(^utf8) }
+  .cs-union       { get ^upper . ^lower }
+  .cs-listed      { get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} }
+  .cs-word        { get "x_1"  set in(^(in(^alpha) . many(in(^alnum . {"_"})))) }
+  .cs-minus       { get ^utf8  set {"a"} \. ?/rest  get ?/rest }
   .many-get       { get many("ab" 1 3) }
   .many-each      { get many(in({"a" "b"}) 2 2) }
   .many-count     { get "ababab"  set many("ab" ?/n ?/n)  get ?/n }

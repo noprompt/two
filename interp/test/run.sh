@@ -344,6 +344,12 @@ mod_check slash       "$M/slash.two:2: paths start at the project root, so there
 mod_check std-no-req  'error: module std-no-req uses std/io without requiring it: add req std/io' $M/std-no-req.two --main '!x'
 mod_check unknown     "error: no module zzz: $M/zzz.two does not exist" --root $M --main zzz.x
 
+# character sets
+got=$($TWO test/charsets.two --main .bad 2>&1)
+if [ "$got" == "test/charsets.two:2: unknown set ^nope: the character sets are ^ascii ^utf8 ^latin1 ^digit ^lower ^upper ^alpha ^alnum ^space ^punct" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
+n=$($TWO test/charsets.two --main .all --first 2000 | sort -u | wc -l)
+if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ^utf8 enumeration: $n distinct of 2000"; fi
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"

@@ -9,6 +9,7 @@ type tok =
   | CVAR of name_ref * string      (* @kind/x *)
   | KIND of string                 (* @kind   (declaration) *)
   | TYPE of bool * int             (* ^uN, ^iN: signed?, bits *)
+  | CHARSET of string              (* ^ascii, ^utf8, …: a built-in character set *)
   | NUM of Z.t
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
@@ -118,6 +119,9 @@ let tokenize src =
             push (CVAR ({ absolute = false; path = []; name = k }, x)))
           else push (KIND k)
       | '^' when peek 1 = '(' -> i := !i + 2; push (FUNC "^")
+      | '^' when peek 1 >= 'a' && peek 1 <= 'z' && not ((peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2)) ->
+          incr i;
+          push (CHARSET (read_while is_ident))
       | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
           let signed = peek 1 = 'i' in
           i := !i + 2;

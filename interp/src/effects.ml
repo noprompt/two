@@ -428,7 +428,7 @@ let rec build p st : (term * st) list =
   | PSet1 q -> List.map (fun (t, st) -> (SetLit [ t ], st)) (build q st)
   | PEntry (a, b) ->
       bind (fun (ta, st) -> List.map (fun (tb, st) -> (Entry (ta, tb), st)) (build b st)) (build a st)
-  | PType _ | PLang _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
+  | PType _ | PLang _ | PCharset _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
   | PRep _ -> []
   | PWidth (q, w) ->
       bind (fun (t, st) -> List.map (fun st -> (t, st)) (refine_st st t (only_num (width_lo w) (width_hi w)))) (build q st)
@@ -484,7 +484,7 @@ and am p t st : st list =
   | PCustom _ -> [ st ] (* writing runs the kind's set rule: no constraint *)
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
-  | PType _ | PLang _ -> refine_st st t { none with set = true }
+  | PType _ | PLang _ | PCharset _ -> refine_st st t { none with set = true }
   | PRep (q, lo, hi) ->
       (* each piece is a string or list like the whole; the counts are numbers *)
       bind
@@ -1300,7 +1300,7 @@ let rec of_obj h (o : Obj.t) =
   | Obj.Set es ->
       let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) es in
       (h, SetLit ts)
-  | Obj.Range _ | Obj.Lang _ -> new_var h { none with set = true }
+  | Obj.Range _ | Obj.Chars _ | Obj.Lang _ -> new_var h { none with set = true }
   | Obj.Handle _ -> new_var h { none with handle = true }
 
 (* Is the answer [output] for [input] covered by one of the entries? *)

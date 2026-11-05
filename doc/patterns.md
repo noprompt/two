@@ -241,6 +241,22 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
 | `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
 
+## Character sets `^ascii`, `^utf8`, …
+
+Built-in sets of one-character strings: `^ascii`, `^latin1`, `^utf8` (every Unicode character) and the ASCII classes `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^space` and `^punct`. They are ordinary sets, so `in(^alpha)` tests or picks one character, `.` takes unions, and inside `^(…)` they describe strings. A listed set equal to one of them prints by its name.
+
+| Program | Answers |
+|---|---|
+| `get in(^digit)` | `"0"`<br>`"1"`<br>`"2"`<br>`"3"`<br>`"4"`<br>`"5"`<br>`"6"`<br>`"7"`<br>`"8"`<br>`"9"` |
+| `get "q" set in(^alpha)` | `"q"` |
+| `get "7" set in(^alpha)` | none |
+| `get "é" set in(^ascii)` | none |
+| `get "é" set in(^utf8)` | `"é"` |
+| `get ^upper . ^lower` | `^alpha` |
+| `get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}` | `^digit` |
+| `get "x_1" set in(^(in(^alpha) . many(in(^alnum . {"_"}))))` | `"x_1"` |
+| `get ^utf8 set {"a"} \. ?/rest get ?/rest` | `^utf8 minus {"a"}` |
+
 ## `many(…)` with `get` and `set`
 
 `get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?/x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?/n ?/n)` binds how many times `q` occurred.

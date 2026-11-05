@@ -33,6 +33,7 @@ type pat =
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * width           (* p^uN, p^iN *)
   | PLang of pat                    (* ^(p): the set of every object p can build *)
+  | PCharset of string              (* ^ascii, ^utf8, ^digit, …: a built-in set of characters *)
   | PRep of pat * pat * pat         (* many(p n m): n to m copies joined by .; the counts are patterns *)
 
 (* The default counts of many(p n m): 0 and the top of u64. *)
@@ -65,6 +66,9 @@ type decl =
   | DComment of string                (* /// text *)
   | DWord of string * body
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
+
+(* The built-in character sets, each a set of one-character strings. *)
+let charset_names = [ "ascii"; "utf8"; "latin1"; "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct" ]
 
 let rep_lo = PNum Z.zero
 let rep_hi = PNum rep_max

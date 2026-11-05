@@ -90,7 +90,7 @@ let rec res_pat ?(inside = false) t m p =
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
   | PChar q -> PChar (res_pat t m q)
   | PIn q -> PIn (res_pat t m q)
-  | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
+  | PNum _ | PStr _ | PVar _ | PType _ | PCharset _ | PNil | PEmpty -> p
 
 (* get many(…) gives each member of the set it describes as an answer:
    it is get in(^(many(…))) (doc/two.md §3.3). *)
