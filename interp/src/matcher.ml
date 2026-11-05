@@ -446,7 +446,7 @@ and m_max key ps v s =
         if reached then
           let lo = fst (Build.discover p) in
           let n = Z.succ (Z.sub v lo) in
-          let k = Hashtbl.hash (key, "max") in
+          let k = Key.child_s key "max" in
           let* i = Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero in
           m key p (Obj.Num (Z.add lo (Prp.permute k n i))) s
         else m key p (Obj.Num v) s
@@ -486,7 +486,7 @@ and m_min key ps v s =
       let n = Z.succ (Z.sub (top p) v) in
       if Z.sign n <= 0 then Seq.empty
       else
-        let k = Hashtbl.hash (key, "min") in
+        let k = Key.child_s key "min" in
         Seq.map (fun i -> Z.add v (Prp.permute k n i))
           (Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero)
     in
@@ -596,7 +596,7 @@ and m_set key op ps w s =
         match qs with
         | [] -> share_disjoint key rests set s
         | q :: qs' ->
-            let* e = candidates (Hashtbl.hash (key, i)) set q s in
+            let* e = candidates (Key.child key 0 i) set q s in
             let* s' = m key q e s in
             pick (i + 1) qs' (Obj.remove e set) s'
       in
@@ -606,7 +606,7 @@ and m_set key op ps w s =
         match qs with
         | [] -> share_union key rests w covered s
         | q :: qs' ->
-            let* e = candidates (Hashtbl.hash (key, i)) w q s in
+            let* e = candidates (Key.child key 0 i) w q s in
             let* s' = m key q e s in
             let covered = if List.exists (Obj.equal e) covered then covered else e :: covered in
             pick (i + 1) qs' covered s'
@@ -689,7 +689,7 @@ and m_rep key p w s =
           let more =
             if pos < len && Z.lt n hi_n then
               let* e = Seq.init (len - pos) (fun d -> pos + d + 1) in
-              let* s' = m (Hashtbl.hash (key, i, e)) q (piece pos e) s in
+              let* s' = m (Key.child key i e) q (piece pos e) s in
               go (i + 1) e s'
             else Seq.empty
           in

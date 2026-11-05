@@ -1335,6 +1335,27 @@ where `s` is the program's seed, α is the choice point's address, and `H` is
 a hash. Using addresses makes the order reproducible: the same seed gives
 the same traversal, independently of the order in which BFS reaches nodes.
 
+**How large the seed is.** The seed bounds what a run can explore, not what
+exists. Every element of a set appears exactly once whatever the seed,
+because each choice point's order is a bijection. But a b-bit seed reaches
+at most 2ᵇ of the orders, and since no run reads all of `^u64` (at 10⁹
+answers a second that takes 585 years), it bounds which prefixes can ever
+be seen. So the seed is any string, and all of it counts:
+
+- The run's key is BLAKE2s-256 (RFC 7693) of the whole seed: 256 bits, so up
+  to 2²⁵⁶ distinct runs.
+- A choice point's key comes from its parent's key and its address. This
+  happens at every step, so it must be cheap and must lose no bits: two
+  different parents give two different children. The address is absorbed
+  with SipHash's round function, which is a bijection on 256 bits.
+- Randomness is drawn from a key with BLAKE2s: the partner offsets and coin
+  keys of swap-or-not (§8.1), and the seed of a Fisher–Yates shuffle.
+
+Covering every order of a large set would take far more: one of the
+(2⁶⁴)! orders of `^u64` needs about 1.2 × 10²¹ bits. What a 256-bit key
+guarantees is that the reachable orders cannot be told apart from random
+ones, as far as BLAKE2s cannot.
+
 ### 7.4 Properties to prove
 
 - **Adequacy.** For every seed, the multiset of emitted answers equals
@@ -1423,7 +1444,10 @@ match.
   ```
 
   Running the rounds in reverse inverts the permutation, which gives `rank`.
-  A Feistel network with cycle-walking is an alternative.
+  A Feistel network with cycle-walking is an alternative. In the
+  interpreter, each round's offset K and its 128-bit coin key are drawn
+  from the choice point's key with BLAKE2s once, and each coin is a keyed
+  64-bit mixer (the MurmurHash3 finalizer) of the pair.
 
 ### 8.2 Building blocks for plans
 

@@ -273,9 +273,9 @@ As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the bo
 | Program | Answers |
 |---|---|
 | `all ( get 1 \| get 2 )` | `1`<br>`2` |
-| `one ( get 1 \| get 2 \| get 3 )` | `1` |
+| `one ( get 1 \| get 2 \| get 3 )` | `2` |
 | `get {1 2 3} one ( set {?/x} \. ?/rest ) get [?/x ?/rest]` | `[1 {2 3}]` |
-| `any ( ( get [1 2] set ?/a . ?/b get ?/a ) \| get :other )` | `pat:other` |
+| `any ( ( get [1 2] set ?/a . ?/b get ?/a ) \| get :other )` | `[1 2]`<br>`[1]`<br>`[]` |
 | `any ( get 1 set 2 \| get 3 )` | `3` |
 | `get {1 2 3 4} exe .sum-once` | `10` |
 

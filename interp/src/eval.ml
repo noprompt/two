@@ -11,7 +11,7 @@ type sub = Matcher.sub
    matcher produces them, which is seeded for large ranges. *)
 let shuffle_limit = 2000
 
-let child key tag j = Hashtbl.hash (key, tag, j)
+let child key tag j = Key.child key tag j
 
 (* Replace each custom variable occurrence by a fresh ? variable, keeping
    the occurrences in left-to-right order (§5.3). *)
@@ -140,7 +140,7 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
           eval prog b w' s' (child key 2 j))
   | Alt (a, b) ->
       let (x, kx), (y, ky) =
-        if key land 1 = 0 then ((a, child key 3 0), (b, child key 3 1))
+        if not (Key.bit key) then ((a, child key 3 0), (b, child key 3 1))
         else ((b, child key 3 1), (a, child key 3 0))
       in
       Stream.mplus (eval prog x w s kx) (lazy (eval prog y w s ky))
@@ -237,7 +237,7 @@ let show c =
    its left arm's threads, and runs only if none of them reached the mark. *)
 type frame = Do of ctl | Restore of sub | Soft_mark of int | One_mark of int
 
-type thread = { frames : frame list; w : Obj.t; s : sub; key : int; owners : int list }
+type thread = { frames : frame list; w : Obj.t; s : sub; key : Key.t; owners : int list }
 type pending = Go of thread | Else of int * thread
 
 let run prog c w s key =

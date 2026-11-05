@@ -1,13 +1,13 @@
 (* two: run a word of a Two program and print its answers.
 
-   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]
+   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats]
    two --fmt FILE...      print the files in the standard layout
    two --check FILE...    report likely mistakes (doc/two.md §5.7)
    two --effects FILE...  print each word's inferred effect *)
 open Twolib
 
 let usage =
-  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
+  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
 
 let read_file f =
   let ic = open_in_bin f in
@@ -17,12 +17,12 @@ let read_file f =
 
 let () =
   let files = ref [] and main = ref None and input = ref "[]" in
-  let seed = ref 0 and first = ref None and quiet = ref false and stats = ref false and fmt = ref false and check = ref false and effects = ref false and cover = ref None in
+  let seed = ref "0" and first = ref None and quiet = ref false and stats = ref false and fmt = ref false and check = ref false and effects = ref false and cover = ref None in
   let rec args = function
     | "--main" :: w :: rest -> main := Some w; args rest
     | "--input" :: p :: rest -> input := p; args rest
     | "--input-file" :: f :: rest -> input := read_file f; args rest
-    | "--seed" :: n :: rest -> seed := int_of_string n; args rest
+    | "--seed" :: n :: rest -> seed := n; args rest
     | "--first" :: n :: rest -> first := Some (int_of_string n); args rest
     | "--quiet" :: rest -> quiet := true; args rest
     | "--no-index" :: rest -> Matcher.use_index := false; args rest
@@ -70,7 +70,7 @@ let () =
                             incr bad;
                             Printf.printf "not covered: %s %s gave %s\n" w (Obj.to_string inp) (Obj.to_string o)
                           end)
-                        (Eval.eval prog (Syntax.Exe word) inp Build.SMap.empty (Hashtbl.hash ("two", 0)))
+                        (Eval.eval prog (Syntax.Exe word) inp Build.SMap.empty (Key.of_seed "0"))
                     with Eval.Runtime _ | Eval.Died _ | Matcher.Flounder _ | Obj.Unsupported _ | Failure _ -> ()))
               (String.split_on_char '\n' (read_file file));
             exit (if !bad = 0 then 0 else 1)
@@ -124,7 +124,7 @@ let () =
     where := "--main";
     let word = Resolve.word tables (Parser.parse_word main) in
     where := "";
-    let key = Hashtbl.hash ("two", !seed) in
+    let key = Key.of_seed !seed in
     if Resolve.is_effect word.name then begin
       (* An effect word as the entry point: its effects are the output. *)
       match Eval.run prog (Syntax.Exe word) input_obj Build.SMap.empty key with

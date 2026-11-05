@@ -24,7 +24,7 @@ cd interp && dune build
 | `--main m.word` | the word to run (required) |
 | `--input PATTERN` | the input object, written as a pattern without variables (default `[]`) |
 | `--input-file FILE` | the same, read from a file (for large inputs) |
-| `--seed N` | the seed; it changes the order of answers, never the answers |
+| `--seed TEXT` | the seed, any string (default `0`); all of it counts, and it changes the order of answers, never the answers |
 | `--first N` | stop after N answers |
 | `--quiet` | don't print answers (for programs that print through `io`) |
 | `--no-index` | turn off set indexing (for comparison; the answers are the same) |

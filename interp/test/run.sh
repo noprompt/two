@@ -86,7 +86,9 @@ check lang-empty     ''                                       --main lang.empty
 check lang-ident     '"snake_case"'                           --main lang.identifier --input '"snake_case"'
 check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
 check die            'die: the config file is missing'        --main lang.die
-check die-value      'die: ["cannot split" [1] [2]]'          --main lang.die-value
+# which of its three messages it dies with depends on the seed (§6)
+got=$(timeout 20 $TWO $FILES --main lang.die-value 2>&1)
+case "$got" in 'die: ["cannot split" [] [1 2]]'|'die: ["cannot split" [1] [2]]'|'die: ["cannot split" [1 2] []]') pass=$((pass+1));; *) fail=$((fail+1)); echo "FAIL die-value: $got";; esac
 check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die-unbuilt
 check die-unreached  '3'                                      --main lang.die-later
 check rep            '{"abcc" "abccc"}'                       --main lang.rep
@@ -103,6 +105,12 @@ check many-each      $'"aa"\n"ab"\n"ba"\n"bb"'               --main lang.unpack-
 check many-unpack-n  '"xxx"'                                  --main lang.unpack-count --input 3
 got=$(timeout 20 $TWO $FILES --main lang.die 2>/dev/null; echo "exit $?")
 if [ "$got" == 'exit 1' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die exit status: $got"; fi
+# the whole seed counts: seeds that differ only in their last character
+long=$(printf 'x%.0s' $(seq 1 200))
+a=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
+b=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}b" | tr '\n' ' ')
+c=$($TWO $FILES --main rand.any-u32 --first 5 --seed "${long}a" | tr '\n' ' ')
+if [ "$a" != "$b" ] && [ "$a" == "$c" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL long seeds: $a / $b / $c"; fi
 # whether a run errs does not depend on the seed, even when answers come first
 errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWO $FILES --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
