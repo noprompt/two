@@ -1364,14 +1364,13 @@ giving 8. The total is 56.
     What follows a `|` runs once per arm's result, so usually the results
     are joined first. Effects are never undone (see below for failing
     arms).
-  - **Resources belong to blocks**: anything opened inside `{ … }` is closed
-    when the block exits, by success or failure.
   - **Testing by swapping `io`**: every effect goes through a named builtin,
     so a run can replace the `io` module with an ordinary Two module that
     reads from fixed values and records writes (effect handlers, at the
     module level). With the seed as scheduler, I/O programs can be tested
     deterministically, concurrency included.
-  - **I/O is built in three layers**, each made only from the one below:
+  - **The base for I/O** is handles, a few primitive builtins, and effect
+    words. Nothing else, until the base has proved itself.
     1. **Names and handles are different things.** `:stdin`, `:stdout`,
        `:stderr` and paths are *names*; only `/io!open` makes *handles*, for
        files and process streams alike (`get [:read :stdin]  exe /io!open`).
@@ -1394,61 +1393,34 @@ giving 8. The total is 56.
 
        The unit is the character, not the line; bytes would be a parallel
        set for binary data. Push back belongs to the underlying stream, so
-       two handles to the same stream (say, `:stdin` opened twice) see the
-       same position and the same pushed-back characters. Write errors often
-       appear only at flush or close, which is why those report errors as
-       data too.
-    3. **Devices are library code**: effectful custom kinds written in Two
-       out of the builtins (`doc/sketches/io.two`). An effectful kind is
-       written `@!kind`, and an instance `@!kind/name`. Its rules are
-       effect words, and it may leave out rules that make no sense (a
-       static error to use them):
-
-       | Kind | `get` | `set` |
-       |---|---|---|
-       | `@!stdin` | the next character; fails at end of input | pushes the character back, so get-then-set leaves it unchanged (a well-behaved kind) |
-       | `@!stdout`, `@!stderr` | no rule | writes the string; the object passes through |
-
-       The standard devices open their own stream in `new`
-       (`get [:read :stdin]  exe /io!open`), so `new @!stdin/in` stays a
-       one-liner. `@!lines` is a layer over a handle it is given, from
-       stdin or from a file alike.
-  - **Whoever opens a handle closes it.** A device that opens a handle in
-    `new` closes it in its `end` rule (the standard devices do; closing a
-    handle to a process stream releases the handle, not the stream). A
-    device that is given a handle, like `@!lines`, never closes it. `end`
-    rules run in reverse order of `new`. A flush or close that fails in an
-    `end` rule is an error, never ignored, because there is no answer for it
-    to come back in; to handle it as data, close explicitly first, and the
-    `end` rule then has nothing left to do.
-  - **`new` is the third verb**: `new`, `set` and `get` are initialize, write
-    and read, the original description of a variable. `new @!k/x` does not
-    match anything: it brings the instance into existence, passing the
-    current object to the kind's `new` rule, which uses it (a handle for
-    `@!lines`) or ignores it (the standard streams). `set` and `get` on an
-    instance that was never initialized are errors, and so is initializing
-    one twice. A kind may also have an **`end` rule**, run when the
-    instance's scope ends.
-  - **Scope**: devices are visible in every block entered while their
-    opening block is running (found while writing `grep.two`: a loop needs
-    fresh `?` variables each iteration, so it is a `{ }` word, which would
-    otherwise lose the device). `?` variables and pure `@k/x` variables
-    still reset at each block.
+       two handles to the same stream see the same position. Write errors
+       often appear only at flush or close, which is why those report errors
+       as data too.
+    3. **Everything else is ordinary words**, written in Two over the
+       primitives and **passing handles in the object**. Reading a line is
+       a library word (`/lines!read`, in `doc/sketches/lines.two`), not a
+       device. Because handles travel in the object, a read loop is an
+       ordinary `{ }` word with fresh `?` variables on every iteration, and
+       no special scoping rule is needed.
+    4. **Whoever opens a handle closes it**, explicitly, with `/io!close`.
+       Closing is never implicit, so a failed close is always an answer that
+       can be handled.
   - **`|` inside an effect word** runs every arm (concurrently, with the
     seed as scheduler). An arm that fails contributes nothing, and the `|`
     fails only if every arm fails, the same as in pure words, so `|` still
     does ordinary case analysis there (found while writing `nl.two`).
     Effects already performed by a failing arm are not undone.
-  - **Devices pass the get/set criterion** because they never see the
-    search: the pure part of a match is decided first, device reads and
-    writes happen before or after it, left to right, and inside an effect
-    word a match must have exactly one answer (or be collapsed with `one`
-    or `every`). A device in an ambiguous position, such as
-    `set @!stdout/out . ?/rest`, is an error the analyzer can catch.
-    Devices other than `@!stdin` are not well-behaved kinds.
-  - `doc/sketches/` has the `io` library and hello, cat, grep, nl and a
-    JSON-RPC (MCP-style) server written this way. The interpreter parses
-    and formats them (`two --fmt`) but does not run them yet.
+  - **Later, maybe: devices.** Conveniences explored and deliberately set
+    aside until the base exists: effectful custom kinds (`@!kind/name`) such
+    as `@!stdin` and `@!stdout`; `new` as a third verb (initialize, beside
+    write and read); an `end` rule run when a variable's scope ends, for
+    closing automatically; and devices staying visible in nested blocks.
+    Devices would pass the get/set criterion (they never see the search:
+    the match is decided first, and in an effect word it must have one
+    answer), but they need more machinery than the base should have.
+  - `doc/sketches/` has hello, cat, grep, nl and a JSON-RPC (MCP-style)
+    server written on the base alone. The interpreter parses and formats
+    them (`two --fmt`) but does not run them yet.
 - **Signed numbers.** JSON-RPC error codes are negative (`-32700`), and
   numbers are only naturals. Signed widths (`^i32`) are the natural next
   step; matching sums on them stays finite only because widths bound them,

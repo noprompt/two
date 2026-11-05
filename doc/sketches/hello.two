@@ -1,5 +1,11 @@
 hello
 {  !main
-   {  new @!stdout/out
-      get "hello, world\n"
-      set @!stdout/out } }
+   {  get [:write :stdout]
+      exe /io!open
+      set [/io:ok ?/out]
+      get [?/out "hello, world\n"]
+      exe /io!write
+      set [/io:ok]
+      get ?/out
+      exe /io!close
+      set [/io:ok] } }

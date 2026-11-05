@@ -3,24 +3,29 @@ grep
    {  set ?/needle
       get [:read :stdin]
       exe /io!open
-      set [/io:ok ?/h]
-      get ?/h
-      new @!lines/in
-      new @!stdout/out
-      get ?/needle
+      set [/io:ok ?/in]
+      get [:write :stdout]
+      exe /io!open
+      set [/io:ok ?/out]
+      get [?/in ?/out ?/needle]
       exe !each-line
-      get ?/h
-      exe /io!close }
+      get ?/in
+      exe /io!close
+      set [/io:ok]
+      get ?/out
+      exe /io!close
+      set [/io:ok] }
 
    !each-line
-   {  set ?/needle
-      (  get @!lines/in
+   {  set [?/in ?/out ?/needle]
+      (  get ?/in
+         exe /lines!read
          set ?/line
          (  one (  get ?/line
                    set ?/before . ?/needle . ?/after )
-            get ?/line
-            set @!stdout/out
+            get [?/out ?/line]
+            exe /lines!write
          ;  nop "no match: skip the line" )
-         get ?/needle
+         get [?/in ?/out ?/needle]
          exe !each-line
       ;  nop "end of input" ) } }

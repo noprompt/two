@@ -1,30 +1,40 @@
 nl
 {  !main
    {  set ?/path
+      get [:write :stdout]
+      exe /io!open
+      set [/io:ok ?/out]
       get [:read ?/path]
       exe /io!open
-      (  set [/io:ok ?/h]
-         get ?/h
-         new @!lines/in
-         new @!stdout/out
-         get 1
+      (  set [/io:ok ?/in]
+         get [?/in ?/out 1]
          exe !number
-         get ?/h
+         get ?/in
          exe /io!close
+         set [/io:ok]
       |  set [/io:error ?/why]
-         new @!stderr/err
-         get "nl: " . ?/why . "\n"
-         set @!stderr/err ) }
+         get [:write :stderr]
+         exe /io!open
+         set [/io:ok ?/err]
+         get [?/err ("nl: " . ?/why . "\n")]
+         exe /lines!write
+         get ?/err
+         exe /io!close
+         set [/io:ok] )
+      get ?/out
+      exe /io!close
+      set [/io:ok] }
 
    !number
-   {  set ?/n
-      (  get @!lines/in
+   {  set [?/in ?/out ?/n]
+      (  get ?/in
+         exe /lines!read
          set ?/line
          get ?/n
          exe /json.encode
          set ?/num
-         get ?/num . "  " . ?/line
-         set @!stdout/out
-         get ?/n + 1
+         get [?/out (?/num . "  " . ?/line)]
+         exe /lines!write
+         get [?/in ?/out (?/n + 1)]
          exe !number
       ;  nop "end of file" ) } }

@@ -1,0 +1,26 @@
+lines
+{  !read
+   {  nop "a handle → its next line, newline included; fails at the end of input"
+      set ?/h
+      get [?/h ""]
+      exe !more }
+
+   !more
+   {  set [?/h ?/acc]
+      get ?/h
+      exe /io!read
+      (  set [/io:ok "\n"]
+         get ?/acc . "\n"
+      |  set [/io:ok ?/c]
+         get {?/c} \. {"\n"}
+         get [?/h (?/acc . ?/c)]
+         exe !more
+      |  set [/io:end]
+         get ?/acc
+         set char(?/first) . ?/rest
+         get ?/acc ) }
+
+   !write
+   {  nop "[handle text] → writes the text, or fails"
+      exe /io!write
+      set [/io:ok] } }

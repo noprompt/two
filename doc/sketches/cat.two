@@ -1,11 +1,28 @@
 cat
 {  !main
-   {  new @!stdin/in
-      new @!stdout/out
-      exe !copy }
+   {  get [:read :stdin]
+      exe /io!open
+      set [/io:ok ?/in]
+      get [:write :stdout]
+      exe /io!open
+      set [/io:ok ?/out]
+      get [?/in ?/out]
+      exe !copy
+      get ?/in
+      exe /io!close
+      set [/io:ok]
+      get ?/out
+      exe /io!close
+      set [/io:ok] }
 
    !copy
-   (  get @!stdin/in
-      set @!stdout/out
-      exe !copy
-   ;  nop "end of input" ) }
+   {  set [?/in ?/out]
+      get ?/in
+      exe /io!read
+      (  set [/io:ok ?/c]
+         get [?/out ?/c]
+         exe /io!write
+         set [/io:ok]
+         get [?/in ?/out]
+         exe !copy
+      |  set [/io:end] ) } }

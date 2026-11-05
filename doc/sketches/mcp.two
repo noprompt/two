@@ -2,21 +2,31 @@ mcp
 {  !main
    {  get [:read :stdin]
       exe /io!open
-      set [/io:ok ?/h]
-      get ?/h
-      new @!lines/in
-      new @!stdout/out
+      set [/io:ok ?/in]
+      get [:write :stdout]
+      exe /io!open
+      set [/io:ok ?/out]
+      get [?/in ?/out]
       exe !serve
-      get ?/h
-      exe /io!close }
+      get ?/in
+      exe /io!close
+      set [/io:ok]
+      get ?/out
+      exe /io!close
+      set [/io:ok] }
 
    !serve
-   (  get @!lines/in
-      (  exe .reply
-         set @!stdout/out
-      ;  nop "a notification: nothing to send" )
-      exe !serve
-   ;  nop "the client closed the connection" )
+   {  set [?/in ?/out]
+      (  get ?/in
+         exe /lines!read
+         (  exe .reply
+            set ?/answer
+            get [?/out ?/answer]
+            exe /lines!write
+         ;  nop "a notification: nothing to send" )
+         get [?/in ?/out]
+         exe !serve
+      ;  nop "the client closed the connection" ) }
 
    .reply
    {  nop "one line of JSON in, one line of JSON out (pure)"
