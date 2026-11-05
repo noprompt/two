@@ -33,18 +33,36 @@ type shape = {
   entry : bool;
   sym : syms;
   handle : bool;
+  chars : (Z.t * Z.t) option;  (* for a string: the range of its code points (None: only "") *)
+  elem : shape option;     (* for a list: the shape of its elements (None: any) *)
 }
 
 let full = (Build.default_lo, Build.default_hi)
-let top = { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true }
-let none = { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false }
+let all_chars = Some (Z.zero, Z.of_int 0x10FFFF)
+
+let top =
+  { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true; chars = all_chars; elem = None }
+
+let none =
+  { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; chars = all_chars; elem = None }
 let only_num lo hi = { none with num = Some (lo, hi) }
 let any_num = only_num (fst full) (snd full)
 let code_point = only_num Z.zero (Z.of_int 0x10FFFF)
 let is_none s = s.num = None && (not s.str) && (not s.list) && (not s.set) && (not s.entry) && s.sym = NoSym && not s.handle
 
-let meet a b =
+let max_elem_depth = 3
+
+let rec cap d s =
+  if d >= max_elem_depth then { s with elem = None }
+  else { s with elem = Option.map (cap (d + 1)) s.elem }
+
+let rec meet a b =
   {
+    chars =
+      (match (a.chars, b.chars) with
+      | Some (l1, h1), Some (l2, h2) when Z.leq (Z.max l1 l2) (Z.min h1 h2) -> Some (Z.max l1 l2, Z.min h1 h2)
+      | _ -> None);
+    elem = (match (a.elem, b.elem) with None, x | x, None -> x | Some x, Some y -> Some (meet x y));
     num =
       (match (a.num, b.num) with
       | Some (l1, h1), Some (l2, h2) ->
@@ -65,8 +83,19 @@ let meet a b =
     handle = a.handle && b.handle;
   }
 
-let join a b =
+let rec join a b =
   {
+    chars =
+      (if not a.str then b.chars
+       else if not b.str then a.chars
+       else
+         match (a.chars, b.chars) with
+         | None, x | x, None -> x
+         | Some (l1, h1), Some (l2, h2) -> Some (Z.min l1 l2, Z.max h1 h2));
+    elem =
+      (if not a.list then b.elem
+       else if not b.list then a.elem
+       else match (a.elem, b.elem) with Some x, Some y -> Some (join x y) | _ -> None);
     num =
       (match (a.num, b.num) with
       | Some (l1, h1), Some (l2, h2) -> Some (Z.min l1 l2, Z.max h1 h2)
@@ -95,7 +124,7 @@ let ladder =
   @ [ full ]
 
 let widen a b =
-  let j = join a b in
+  let j = cap 0 (join a b) in
   match (a.num, b.num, j.num) with
   | Some x, Some y, Some (l, u) when x <> y ->
       let fits (l', u') = Z.leq l' l && Z.leq u u' in
@@ -193,12 +222,38 @@ let rec interval h t =
         | _ -> Some full)
   | _ -> None
 
-let shape_of h t =
+let rec shape_of h t =
   match norm h t with
   | V i -> ( match IMap.find_opt i h with Some (Free s) -> s | _ -> top)
   | (Num _ | Op _) as t -> ( match interval h t with Some (l, u) -> only_num l u | None -> none)
   | Sym s -> { none with sym = Syms (SSet.singleton s) }
-  | Seq (k, _) -> kind_shape k
+  | Seq (KStr, ss) ->
+      (* the code points of the atoms and of the runs *)
+      let chars =
+        List.fold_left
+          (fun acc sg ->
+            let r =
+              match sg with
+              | A a -> ( match interval h a with Some r -> Some r | None -> all_chars)
+              | S v -> (shape_of h (V v)).chars
+            in
+            match (acc, r) with
+            | None, x | x, None -> x
+            | Some (l1, u1), Some (l2, u2) -> Some (Z.min l1 l2, Z.max u1 u2))
+          None (flat h ss)
+      in
+      { none with str = true; chars }
+  | Seq (KList, ss) ->
+      let elem =
+        List.fold_left
+          (fun acc sg ->
+            match (acc, sg) with
+            | None, _ -> None
+            | Some e, A a -> Some (join e (shape_of h a))
+            | Some e, S v -> ( match (shape_of h (V v)).elem with Some e' -> Some (join e e') | None -> None))
+          (Some none) (flat h ss)
+      in
+      cap 0 { none with list = true; elem }
   | Entry _ -> { none with entry = true }
   | SetLit _ -> { none with set = true }
 
@@ -223,9 +278,9 @@ let rec refine h t s =
       else
         let single =
           match s' with
-          | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false }
+          | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ }
             when Z.equal l u -> Some (Num l)
-          | { num = None; str = false; list = false; set = false; entry = false; sym = Syms x; handle = false }
+          | { num = None; str = false; list = false; set = false; entry = false; sym = Syms x; handle = false; _ }
             when SSet.cardinal x = 1 -> Some (Sym (SSet.choose x))
           | _ -> None
         in
@@ -244,6 +299,17 @@ let rec refine h t s =
           | Min, _ ->
               List.fold_left (fun h x -> h >>= fun h -> refine h x (only_num l (snd full))) (Some h) vars
           | _ -> Some h))
+  | Seq (k, ss) ->
+      if not ((k = KStr && s.str) || (k = KList && s.list)) then None
+      else
+        List.fold_left
+          (fun h sg ->
+            h >>= fun h ->
+            match (sg, k) with
+            | A a, KStr -> ( match s.chars with Some (l, u) -> refine h a (only_num l u) | None -> None)
+            | A a, KList -> ( match s.elem with Some e -> refine h a e | None -> Some h)
+            | S v, _ -> refine h (V v) { (kind_shape k) with chars = s.chars; elem = s.elem })
+          (Some h) (flat h ss)
   | t -> if is_none (meet (shape_of h t) s) then None else Some h
 
 let rec unify h a b =
@@ -541,7 +607,7 @@ and am_seq k ps t st =
     | V _ as v ->
         bind
           (fun st ->
-            let st, r = fresh_st st (kind_shape k) in
+            let st, r = fresh_st st (meet (shape_of st.heap v) (kind_shape k)) in
             match r with
             | V j -> List.map (fun st -> ([ S j ], st)) (unify_st st v (Seq (k, [ S j ])))
             | _ -> [])
@@ -562,8 +628,16 @@ and am_seq k ps t st =
     | S v :: r ->
         let rest = if rev then List.rev r else r in
         let empty = bind (fun st -> take rev rest st) (unify_st st (V v) (Seq (k, []))) in
-        let st, a = fresh_st st (atom_shape k) in
-        let st, w = fresh_st st (kind_shape k) in
+        let sv = meet (shape_of st.heap (V v)) (kind_shape k) in
+        let ashape =
+          match k with
+          | KStr -> ( match sv.chars with Some (l, u) -> only_num l u | None -> none)
+          | KList -> ( match sv.elem with Some e -> e | None -> top)
+        in
+        if is_none ashape then empty
+        else
+        let st, a = fresh_st st ashape in
+        let st, w = fresh_st st sv in
         let wj = match w with V j -> j | _ -> assert false in
         let parts = if rev then [ S wj; A a ] else [ A a; S wj ] in
         let nonempty =
@@ -765,6 +839,38 @@ let rec cover_width (l, u) n =
   let w = { signed = Z.lt l Z.zero; bits = n } in
   if in_width w l && in_width w u then w else cover_width (l, u) (n + 1)
 
+(* A pattern, without variables, for a set holding every object of shape s:
+   ^u8 for bytes, {0 1 2} for a few numbers, ^(many(char(in(…)))) for
+   strings, ^(many([in(…)])) for lists. None when no such set can be
+   written (any list, any object, sets of sets). *)
+let rec elem_set s =
+  let num_set (l, u) =
+    if Z.leq (Z.sub u l) (Z.of_int 15) then
+      Some (mk_op Cat (List.map (fun z -> PSet1 (PNum z)) (Obj.zrange l u)))
+    else Some (PType (match width_of (l, u) with Some w -> w | None -> cover_width (l, u) 1))
+  in
+  match s with
+  | { num = Some r; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ } -> num_set r
+  | { str = true; num = None; list = false; set = false; entry = false; sym = NoSym; handle = false; chars; _ } -> (
+      match chars with
+      | None -> Some (PSet1 (PStr [||]))
+      | Some (l, u) ->
+          let one =
+            if Z.leq (Z.sub u l) (Z.of_int 15) && List.for_all (fun z -> Obj.is_char (Z.to_int z)) (Obj.zrange l u) then
+              Some (PIn (mk_op Cat (List.map (fun z -> PSet1 (PStr [| Z.to_int z |])) (Obj.zrange l u))))
+            else if Z.gt u (Z.of_int 255) then Some (PChar (PIn (PType { signed = false; bits = 21 })))
+            else Option.map (fun p -> PChar (PIn p)) (num_set (l, u))
+          in
+          Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PMany p ]))) one)
+  | { list = true; str = false; num = None; set = false; entry = false; sym = NoSym; handle = false; elem; _ } -> (
+      match elem with
+      | None -> None
+      | Some e when is_none e -> Some (PSet1 PNil)
+      | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PMany (PList1 (PIn p)) ]))) (elem_set e))
+  | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
+      Some (mk_op Cat (List.map (fun x -> PSet1 (PSym (sym_ref x))) (SSet.elements xs)))
+  | _ -> None
+
 (* A term as a pattern. A variable's shape is written where it first
    occurs, as the set pattern that matches exactly that shape. *)
 let to_pats h ts =
@@ -779,6 +885,19 @@ let to_pats h ts =
     | Op (_, ts) -> List.iter (mark true) ts
   in
   List.iter (mark false) ts;
+  (* how often each variable occurs: one that occurs once needs no name *)
+  let count = Hashtbl.create 8 in
+  let bump i = Hashtbl.replace count i (1 + try Hashtbl.find count i with Not_found -> 0) in
+  let rec tally t =
+    match norm h t with
+    | V i -> bump i
+    | Num _ | Sym _ -> ()
+    | Seq (_, ss) -> List.iter (function A a -> tally a | S v -> bump v) (flat h ss)
+    | Entry (a, b) -> tally a; tally b
+    | SetLit ts | Op (_, ts) -> List.iter tally ts
+  in
+  List.iter tally ts;
+  let once i = (try Hashtbl.find count i with Not_found -> 0) = 1 in
   let seen = Hashtbl.create 8 in
   let next = ref 0 in
   let name i =
@@ -794,10 +913,10 @@ let to_pats h ts =
   let decorate n s =
     let v = PVar n in
     match s with
-    | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false } -> POp (Cat, [ v; PStr [||] ])
-    | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false } -> POp (Cat, [ v; PNil ])
-    | { set = true; str = false; list = false; entry = false; num = None; sym = NoSym; handle = false } -> POp (Cat, [ v; PEmpty ])
-    | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false } -> (
+    | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PStr [||] ])
+    | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PNil ])
+    | { set = true; str = false; list = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PEmpty ])
+    | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ } -> (
         if Z.equal l Z.zero && Z.equal u (snd full) then POp (Add, [ v; PNum Z.zero ])
         else
           match width_of (l, u) with
@@ -805,12 +924,28 @@ let to_pats h ts =
           | None when Z.equal l Z.zero -> POp (Max, [ v; PNum u ])
           | None when Z.equal u (snd full) && Z.gt l Z.zero -> POp (Min, [ v; PNum l ])
           | None -> PWidth (v, cover_width (l, u) 1))
-    | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false } ->
+    | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
         PIn (mk_op Cat (List.map (fun s -> PSet1 (PSym (sym_ref s))) (SSet.elements xs)))
     | _ -> v
   in
+  (* a string or list variable used once, whose atoms are known, as the
+     set it belongs to: in(^(many(…))) *)
+  let as_lang i =
+    if not (once i) then None
+    else
+      let s = shape_of h (V i) in
+      match s with
+      | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; chars = Some (l, u); _ }
+        when Z.leq u (Z.of_int 255) || Z.leq (Z.sub u l) (Z.of_int 15) ->
+          (* only a narrow alphabet says more than ?/a . "" *)
+          Option.map (fun p -> PIn p) (elem_set s)
+      | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; elem = Some _; _ } ->
+          Option.map (fun p -> PIn p) (elem_set s)
+      | _ -> None
+  in
   let rec go t =
     match norm h t with
+    | V i when as_lang i <> None -> Option.get (as_lang i)
     | V i ->
         let n, first = name i in
         let s = shape_of h (V i) in
@@ -835,6 +970,7 @@ let to_pats h ts =
                   pieces (PStr (Array.of_list run) :: acc) rest'
               | _ -> pieces (PChar (go a) :: acc) rest)
           | A a :: rest -> pieces (PList1 (go a) :: acc) rest
+          | S v :: rest when as_lang v <> None -> pieces (Option.get (as_lang v) :: acc) rest
           | S v :: rest ->
               let n, _ = name v in
               pieces (PVar n :: acc) rest
@@ -901,7 +1037,80 @@ let skeleton e =
 let size e = String.length (show_entry e)
 
 (* b covers a when generalizing the two gives back b *)
-let covers b a = show_entry (merge_entries a b) = show_entry b
+(* Shape containment: every object of shape a has shape b. *)
+let rec sub a b =
+  (match (a.num, b.num) with
+   | None, _ -> true
+   | Some _, None -> false
+   | Some (l1, u1), Some (l2, u2) -> Z.leq l2 l1 && Z.leq u1 u2)
+  && ((not a.str)
+      || b.str
+         && (match (a.chars, b.chars) with
+             | None, _ -> true
+             | Some _, None -> false
+             | Some (l1, u1), Some (l2, u2) -> Z.leq l2 l1 && Z.leq u1 u2))
+  && ((not a.list)
+      || b.list && (match (a.elem, b.elem) with _, None -> true | None, Some _ -> false | Some x, Some y -> sub x y))
+  && ((not a.set) || b.set)
+  && ((not a.entry) || b.entry)
+  && ((not a.handle) || b.handle)
+  && (match (a.sym, b.sym) with
+      | NoSym, _ | _, AnySym -> true
+      | AnySym, _ | Syms _, NoSym -> false
+      | Syms x, Syms y -> SSet.subset x y)
+
+(* Does entry b cover entry a? One-way matching: b's variables match parts
+   of a (a run of a sequence, for a run variable), each part's shape inside
+   the variable's, and a variable used twice matches equal parts. *)
+let covers b a =
+  let rec deep h t =
+    match norm h t with
+    | Seq (k, ss) -> Seq (k, List.map (function A x -> A (deep h x) | S v -> S v) (flat h ss))
+    | Entry (x, y) -> Entry (deep h x, deep h y)
+    | SetLit ts -> SetLit (List.map (deep h) ts)
+    | Op (o, ts) -> Op (o, List.map (deep h) ts)
+    | t -> t
+  in
+  let rec m env pb ta =
+    let pb = norm b.eh pb and ta = norm a.eh ta in
+    match pb with
+    | V i -> (
+        let ta = deep a.eh ta in
+        match List.assoc_opt i env with
+        | Some t -> if t = ta then [ env ] else []
+        | None -> if sub (shape_of a.eh ta) (shape_of b.eh pb) then [ (i, ta) :: env ] else [])
+    | Num x -> ( match ta with Num y when Z.equal x y -> [ env ] | _ -> [])
+    | Sym x -> ( match ta with Sym y when x = y -> [ env ] | _ -> [])
+    | Entry (k, v) -> ( match ta with Entry (k', v') -> List.concat_map (fun env -> m env v v') (m env k k') | _ -> [])
+    | SetLit ps -> (
+        match ta with
+        | SetLit ts when List.length ps = List.length ts ->
+            List.fold_left2 (fun envs p t -> List.concat_map (fun env -> m env p t) envs) [ env ] ps ts
+        | _ -> [])
+    | Op (o, ps) -> (
+        match ta with
+        | Op (o', ts) when o = o' && List.length ps = List.length ts ->
+            List.fold_left2 (fun envs p t -> List.concat_map (fun env -> m env p t) envs) [ env ] ps ts
+        | _ -> [])
+    | Seq (k, ps) -> (
+        match ta with
+        | Seq (k', ts) when k = k' -> segs env k (flat b.eh ps) (flat a.eh ts)
+        | V _ when ps = [] -> []
+        | _ -> [])
+  and segs env k ps ts =
+    match ps with
+    | [] -> if ts = [] then [ env ] else []
+    | A p :: ps' -> ( match ts with A t :: ts' -> List.concat_map (fun env -> segs env k ps' ts') (m env p t) | _ -> [])
+    | S v :: ps' ->
+        (* the run variable takes some prefix of what is left *)
+        List.concat_map
+          (fun n ->
+            let pre = List.filteri (fun i _ -> i < n) ts and post = List.filteri (fun i _ -> i >= n) ts in
+            let piece = match pre with [ S w ] -> V w | _ -> Seq (k, pre) in
+            List.concat_map (fun env -> segs env k ps' post) (m env (V v) piece))
+          (List.init (List.length ts + 1) Fun.id)
+  in
+  m [] (Seq (KList, [ A b.ein; A b.eout ])) (Seq (KList, [ A a.ein; A a.eout ])) <> []
 
 let drop_covered es =
   let arr = Array.of_list es in

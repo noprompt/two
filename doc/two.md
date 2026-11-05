@@ -1052,13 +1052,19 @@ occurrence, as the set pattern that matches exactly that shape: `?/a . ""`
 is a string, `?/a . []` a list, `?/a . {}` a set, `?/a + 0` a number in the
 default range, `max(?/a 9)` at most 9, `min(?/a 10)` at least 10, `?/a^u8` a
 byte, and `in({:x :y})` one of a few symbols. A plain `?/a` is anything.
+When the analysis knows what a string or list is made of, and the variable
+occurs only once (so it needs no name), it is written as the set it belongs
+to, with `^(…)` (§3.3): `in(^("" . many(in({"0" "1" … "9"}))))` is a string
+of digits, `in(^([] . many([in(^u8)])))` a list of bytes.
 
 ```
 list.member   {<[?/a (?/b . [])] ?/a>}
 json.decode   {<(?/a . "") [json:error ?/b ?/c]>
                <(?/a . "") [json:ok ?/b]>}
 json.digits   {<?/a^i7 char(?/a + 48)>
-               <min(?/a 10) (?/b . "")>}
+               <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}
+list.reverse  {<([?/a] . ?/b) (?/c . [?/a])>
+               <[] []>}
 json.number   {<[?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]]>
                <[?/a ?/b (char(?/c^u8) . ?/d) ?/e] [json:error [?/a ?/b] (?/f . "")]>
                …}
@@ -1083,10 +1089,11 @@ word's effect (`two --effects --cover FILE`). Known places where it is
 coarse: custom variables are not modelled (a read is any object), the
 relation between the parts of a `.` split with several open parts is
 dropped, and a variable whose shape mixes kinds prints as a plain `?/a`.
-Once a list's form repeats, its elements' shapes are not tracked; `^(…)`
-(§3.3) can now say "a list of these", as `in(^([] . many([in(S)])))`, but
-the analysis does not produce it yet, and a recursive shape (a JSON value)
-would need named sets (§11).
+Element shapes are tracked one range per string (its code points) and
+one shape per list (its elements), so `"-" . digits` and digits blur into
+one alphabet, and a recursive shape (a JSON value) would need named sets
+(§11). A number that may be anything in the default range prints as
+`^i65`, the smallest width holding both `^i64` and `^u64`.
 
 The effects already find real things: `.digits` accepts numbers down to −48
 (`?/a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;

@@ -292,7 +292,8 @@ check_effect() {   # check_effect WORD EXPECTED
 }
 check_effect list.member  '{<[?/a (?/b . [])] ?/a>}'
 check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
-check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) (?/b . "")>}'
+check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}'
+check_effect pat.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
 check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
 check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
 check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'
