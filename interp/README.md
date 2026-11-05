@@ -32,7 +32,10 @@ cd interp && dune build
 
 `two --fmt FILE…` prints the files in the standard layout (`doc/two.md` §5.5).
 `two --check FILE…` reports likely mistakes (`doc/two.md` §5.7) and exits
-with status 1 if there are any.
+with status 1 if there are any. `two --effects FILE…` prints every word's
+inferred effect, a set of `<In Out>` entries (§5.7); with `--cover FILE`,
+whose lines are `module.word input`, it instead runs each line and reports
+any answer the word's effect does not cover.
 
 Every answer's object is printed on its own line.
 
@@ -59,6 +62,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/prelude.ml` | kinds available everywhere (`@mut`) |
 | `src/format.ml` | the formatter (`--fmt`) |
 | `src/analyze.ml` | the analyzer (`--check`) |
+| `src/effects.ml` | effect inference (`--effects`): abstract interpretation over symbolic terms, fixpoint over words |
 | `src/builtins.ml` | the native `io` module: handles and effect words (`/io!open`, `!read`, `!write`, …, §5.6) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a

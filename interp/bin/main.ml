@@ -2,11 +2,12 @@
 
    two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]
    two --fmt FILE...      print the files in the standard layout
-   two --check FILE...    report likely mistakes (doc/two.md §5.7) *)
+   two --check FILE...    report likely mistakes (doc/two.md §5.7)
+   two --effects FILE...  print each word's inferred effect *)
 open Twolib
 
 let usage =
-  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE...\n       two --check FILE..."
+  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--seed N] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
 
 let read_file f =
   let ic = open_in_bin f in
@@ -16,7 +17,7 @@ let read_file f =
 
 let () =
   let files = ref [] and main = ref None and input = ref "[]" in
-  let seed = ref 0 and first = ref None and quiet = ref false and stats = ref false and fmt = ref false and check = ref false in
+  let seed = ref 0 and first = ref None and quiet = ref false and stats = ref false and fmt = ref false and check = ref false and effects = ref false and cover = ref None in
   let rec args = function
     | "--main" :: w :: rest -> main := Some w; args rest
     | "--input" :: p :: rest -> input := p; args rest
@@ -28,6 +29,8 @@ let () =
     | "--stats" :: rest -> stats := true; args rest
     | "--fmt" :: rest -> fmt := true; args rest
     | "--check" :: rest -> check := true; args rest
+    | "--effects" :: rest -> effects := true; args rest
+    | "--cover" :: f :: rest -> cover := Some f; args rest
     | f :: rest when String.length f > 0 && f.[0] <> '-' -> files := f :: !files; args rest
     | [] -> ()
     | a :: _ -> prerr_endline ("unknown argument " ^ a); prerr_endline usage; exit 2
@@ -37,6 +40,56 @@ let () =
     (try
        List.iter (fun f -> print_string (Format.program (Parser.parse_program (read_file f)))) (List.rev !files)
      with Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "line %d: %s\n" l m; exit 1);
+    exit 0
+  end;
+  if !effects then begin
+    (try
+       let prelude = Parser.parse_program Prelude.source in
+       let decls = List.concat_map (fun f -> Parser.parse_program (read_file f)) (List.rev !files) in
+       let prog, tables = Resolve.program ~prelude decls in
+       let words, settled = Effects.analyze prog in
+       (match !cover with
+        | Some file ->
+            (* check that every answer of each listed run is covered *)
+            let bad = ref 0 in
+            List.iter
+              (fun line ->
+                match String.index_opt line ' ' with
+                | None -> ()
+                | Some i ->
+                    let w = String.sub line 0 i and inp = String.sub line (i + 1) (String.length line - i - 1) in
+                    let word = Resolve.word tables (Parser.parse_word w) in
+                    match Build.build (Resolve.pattern tables (Parser.parse_pattern inp)) Build.SMap.empty with
+                    | None -> () (* an input that is not an object: nothing to check *)
+                    | Some inp ->
+                    let es = try List.assoc (Syntax.word_key word) words with Not_found -> [] in
+                    (try
+                      Stream.iter ~limit:200
+                        (fun (o, _) ->
+                          if not (Effects.covered es inp o) then begin
+                            incr bad;
+                            Printf.printf "not covered: %s %s gave %s\n" w (Obj.to_string inp) (Obj.to_string o)
+                          end)
+                        (Eval.eval prog (Syntax.Exe word) inp Build.SMap.empty (Hashtbl.hash ("two", 0)))
+                    with Eval.Runtime _ | Matcher.Flounder _ | Obj.Unsupported _ | Failure _ -> ()))
+              (String.split_on_char '\n' (read_file file));
+            exit (if !bad = 0 then 0 else 1)
+        | None -> ());
+       let words = List.map (fun (k, es) -> (k, Effects.show_effect es)) words in
+       List.iter
+         (fun (k, es) ->
+           print_endline k;
+           (match es with
+            | [] -> print_endline "    {}"
+            | es ->
+                let n = List.length es in
+                List.iteri (fun i e -> print_endline ((if i = 0 then "    {" else "     ") ^ e ^ (if i = n - 1 then "}" else ""))) es);
+           ())
+         words;
+       if not settled then print_endline "(the analysis did not settle; effects may be incomplete)"
+     with
+     | Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "line %d: %s\n" l m; exit 2
+     | Resolve.Error m -> Printf.eprintf "error: %s\n" m; exit 2);
     exit 0
   end;
   if !check then begin

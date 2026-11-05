@@ -997,6 +997,58 @@ Words written with `( )` run in their caller's scope, so the checks that
 depend on what is bound are skipped inside them; a call to such a word is
 followed into its body instead.
 
+**Effects.** `two --effects FILE…` prints the inferred effect of every
+word, in the spirit of Factor's stack effects but over the one object. The
+effect is a set of entries `<In Out>`: In describes inputs the word accepts
+and Out what it gives back for them. Nothing is declared or annotated;
+effects are traced from the code, which is possible because `get` cannot
+invent values: an object is built from constants, from parts of the input
+bound by `set`, and from native words.
+
+Both sides are patterns, and they share variables, so the relation between
+input and output survives. A variable's shape is written at its first
+occurrence, as the set pattern that matches exactly that shape: `?/a . ""`
+is a string, `?/a . []` a list, `?/a . {}` a set, `?/a + 0` a number in the
+default range, `max(?/a 9)` at most 9, `min(?/a 10)` at least 10, `?/a^u8` a
+byte, and `in({:x :y})` one of a few symbols. A plain `?/a` is anything.
+
+```
+list.member   {<[?/a (?/b . [])] ?/a>}
+json.decode   {<(?/a . "") [json:error ?/b ?/c]>
+               <(?/a . "") [json:ok ?/b]>}
+json.digits   {<?/a^i7 char(?/a + 48)>
+               <min(?/a 10) (?/b . "")>}
+json.number   {<[?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]]>
+               <[?/a ?/b (char(?/c^u8) . ?/d) ?/e] [json:error [?/a ?/b] (?/f . "")]>
+               …}
+mcp.reply     {<(?/a . "") (?/b . "\n")>}
+```
+
+The analysis is an abstract interpretation. A state holds a symbolic term
+for the word's input and one for the current object; `set` unifies its
+pattern into the current term (refining the input as it goes), `get` builds
+a new term, `|` and `;` take both sides, a call applies the callee's
+entries, and a `( )` word is expanded where it is called. Recursion is a
+fixpoint over all words. It terminates because terms are cut off where a
+constructor repeats inside itself (a list whose first element is a list of
+the same form becomes "a list"), number ranges widen along a ladder of
+standard widths, and similar entries are generalized (anti-unification) when
+a word has too many.
+
+The result **over-approximates**: every real answer is covered by an entry,
+but an entry may cover objects the word never gives. The test suite checks
+the first half: every answer of every run it makes is matched against the
+word's effect (`two --effects --cover FILE`). Known places where it is
+coarse: custom variables are not modelled (a read is any object), the
+relation between the parts of a `.` split with several open parts is
+dropped, and a variable whose shape mixes kinds prints as a plain `?/a`.
+Once a list's form repeats, its elements' shapes are not tracked. That
+would need a repetition pattern such as `^([] . many([J]))` (§11).
+
+The effects already find real things: `.digits` accepts numbers down to −48
+(`?/a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;
+only `.encode`'s `set ?/n + 0` keeps negatives away from it.
+
 ---
 
 ## 6. Reference semantics: answers

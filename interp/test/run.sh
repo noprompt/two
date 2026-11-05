@@ -7,8 +7,20 @@ TWO=./_build/default/bin/main.exe
 FILES="../examples/*.two test/doc.two test/effects.two test/signed.two"
 pass=0; fail=0
 
+# Every pure run checked below is also recorded, and at the end each answer
+# must be covered by the word's inferred effect (two --effects).
+COVER=$(mktemp)
+record() {
+  local m="" i="[]"
+  while [ $# -gt 0 ]; do
+    case "$1" in --main) m="$2"; shift;; --input) i="$2"; shift;; esac; shift
+  done
+  case "$m" in *'!'*|'') ;; *) printf '%s %s\n' "$m" "$i" >> "$COVER";; esac
+}
+
 check() {   # check NAME EXPECTED ARGS...
   local name="$1" expected="$2"; shift 2
+  record "$@"
   local got
   got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort)
   local want
@@ -19,6 +31,7 @@ check() {   # check NAME EXPECTED ARGS...
 
 check_count() {   # check_count NAME N ARGS...
   local name="$1" n="$2"; shift 2
+  record "$@"
   local got
   got=$(timeout 20 $TWO $FILES "$@" 2>&1 | sort -u | wc -l)
   if [ "$got" -eq "$n" ]; then pass=$((pass+1)); else
@@ -254,6 +267,25 @@ rm -f "$c"
 
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
+
+# effects: every recorded answer, and every run in test/cover.txt, is covered
+cat test/cover.txt >> "$COVER"
+got=$(timeout 120 $TWO $FILES --effects --cover "$COVER" 2>&1)
+if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
+rm -f "$COVER"
+effects=$(timeout 60 $TWO $FILES --effects 2>&1)
+effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
+check_effect() {   # check_effect WORD EXPECTED
+  local got; got=$(effect_of "$1")
+  if [ "$got" == "$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect $1"; echo "  want: $2"; echo "  got:  $got"; fi
+}
+check_effect list.member  '{<[?/a (?/b . [])] ?/a>}'
+check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
+check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) (?/b . "")>}'
+check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
+check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
+check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'
+if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
