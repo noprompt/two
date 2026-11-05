@@ -117,6 +117,13 @@ for w in order.pairs order.picks; do
   n=$($TWO $FILES --main $w --first 8 | sed 's/^\[\([0-9]*\) .*/\1/' | sort -u | wc -l)
   if [ "$n" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $w: the first 8 answers have $n first elements"; fi
 done
+for t in "order.two 16" "order.three 24" "order.big3 4096"; do
+  set -- $t
+  for sd in 0 1 2 hello; do
+    got=$($TWO $FILES --main $1 --seed $sd | sort | uniq | wc -l)/$($TWO $FILES --main $1 --seed $sd | wc -l)
+    if [ "$got" == "$2/$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $1 seed $sd: distinct/total $got, want $2/$2"; fi
+  done
+done
 got=$($TWO $FILES --main order.holes | sort -n | awk '/^(5|6|8191)$/{bad++} END{print NR, bad+0}')
 if [ "$got" == "8189 0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL order.holes (answers, removed ones): $got"; fi
 # whether a run errs does not depend on the seed, even when answers come first
