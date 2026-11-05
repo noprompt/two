@@ -10,12 +10,18 @@ pass=0; fail=0
 # Every pure run checked below is also recorded, and at the end each answer
 # must be covered by the word's inferred effect (two --effects).
 COVER=$(mktemp)
+# Runs without --first or --seed are also replayed under other seeds and
+# without the index, and must give the same answers (the seed only orders).
+SEEDS=$(mktemp)
 record() {
-  local m="" i="[]"
+  local m="" i="[]" whole=yes
   while [ $# -gt 0 ]; do
-    case "$1" in --main) m="$2"; shift;; --input) i="$2"; shift;; esac; shift
+    case "$1" in --main) m="$2"; shift;; --input) i="$2"; shift;; --first|--seed) whole=no; shift;; esac; shift
   done
-  case "$m" in *'!'*|'') ;; *) printf '%s %s\n' "$m" "$i" >> "$COVER";; esac
+  case "$m" in *'!'*|'') ;; *)
+    printf '%s %s\n' "$m" "$i" >> "$COVER"
+    [ "$whole" = yes ] && printf '%s %s\n' "$m" "$i" >> "$SEEDS";;
+  esac
 }
 
 check() {   # check NAME EXPECTED ARGS...
@@ -284,6 +290,26 @@ cat test/cover.txt >> "$COVER"
 got=$(timeout 120 $TWO $FILES --effects --cover "$COVER" 2>&1)
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"
+
+# the seed only orders (doc/two.md §7.4): every recorded run, every word of
+# the pattern guide, and test/cover.txt give the same multiset of answers
+# under other seeds and without the index. Words that choose with one or
+# any are left out: choosing by the seed is their point (tested above).
+grep -o '^  \.[a-z0-9-]*' ../examples/patterns.two | sed 's/^  \./pat./; s/$/ []/' >> "$SEEDS"
+cat test/cover.txt >> "$SEEDS"
+diffs=""
+while IFS= read -r line; do
+  w=${line%% *}; i=${line#* }
+  case "$w" in pat.one|pat.one-pick|pat.any|pat.any-fallback) continue;; esac
+  base=$(timeout 10 $TWO $FILES --main "$w" --input "$i" 2>&1 | sort | md5sum)
+  for opt in "--seed 1" "--seed 2" "--seed 3" "--seed 12345" "--no-index"; do
+    got=$(timeout 10 $TWO $FILES --main "$w" --input "$i" $opt 2>&1 | sort | md5sum)
+    [ "$got" != "$base" ] && diffs="$diffs
+  $w $i ($opt)"
+  done
+done < "$SEEDS"
+rm -f "$SEEDS"
+if [ -z "$diffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL the seed changed the answers of:$diffs"; fi
 effects=$(timeout 60 $TWO $FILES --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED

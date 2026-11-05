@@ -1247,7 +1247,13 @@ the same traversal, independently of the order in which BFS reaches nodes.
 
 - **Adequacy.** For every seed, the multiset of emitted answers equals
   `Ans(o)(w, σ)`.
-- **The seed only orders.** This follows from adequacy.
+- **The seed only orders.** This follows from adequacy. It is not proven,
+  but it is tested: the test suite replays every run it checks, every word
+  of the pattern guide and the inputs in `interp/test/cover.txt` under
+  several seeds and with the index off, and requires the same multiset of
+  answers each time. Words that choose with `one` or `any` are left out,
+  since choosing by the seed is what they are for; a fold that uses `one`
+  but whose result does not depend on the order (`pat.fold`) stays in.
 - **Fairness.** Every node in `Q` is eventually stepped. Choice points
   release one slot per turn, so even a choice point with 2⁶⁴ slots neither
   blocks the queue nor fills memory. A rejected slot uses up a turn of its
