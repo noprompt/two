@@ -25,7 +25,7 @@ and rx =
   | RAtom of t           (* one atom, any element of this set *)
   | RCat of rx * rx
   | RAlt of rx * rx
-  | RRep of rx * Z.t * Z.t  (* r{n,m}: n to m copies *)
+  | RRep of rx * Z.t * Z.t  (* many(r n m): n to m copies *)
   | RIn of t * rx        (* in(S), with S's words as a language, kept for printing *)
 
 (* A string is a view into an array of code points, so slicing shares
@@ -422,11 +422,11 @@ and rx_string k r =
     | RRep (r, lo, hi) ->
         let inner = rx_string k r in
         let simple = match parts r with [ (RAtom _ | RIn _) ] -> true | ps -> List.for_all (fun r -> single r <> None) ps in
-        (if simple then inner else "(" ^ inner ^ ")")
-        ^ "{"
-        ^ (if Z.equal lo hi then Z.to_string lo
-           else (if Z.equal lo Z.zero then "" else Z.to_string lo) ^ "," ^ if Z.equal hi rep_max then "" else Z.to_string hi)
-        ^ "}"
+        "many("
+        ^ (if simple then inner else "(" ^ inner ^ ")")
+        ^ (if Z.equal hi rep_max then (if Z.equal lo Z.zero then "" else " " ^ Z.to_string lo)
+           else " " ^ Z.to_string lo ^ " " ^ Z.to_string hi)
+        ^ ")"
     | RIn (s, _) -> "in(" ^ to_string s ^ ")"
     | REps -> ( match k with `Str -> "\"\"" | `List -> "[]")
     | RNone -> "in({})"

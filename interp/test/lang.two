@@ -1,18 +1,18 @@
 lang
-{  .list-all     { get in(^("a" . "b"{,})) }
-   .pick-unknown { get ^([in(^u8)]{,})  set {?/x} \. ?/rest  get ?/x }
-   .no-kind      { get ^(in({}){,}) }
+{  .list-all     { get in(^("a" . many("b"))) }
+   .pick-unknown { get ^(many([in(^u8)]))  set {?/x} \. ?/rest  get ?/x }
+   .no-kind      { get ^(many(in({}))) }
    .mixed        { get ^("a" . [1]) }
-   .union-in     { get ^("ab" . "c"{,})  set {"abc"} \. ?/r  get ?/r . {"abc"} }
-   .union-out    { get ^("ab" . "c"{,}) . {"x"} }
-   .empty        { get ^("ab" . "c"{,})  set {} }
-   .identifier   { set in(^("" . char(in({95 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122})){,})) }
+   .union-in     { get ^("ab" . many("c"))  set {"abc"} \. ?/r  get ?/r . {"abc"} }
+   .union-out    { get ^("ab" . many("c")) . {"x"} }
+   .empty        { get ^("ab" . many("c"))  set {} }
+   .identifier   { set in(^("" . many(char(in({95 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122}))))) }
    .die          { die "the config file is missing" }
    .die-value    { get [1 2]  set ?/a . ?/b  die ["cannot split" ?/a ?/b] }
    .die-arm      { get 1 | die "unreachable? no: every arm runs" }
    .die-unbuilt  { die ?/x }
    .die-later    { get [3 1 2]  set [?/x] . ?/r  ( get ?/x  set 1  die "found a 1 first" | get ?/x ) }
-   .rep          { get ^("ab" . "c"{2,3}) }
-   .rep-exact    { get [1 2 3]  set in(^([in(^u8)]{3})) }
-   .rep-lists    { get in(^("a"{,} . "b")) }
+   .rep          { get ^("ab" . many("c" 2 3)) }
+   .rep-exact    { get [1 2 3]  set in(^(many([in(^u8)] 3 3))) }
+   .rep-lists    { get in(^(many("a") . "b")) }
 }

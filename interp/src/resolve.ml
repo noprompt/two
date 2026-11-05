@@ -91,7 +91,7 @@ let rec res_pat ?(inside = false) t m p =
   match p with
   | PLang q -> PLang (deeper ~inside:true t m q)
   | PRep (q, lo, hi) ->
-      if not inside then raise (Error "a repetition p{n,m} is only allowed inside ^(…), where it describes a set");
+      if not inside then raise (Error "many(…) is only allowed inside ^(…) for now, where it describes a set");
       PRep (res_pat t m q, lo, hi)
   | PCustom _ when inside -> raise (Error "^(…) cannot contain a custom variable")
   | PSym r -> PSym (resolve_sym t m r)

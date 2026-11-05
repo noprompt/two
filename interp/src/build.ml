@@ -89,7 +89,7 @@ and build_ width p (s : Obj.t SMap.t) =
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
 
 (* ^(p): the strings or lists p describes, as a regular language. Pieces
-   that are not p{n,m} or in(…) are built as usual, so bound variables
+   that are not many(…) or in(…) are built as usual, so bound variables
    may appear; an unbound one makes the whole pattern undefined. A finite
    language with few members is listed, like a small range. *)
 and lang q s =

@@ -21,10 +21,9 @@ let name_ref sep r =
 
 let quote a = Obj.quote (Obj.str_of_array a)
 
-(* the bounds of p{n,m}, leaving out the defaults *)
-let rep_bounds lo hi =
-  if Z.equal lo hi then Z.to_string lo
-  else (if Z.equal lo Z.zero then "" else Z.to_string lo) ^ "," ^ (if Z.equal hi rep_max then "" else Z.to_string hi)
+(* the counts of many(p n m), leaving out the defaults *)
+let rep_counts lo hi =
+  if Z.equal hi rep_max then if Z.equal lo Z.zero then [] else [ PNum lo ] else [ PNum lo; PNum hi ]
 let width w = (if w.signed then "^i" else "^u") ^ string_of_int w.bits
 
 let rec pat p =
@@ -89,9 +88,7 @@ and atom p =
   | PChar q -> "char(" ^ pat q ^ ")"
   | PIn q -> "in(" ^ pat q ^ ")"
   | PLang q -> "^(" ^ pat q ^ ")"
-  | PRep (q, lo, hi) ->
-      let inner = match q with PNum _ | PStr _ | PVar _ | PSym _ | PNil | PEmpty | PType _ | PChar _ | PIn _ | PLang _ | PList1 _ -> pat q | _ -> "(" ^ pat q ^ ")" in
-      inner ^ "{" ^ rep_bounds lo hi ^ "}"
+  | PRep (q, lo, hi) -> "many(" ^ items (q :: rep_counts lo hi) ^ ")"
   | PSym r -> name_ref ":" r
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x

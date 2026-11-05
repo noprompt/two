@@ -111,7 +111,7 @@ w ∈ Obj  ::=  a
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
   `^(p)` (§3.3) is the other kind: the set of every string or list `p`
-  describes, which can be infinite, such as `^("ab" . "c"{,})`. For these
+  describes, which can be infinite, such as `^("ab" . many("c"))`. For these
   `size` and `unrank` do not exist, so the principle is **every test is
   finite** rather than every set: membership, `S ∖ {w}` and union with
   members it is missing are decided directly, and a step that would have to
@@ -279,12 +279,12 @@ The linear solver (`10 * ?/q + ?/d^u4`) and the factorizations of `*`
 still assume non-negative operands; a signed operand there is matched by
 enumerating its width.
 
-**Sets of strings and lists: `^(…)` and repetition `p{n,m}`.** `^(p)` is the set of
+**Sets of strings and lists: `^(…)` and `many(…)`.** `^(p)` is the set of
 every object `p` can build, where `p` describes strings or lists and may use
-repetition: `q{n,m}` is from n to m copies of `q` joined with `.`, as in
-regular expressions. The bounds default to 0 and the top of `u64`, so
-`q{,}` is any number of copies, `q{2,}` at least two, `q{,3}` at most three
-and `q{3}` exactly three; `{` follows `q` with no space, like a width. It generalizes `^u8`,
+repetition: `many(q n m)` is from n to m copies of `q` joined with `.`, like
+`q{n,m}` in regular expressions. The counts default to 0 and the top of
+`u64`, so `many(q)` is any number of copies, `many(q 2)` at least two,
+`many(q 0 3)` at most three and `many(q 3 3)` exactly three. It generalizes `^u8`,
 the set of all bytes, from widths to patterns. A repetition is allowed only
 inside `^(…)`, because outside it, it would stand for many values (§11).
 Inside, the choices come from repetitions, `in(S)` (one of the
@@ -294,15 +294,15 @@ Everything else is built as usual, so bound variables may appear, and an
 unbound one makes the pattern undefined.
 
 ```
-get ^("ab" . "c"{,})                          the set {"ab" "abc" "abcc" …}
-get ^("ab" . "c"{2,3})                        {"abcc" "abccc"}: finite, so listed
-get "abccc"  set in(^("ab" . "c"{,}))         succeeds: a member
-get [7 200 3]  set in(^([in(^u8)]{,}))        succeeds: a list of bytes
-get [1 2]  set in(^([in(^u8)]{3}))            fails: not three bytes
-get "héllo"  set in(^("" . char(in(^u21)){,}))   succeeds: a string
+get ^("ab" . many("c"))                          the set {"ab" "abc" "abcc" …}
+get ^("ab" . many("c" 2 3))                        {"abcc" "abccc"}: finite, so listed
+get "abccc"  set in(^("ab" . many("c")))         succeeds: a member
+get [7 200 3]  set in(^(many([in(^u8)])))        succeeds: a list of bytes
+get [1 2]  set in(^(many([in(^u8)] 3 3)))            fails: not three bytes
+get "héllo"  set in(^("" . many(char(in(^u21)))))   succeeds: a string
 get ^("a" . in({"b" "c"}))                    {"ab" "ac"}: finite, so listed
-get ^("ab" . "c"{,})  set {"abc"} \. ?/r      ?/r = ^("ab" . "c"{,}) minus {"abc"}
-get in(^("ab" . "c"{,}))                      error: its members cannot be listed
+get ^("ab" . many("c"))  set {"abc"} \. ?/r      ?/r = ^("ab" . many("c")) minus {"abc"}
+get in(^("ab" . many("c")))                      error: its members cannot be listed
 ```
 
 The `"" .` (or `[] .`) says which kind is meant when nothing else does: zero
@@ -311,7 +311,7 @@ sets and numbers. Such a set is a regular language over code points or
 elements, so membership is decided by derivatives, in time linear in the
 length of the string or list. A finite one with at most 4096 members is
 listed, like a small range. Two descriptions are equal when they are the
-same regular expression; `^("x"{,} . "x")` and `^("x" . "x"{,})` are
+same regular expression; `^(many("x") . "x")` and `^("x" . many("x"))` are
 the same set but compare unequal, since deciding equality in general is
 open (§11).
 
@@ -1076,15 +1076,15 @@ default range, `max(?/a 9)` at most 9, `min(?/a 10)` at least 10, `?/a^u8` a
 byte, and `in({:x :y})` one of a few symbols. A plain `?/a` is anything.
 When the analysis knows what a string or list is made of, and the variable
 occurs only once (so it needs no name), it is written as the set it belongs
-to, with `^(…)` (§3.3): `in(^("" . in({"0" "1" … "9"}){,}))` is a string
-of digits, `in(^([] . [in(^u8)]{,}))` a list of bytes.
+to, with `^(…)` (§3.3): `in(^("" . many(in({"0" "1" … "9"}))))` is a string
+of digits, `in(^([] . many([in(^u8)])))` a list of bytes.
 
 ```
 list.member   {<[?/a (?/b . [])] ?/a>}
 json.decode   {<(?/a . "") [json:error ?/b ?/c]>
                <(?/a . "") [json:ok ?/b]>}
 json.digits   {<?/a^i7 char(?/a + 48)>
-               <min(?/a 10) in(^("" . in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}){,}))>}
+               <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}
 list.reverse  {<([?/a] . ?/b) (?/c . [?/a])>
                <[] []>}
 json.number   {<[?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]]>
@@ -1516,11 +1516,11 @@ giving 8. The total is 56.
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
-- **Repetition beyond `^(…)`.** `^(p)` and `p{n,m}` are in the language
-  (§3.3), as described sets: the set is an unlisted object and every test
-  on it is finite. Still open:
-  - `p{n,m}` in an ordinary `set` or `get`: with a finite maximum, `get "ab"{3}`
-    would simply be `"ababab"`. Matching a finite string against a
+- **Repetition beyond `^(…)`.** `^(p)` and `many(p n m)` are in the
+  language (§3.3), as described sets: the set is an unlisted object and
+  every test on it is finite. Still open:
+  - `many(p n m)` in an ordinary `set` or `get`: with a finite maximum,
+    `get many("ab" 3 3)` would simply be `"ababab"`. Matching a finite string against a
     repetition has finitely many answers, provided a repeated pattern can't
     match the empty value over and over; but a variable inside binds once,
     so it would mean "the same piece repeated", and collecting every piece

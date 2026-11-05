@@ -80,7 +80,7 @@ check lang-list-all  'unsupported: listing the members of ^(…), which has infi
 check lang-pick      'unsupported: listing the members of ^(…), which has infinitely many' --main lang.pick-unknown
 check lang-no-kind   'unsupported: ^(…) must show whether it describes strings or lists: begin it with "" . or [] .' --main lang.no-kind
 check lang-mixed     'unsupported: ^(…) mixes strings and lists' --main lang.mixed
-check lang-union-in  '^("ab" . "c"{,})'                    --main lang.union-in
+check lang-union-in  '^("ab" . many("c"))'                 --main lang.union-in
 check lang-union-out 'unsupported: union of ^(…) with objects outside it' --main lang.union-out
 check lang-empty     ''                                       --main lang.empty
 check lang-ident     '"snake_case"'                           --main lang.identifier --input '"snake_case"'
@@ -104,7 +104,7 @@ got=$($TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
 got=$(timeout 20 $TWO test/rep-outside.two --main bad.x 2>&1)
-if [ "$got" == 'error: a repetition p{n,m} is only allowed inside ^(…), where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL rep-outside: $got"; fi
+if [ "$got" == 'error: many(…) is only allowed inside ^(…) for now, where it describes a set' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL rep-outside: $got"; fi
 check json-colon     '[json:error [1 6] "expected :"]'         --main json.decode --input '"{\"a\" 1}"'
 check json-key       '[json:error [1 2] "expected a string key"]' --main json.decode --input '"{1: 2}"'
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
@@ -339,8 +339,8 @@ check_effect() {   # check_effect WORD EXPECTED
 }
 check_effect list.member  '{<[?/a (?/b . [])] ?/a>}'
 check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
-check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}){,}))>}'
-check_effect pat.set-set  '{<?/a in(^([] . [in({1 2})]{,}))>}'
+check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}'
+check_effect pat.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
 check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
 check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
 check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'

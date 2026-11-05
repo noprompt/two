@@ -60,19 +60,6 @@ and prim s =
   let b = base s in
   match (peek s).tok with
   | TYPE (signed, bits) when not (peek s).ws -> advance s; PWidth (b, { signed; bits })
-  | LBRACE when not (peek s).ws ->
-      (* p{n,m}, p{n,}, p{,m}, p{n}, p{,}: a repetition *)
-      advance s;
-      let num () = match (peek s).tok with NUM n -> advance s; Some n | _ -> None in
-      let lo = num () in
-      let lo, hi =
-        match (peek s).tok with
-        | COMMA -> advance s; let hi = num () in (Option.value lo ~default:Z.zero, Option.value hi ~default:rep_max)
-        | _ -> (match lo with Some n -> (n, n) | None -> fail s "a repetition is p{n,m}, p{n,}, p{,m}, p{n} or p{,}")
-      in
-      expect s RBRACE "} (a repetition is p{n,m})";
-      if Z.lt lo Z.zero || Z.gt lo hi || Z.gt hi rep_max then fail s "a repetition p{n,m} needs 0 ≤ n ≤ m ≤ the top of u64";
-      PRep (b, lo, hi)
   | _ -> b
 
 and base s =
@@ -118,7 +105,21 @@ and base s =
       let ps = items s RPAREN in
       advance s;
       match ps with [] -> fail s "^( needs a pattern" | [ p ] -> PLang p | ps -> PLang (mk_op Cat ps))
-  | FUNC "many" -> fail s "many( is written p{,} (or p{n,m} for n to m copies)"
+  | FUNC "many" -> (
+      (* many(p), many(p n), many(p n m): n to m copies of p, joined by . *)
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      let bound = function PNum n -> n | _ -> fail s "the counts of many( are numbers: many(p n m)" in
+      let p, lo, hi =
+        match ps with
+        | [ p ] -> (p, Z.zero, rep_max)
+        | [ p; n ] -> (p, bound n, rep_max)
+        | [ p; n; m ] -> (p, bound n, bound m)
+        | _ -> fail s "many( takes a pattern and up to two counts: many(p n m)"
+      in
+      if Z.lt lo Z.zero || Z.gt lo hi || Z.gt hi rep_max then fail s "many(p n m) needs 0 ≤ n ≤ m ≤ the top of u64";
+      PRep (p, lo, hi))
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
       advance s;

@@ -221,25 +221,25 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get 0 set ?/n^i64 + 5 get ?/n` | `-5` |
 | `get -6 set 2 * ?/x^i8 get ?/x` | `-3` |
 
-## Sets of strings and lists `^(…)` and repetition `p{n,m}`
+## Sets of strings and lists `^(…)` and `many(…)`
 
-`^(p)` is the set of every string or list `p` describes, and `q{n,m}` is from n to m copies of `q` joined with `.`, as in regular expressions; the bounds default to 0 and the top of `u64`, so `q{,}` is any number of copies and `q{3}` exactly three. A repetition is only allowed inside `^(…)`. Such a set may be infinite, but every test on it is finite: membership (`in(…)`, or picking a known element with `\.`) is decided directly, while listing its members stops the program with an error. A finite one with few members is listed, like a small range. Bound variables may appear inside, and two descriptions are equal when they are written the same way (deciding equality in general is open).
+`^(p)` is the set of every string or list `p` describes, and `many(q n m)` is from n to m copies of `q` joined with `.`, like `q{n,m}` in regular expressions; the counts default to 0 and the top of `u64`, so `many(q)` is any number of copies and `many(q 3 3)` exactly three. A repetition is only allowed inside `^(…)`. Such a set may be infinite, but every test on it is finite: membership (`in(…)`, or picking a known element with `\.`) is decided directly, while listing its members stops the program with an error. A finite one with few members is listed, like a small range. Bound variables may appear inside, and two descriptions are equal when they are written the same way (deciding equality in general is open).
 
 | Program | Answers |
 |---|---|
-| `get ^("ab" . "c"{,})` | `^("ab" . "c"{,})` |
-| `get ^("ab" . "c"{2,3})` | `{"abcc" "abccc"}` |
-| `get "abccc" set in(^("ab" . "c"{,}))` | `"abccc"` |
-| `get [1 2] set in(^([in(^u8)]{3}))` | none |
-| `get "abcd" set in(^("ab" . "c"{,}))` | none |
+| `get ^("ab" . many("c"))` | `^("ab" . many("c"))` |
+| `get ^("ab" . many("c" 2 3))` | `{"abcc" "abccc"}` |
+| `get "abccc" set in(^("ab" . many("c")))` | `"abccc"` |
+| `get [1 2] set in(^(many([in(^u8)] 3 3)))` | none |
+| `get "abcd" set in(^("ab" . many("c")))` | none |
 | `get ^("a" . in({"b" "c"}) . "!")` | `{"ab!" "ac!"}` |
-| `get ^("ab" . "c"{,}) set {"abc"} \. ?/rest get ?/rest` | `^("ab" . "c"{,}) minus {"abc"}` |
-| `get [1 2 3 2 3] set in(^([1] . [2 3]{,}))` | `[1 2 3 2 3]` |
-| `get [7 200 3] set in(^([in(^u8)]{,}))` | `[7 200 3]` |
-| `get [7 300 3] set in(^([in(^u8)]{,}))` | none |
-| `get "héllo" set in(^("" . char(in(^u21)){,}))` | `"héllo"` |
-| `get "ab" set ?/w get ^(?/w . ?/w{,})` | `^("ab" . "ab"{,})` |
-| `get ^("x" . "x"{,}) set ^("x"{,} . "x")` | none |
+| `get ^("ab" . many("c")) set {"abc"} \. ?/rest get ?/rest` | `^("ab" . many("c")) minus {"abc"}` |
+| `get [1 2 3 2 3] set in(^([1] . many([2 3])))` | `[1 2 3 2 3]` |
+| `get [7 200 3] set in(^(many([in(^u8)])))` | `[7 200 3]` |
+| `get [7 300 3] set in(^(many([in(^u8)])))` | none |
+| `get "héllo" set in(^("" . many(char(in(^u21)))))` | `"héllo"` |
+| `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
+| `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
 
 ## Testing elements with `max(…)`
 
