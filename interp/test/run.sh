@@ -411,6 +411,20 @@ check vec-not-list   ''                                       --main vectors.par
 got=$($TWO test/vectors.two --main .add --input '(1 2 3)' 2>&1)
 if [ "$got" == "--input:1: ( ) holds one pattern (grouping) or two (an entry, (key value)); use <…> for a vector or […] for a list" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL three in parentheses: $got"; fi
 
+# std/vec
+vw() { $TWO test/vec-words.two --main ".$1" --input "$2" 2>&1 | tr '\n' ' ' | sed 's/ $//'; }
+for t in "size|<1 2 3>|3" "at|[<5 6 7> 1]|6" "at|[<5 6 7> 3]|" "with|[<5 6 7> 0 9]|<9 6 7>" "dot|[<1 2 3> <4 5 6>]|32" "dot|[<1 2> <4 5 6>]|" \
+         "cross|[<1 0 0> <0 1 0>]|<0 0 1>" "matmul|[<<1 2> <3 4>> <<5 6> <7 8>>]|<<19 22> <43 50>>" "matmul|[<<1 2> <3 4>> <1 1>]|<3 7>" \
+         "matmul|[<<1 2 3>> <<1 2>>]|" "transpose|<<1 2 3> <4 5 6>>|<<1 4> <2 5> <3 6>>" "zeros|3|<0 0 0>" "identity|2|<<1 0> <0 1>>" \
+         "from|[1 2 3]|<1 2 3>" "list|<1 2 3>|[1 2 3]" "rotate|<3 4>|<-4 3>" "norm2|<3 4>|25" "dot|[<9223372036854775807 2> <9223372036854775807 2>]|"; do
+  IFS='|' read -r w i want <<< "$t"
+  got=$(vw "$w" "$i")
+  if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL std/vec.$w $i: want '$want' got '$got'"; fi
+done
+
+got=$($TWO test/vec-no-req.two --main .x 2>&1)
+if [ "$got" == "error: module vec-no-req uses std/vec without requiring it: add req std/vec" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL std/vec without req: $got"; fi
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
@@ -465,6 +479,10 @@ check_effect patterns.set-set  '{(?/a in(^([] . many([in({1 2})]))))}'
 check_effect json.negate  '{([json:error ?/a ?/b] [json:error ?/a ?/b]) ([json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b])}'
 check_effect mcp.reply    '{((?/a . "") (?/b . "\n"))}'
 check_effect db.staff     '{(?/a ["ada" db:math]) (?/a ["grace" db:navy])}'
+check_effect json.decoded-value '{((?/a . "") in(json^value))}'
+effects_t=$(timeout 60 $TWO --root test test/vectors.two --effects 2>&1)
+got=$(echo "$effects_t" | awk '$0 == "vectors.parts" {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//')
+if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
 echo "$pass passed, $fail failed"

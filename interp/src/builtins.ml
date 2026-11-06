@@ -202,4 +202,87 @@ let all =
     native "!print" (fun o -> print_endline (Obj.to_string o); [ o ]);
   ]
 
+(* The std/vec module (doc/two.md §2): vector and matrix operations that
+   are words, not operators, because their inverses are not finite in any
+   useful sense. They are pure: a wrong shape or size, an index out of
+   range, or a result outside the 64-bit default range gives no answer. *)
+let vec_words =
+  let fits z = Z.leq Build.default_lo z && Z.leq z Build.default_hi in
+  let num z = if fits z then Some (Obj.Num z) else None in
+  let nums a = if Array.for_all (function Obj.Num _ -> true | _ -> false) a then Some (Array.map (function Obj.Num z -> z | _ -> Z.zero) a) else None in
+  let ( let* ) = Option.bind in
+  let all xs = if List.mem None xs then None else Some (List.map Option.get xs) in
+  let dot a b =
+    let* a = nums a in
+    let* b = nums b in
+    if Array.length a <> Array.length b then None
+    else num (Array.fold_left Z.add Z.zero (Array.map2 Z.mul a b))
+  in
+  (* a matrix: a vector of row vectors of one size *)
+  let rows m =
+    match m with
+    | Obj.Vec rs when Array.length rs > 0 && Array.for_all (function Obj.Vec _ -> true | _ -> false) rs ->
+        let rs = Array.map (function Obj.Vec r -> r | _ -> [||]) rs in
+        let w = Array.length rs.(0) in
+        if Array.for_all (fun r -> Array.length r = w) rs then Some rs else None
+    | _ -> None
+  in
+  let transpose rs =
+    let w = Array.length rs.(0) in
+    Array.init w (fun j -> Array.map (fun r -> r.(j)) rs)
+  in
+  let vec a = Obj.Vec a in
+  let one f o = match f o with Some v -> [ v ] | None -> [] in
+  let small z = Z.fits_int z && Z.geq z Z.zero && Z.leq z (Z.of_int 1_000_000) in
+  let word name f = { path = [ "std"; "vec" ]; name; run = one f } in
+  [
+    word "size" (function Obj.Vec a -> Some (Obj.Num (Z.of_int (Array.length a))) | _ -> None);
+    word "at" (function
+      | Obj.List [ Obj.Vec a; Obj.Num i ] when Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < Array.length a -> Some a.(Z.to_int i)
+      | _ -> None);
+    word "with" (function
+      | Obj.List [ Obj.Vec a; Obj.Num i; x ] when Z.fits_int i && Z.to_int i >= 0 && Z.to_int i < Array.length a ->
+          let b = Array.copy a in
+          b.(Z.to_int i) <- x;
+          Some (vec b)
+      | _ -> None);
+    word "dot" (function Obj.List [ Obj.Vec a; Obj.Vec b ] -> dot a b | _ -> None);
+    word "cross" (function
+      | Obj.List [ Obj.Vec a; Obj.Vec b ] when Array.length a = 3 && Array.length b = 3 -> (
+          let* a = nums a in
+          let* b = nums b in
+          let c i j k l = Z.sub (Z.mul a.(i) b.(j)) (Z.mul a.(k) b.(l)) in
+          match all [ num (c 1 2 2 1); num (c 2 0 0 2); num (c 0 1 1 0) ] with Some cs -> Some (vec (Array.of_list cs)) | None -> None)
+      | _ -> None);
+    word "matmul" (function
+      | Obj.List [ a; b ] -> (
+          let* ra = rows a in
+          match rows b with
+          | Some rb when Array.length ra.(0) = Array.length rb ->
+              let cols = transpose rb in
+              let out = Array.map (fun r -> all (Array.to_list (Array.map (fun c -> dot r c) cols))) ra in
+              if Array.exists Option.is_none out then None
+              else Some (vec (Array.map (fun r -> vec (Array.of_list (Option.get r))) out))
+          | Some _ -> None
+          | None -> (
+              (* a matrix times a vector *)
+              match b with
+              | Obj.Vec v when Array.length ra.(0) = Array.length v ->
+                  let* out = all (Array.to_list (Array.map (fun r -> dot r v) ra)) in
+                  Some (vec (Array.of_list out))
+              | _ -> None))
+      | _ -> None);
+    word "transpose" (fun m -> let* rs = rows m in Some (vec (Array.map vec (transpose rs))));
+    word "zeros" (function Obj.Num n when small n -> Some (vec (Array.make (Z.to_int n) (Obj.Num Z.zero))) | _ -> None);
+    word "identity" (function
+      | Obj.Num n when small n && Z.gt n Z.zero ->
+          let n = Z.to_int n in
+          Some (vec (Array.init n (fun i -> vec (Array.init n (fun j -> Obj.Num (if i = j then Z.one else Z.zero))))))
+      | _ -> None);
+    word "from" (function Obj.List xs -> Some (vec (Array.of_list xs)) | _ -> None);
+    word "list" (function Obj.Vec a -> Some (Obj.List (Array.to_list a)) | _ -> None);
+  ]
+
+let all = all @ vec_words
+
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

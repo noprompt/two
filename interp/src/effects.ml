@@ -34,6 +34,7 @@ type shape = {
   sym : syms;
   handle : bool;
   vec : bool;
+  member : string list;    (* declared sets it is known to belong to (set in(^s)) *)
   chars : (Z.t * Z.t) option;  (* for a string: the range of its code points (None: only "") *)
   elem : shape option;     (* for a list: the shape of its elements (None: any) *)
 }
@@ -42,10 +43,10 @@ let full = (Build.default_lo, Build.default_hi)
 let all_chars = Some (Z.zero, Z.of_int 0x10FFFF)
 
 let top =
-  { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true; vec = true; chars = all_chars; elem = None }
+  { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true; vec = true; member = []; chars = all_chars; elem = None }
 
 let none =
-  { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; chars = all_chars; elem = None }
+  { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; member = []; chars = all_chars; elem = None }
 let only_num lo hi = { none with num = Some (lo, hi) }
 let any_num = only_num (fst full) (snd full)
 let code_point = only_num Z.zero (Z.of_int 0x10FFFF)
@@ -83,6 +84,7 @@ let rec meet a b =
           if SSet.is_empty z then NoSym else Syms z);
     handle = a.handle && b.handle;
     vec = a.vec && b.vec;
+    member = List.sort_uniq compare (a.member @ b.member);
   }
 
 let rec join a b =
@@ -115,6 +117,7 @@ let rec join a b =
           if SSet.cardinal z > 8 then AnySym else Syms z);
     handle = a.handle || b.handle;
     vec = a.vec || b.vec;
+    member = List.filter (fun m -> List.mem m b.member) a.member;
   }
 
 (* Widening with thresholds: a range that grows jumps to the next standard
@@ -145,6 +148,7 @@ type term =
   | Seq of kind * seg list       (* a string (atoms are code points) or a list *)
   | Entry of term * term
   | SetLit of term list          (* a set with these elements, which may coincide *)
+  | Vt of term list              (* a vector with these components *)
   | Op of op * term list         (* Add, Mul, Max or Min, not all constant *)
 
 and seg = A of term | S of int   (* one atom, or a variable for a run of atoms *)
@@ -259,6 +263,7 @@ let rec shape_of h t =
       cap 0 { none with list = true; elem }
   | Entry _ -> { none with entry = true }
   | SetLit _ -> { none with set = true }
+  | Vt _ -> { none with vec = true }
 
 let rec occurs h i t =
   match norm h t with
@@ -266,7 +271,7 @@ let rec occurs h i t =
   | Num _ | Sym _ -> false
   | Seq (_, ss) -> List.exists (function A a -> occurs h i a | S v -> v = i) ss
   | Entry (a, b) -> occurs h i a || occurs h i b
-  | SetLit ts | Op (_, ts) -> List.exists (occurs h i) ts
+  | SetLit ts | Vt ts | Op (_, ts) -> List.exists (occurs h i) ts
 
 let ( >>= ) o f = match o with None -> None | Some x -> f x
 
@@ -341,6 +346,9 @@ let rec unify h a b =
   | Entry (k1, v1), Entry (k2, v2) -> unify h k1 k2 >>= fun h -> unify h v1 v2
   | SetLit [], SetLit (_ :: _) | SetLit (_ :: _), SetLit [] -> None
   | SetLit _, SetLit _ -> Some h
+  | Vt xs, Vt ys ->
+      if List.length xs <> List.length ys then None
+      else List.fold_left2 (fun h x y -> h >>= fun h -> unify h x y) (Some h) xs ys
   | Seq (k1, s1), Seq (k2, s2) -> if k1 <> k2 then None else unify_segs h k1 s1 s2
   | Num z, (Op _ as o) | (Op _ as o), Num z -> refine h o (only_num z z)
   | Op _, Op _ -> ( match interval h b with Some (l, u) -> refine h a (only_num l u) | None -> Some h)
@@ -419,6 +427,7 @@ let tkind h t =
   | Seq (KList, _) -> Some `List
   | Num _ | Op _ -> Some `Num
   | SetLit _ -> Some `Set
+  | Vt _ -> Some `Vec
   | V _ as v -> (
       match shape_of h v with
       | { str = true; list = false; set = false; num = None; vec = false; _ } -> Some `Str
@@ -457,9 +466,12 @@ let rec build p st : (term * st) list =
       bind (fun (ta, st) -> List.map (fun (tb, st) -> (Entry (ta, tb), st)) (build b st)) (build a st)
   | PType _ | PLang _ | PSetRef _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
   | PVec ps ->
-      (* the components are built for their constraints; the vector itself is not tracked *)
-      let sts = List.fold_left (fun sts q -> bind (fun st -> List.map snd (build q st)) sts) [ st ] ps in
-      List.map (fun st -> let st, v = fresh_st st { none with vec = true } in (v, st)) sts
+      let rec all ps st =
+        match ps with
+        | [] -> [ ([], st) ]
+        | q :: rest -> bind (fun (t, st) -> List.map (fun (ts, st) -> (t :: ts, st)) (all rest st)) (build q st)
+      in
+      List.map (fun (ts, st) -> (Vt ts, st)) (all ps st)
   | PRep _ -> []
   | PWidth (q, w) ->
       bind (fun (t, st) -> List.map (fun st -> (t, st)) (refine_st st t (only_num (width_lo w) (width_hi w)))) (build q st)
@@ -483,11 +495,31 @@ and combine_terms op pk ts st =
   | Add | Mul | Max | Min ->
       let sts = List.fold_left (fun sts t -> bind (fun st -> refine_st st t any_num) sts) [ st ] ts in
       let numeric = List.map (fun st -> (norm st.heap (Op (op, ts)), st)) sts in
-      (* + and * of vectors give a vector *)
+      (* + and * of vectors give a vector: component by component when the
+         vectors are known terms, otherwise some vector *)
+      let vts = List.map (fun t -> match norm st.heap t with Vt cs -> Some cs | _ -> None) ts in
       let vector =
-        if (op = Add || op = Mul) && List.exists (fun t -> (shape_of st.heap t).vec) ts then
-          let st, v = fresh_st st { none with vec = true } in [ (v, st) ]
-        else []
+        match (op, List.filter_map Fun.id vts) with
+        | Add, (cs :: _ as all) when List.for_all Option.is_some vts && List.for_all (fun c -> List.length c = List.length cs) all ->
+            let comps = List.init (List.length cs) (fun j -> Op (Add, List.map (fun c -> List.nth c j) all)) in
+            let rec go comps st =
+              match comps with
+              | [] -> [ ([], st) ]
+              | c :: rest -> bind (fun (t, st) -> List.map (fun (r, st) -> (t :: r, st)) (go rest st)) (combine_terms Add None (match c with Op (_, xs) -> xs | x -> [ x ]) st)
+            in
+            List.map (fun (r, st) -> (Vt r, st)) (go comps st)
+        | Mul, [ cs ] when List.length (List.filter Option.is_some vts) = 1 ->
+            let scalars = List.filteri (fun i _ -> List.nth vts i = None) ts in
+            let rec go comps st =
+              match comps with
+              | [] -> [ ([], st) ]
+              | c :: rest -> bind (fun (t, st) -> List.map (fun (r, st) -> (t :: r, st)) (go rest st)) (combine_terms Mul None (scalars @ [ c ]) st)
+            in
+            List.map (fun (r, st) -> (Vt r, st)) (go cs st)
+        | _ ->
+            if (op = Add || op = Mul) && List.exists (fun t -> (shape_of st.heap t).vec) ts then
+              let st, v = fresh_st st { none with vec = true } in [ (v, st) ]
+            else []
       in
       numeric @ vector
   | Cat | Disj -> (
@@ -506,7 +538,7 @@ and combine_terms op pk ts st =
           in
           List.map (fun (ss, st) -> (norm st.heap (Seq (k, ss)), st)) (segs st ts)
       | Some `Num -> combine_terms Add None ts st
-      | Some `Vec -> let st, v = fresh_st st { none with vec = true } in [ (v, st) ]
+      | Some `Vec -> combine_terms Add None ts st
       | Some `Set ->
           let lits = List.map (fun t -> match norm st.heap t with SetLit es -> Some es | _ -> None) ts in
           if List.mem None lits then let st, v = fresh_st st { none with set = true } in [ (v, st) ]
@@ -524,10 +556,17 @@ and am p t st : st list =
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
   | PType _ | PLang _ | PSetRef _ -> refine_st st t { none with set = true }
-  | PVec ps ->
-      bind
-        (fun st -> List.fold_left (fun sts q -> bind (fun st -> let st, c = fresh_st st top in am q c st) sts) [ st ] ps)
-        (refine_st st t { none with vec = true })
+  | PVec ps -> (
+      let each st cs = List.fold_left2 (fun sts q c -> bind (am q c) sts) [ st ] ps cs in
+      match norm st.heap t with
+      | Vt cs -> if List.length cs = List.length ps then each st cs else []
+      | V _ as v ->
+          bind
+            (fun st ->
+              let st, cs = List.fold_left (fun (st, cs) _ -> let st, c = fresh_st st top in (st, cs @ [ c ])) (st, []) ps in
+              bind (fun st -> each st cs) (unify_st st v (Vt cs)))
+            (refine_st st v { none with vec = true })
+      | _ -> [])
   | PRep (q, lo, hi) ->
       (* each piece is a string or list like the whole; the counts are numbers *)
       bind
@@ -550,6 +589,9 @@ and am p t st : st list =
               bind (fun st -> bind (am vp b) (am kp a st)) (unify_st st v (Entry (a, b))))
             (refine_st st v { none with entry = true })
       | _ -> [])
+  | PIn (PSetRef r) when char_range (PSetRef r) = None && Obj.builtin_set (set_key r) = None ->
+      (* a declared set: remember that the object belongs to it *)
+      refine_st st t { top with member = [ set_key r ] }
   | PIn s when char_range s <> None ->
       (* a character from a known set: a string whose code points lie in its range *)
       let lo, hi = Option.get (char_range s) in
@@ -828,6 +870,9 @@ let copier ?(trunc = false) src =
     | SetLit ts ->
         let h, ts = List.fold_left (fun (h, acc) t -> let h, t = go (signature t :: d) h t in (h, acc @ [ t ])) (h, []) ts in
         (h, SetLit ts)
+    | Vt ts ->
+        let h, ts = List.fold_left (fun (h, acc) t -> let h, t = go (signature t :: d) h t in (h, acc @ [ t ])) (h, []) ts in
+        (h, Vt ts)
     | Op (o, ts) ->
         let h, ts = List.fold_left (fun (h, acc) t -> let h, t = go (signature t :: d) h t in (h, acc @ [ t ])) (h, []) ts in
         (h, norm h (Op (o, ts)))
@@ -865,6 +910,7 @@ let lgg h1 ts1 h2 ts2 =
           | Sym x, Sym y when x = y -> a
           | Entry (k1, v1), Entry (k2, v2) -> Entry (g k1 k2, g v1 v2)
           | SetLit l1, SetLit l2 when List.length l1 = List.length l2 -> SetLit (List.map2 g l1 l2)
+          | Vt l1, Vt l2 when List.length l1 = List.length l2 -> Vt (List.map2 g l1 l2)
           | Seq (_, s1), Seq (_, s2)
             when List.for_all (function A x -> (match norm h1 x with Num _ -> true | _ -> false) | S _ -> false) s1
                  && List.for_all (function A x -> (match norm h2 x with Num _ -> true | _ -> false) | S _ -> false) s2 ->
@@ -963,7 +1009,7 @@ let to_pats h ts =
     | Num _ | Sym _ -> ()
     | Seq (_, ss) -> List.iter (function A a -> mark false a | S _ -> ()) ss
     | Entry (a, b) -> mark false a; mark false b
-    | SetLit ts -> List.iter (mark false) ts
+    | SetLit ts | Vt ts -> List.iter (mark false) ts
     | Op (_, ts) -> List.iter (mark true) ts
   in
   List.iter (mark false) ts;
@@ -976,7 +1022,7 @@ let to_pats h ts =
     | Num _ | Sym _ -> ()
     | Seq (_, ss) -> List.iter (function A a -> tally a | S v -> bump v) (flat h ss)
     | Entry (a, b) -> tally a; tally b
-    | SetLit ts | Op (_, ts) -> List.iter tally ts
+    | SetLit ts | Vt ts | Op (_, ts) -> List.iter tally ts
   in
   List.iter tally ts;
   let once i = (try Hashtbl.find count i with Not_found -> 0) = 1 in
@@ -1025,8 +1071,21 @@ let to_pats h ts =
           Option.map (fun p -> PIn p) (elem_set s)
       | _ -> None
   in
+  let as_member i =
+    if not (once i) then None
+    else
+      match (shape_of h (V i)).member with
+      | k :: _ -> (
+          match String.rindex_opt k '^' with
+          | Some j ->
+              let path = String.split_on_char '/' (String.sub k 0 j) and name = String.sub k (j + 1) (String.length k - j - 1) in
+              Some (PIn (PSetRef { absolute = false; path; name }))
+          | None -> None)
+      | [] -> None
+  in
   let rec go t =
     match norm h t with
+    | V i when as_member i <> None -> Option.get (as_member i)
     | V i when as_lang i <> None -> Option.get (as_lang i)
     | V i ->
         let n, first = name i in
@@ -1059,6 +1118,7 @@ let to_pats h ts =
         in
         mk_op Cat (pieces [] (flat h ss))
     | Entry (a, b) -> let a = go a in PEntry (a, go b)
+    | Vt ts -> PVec (List.map go ts)
     | SetLit [] -> PEmpty
     | SetLit ts -> mk_op Cat (List.map (fun t -> PSet1 (go t)) ts)
     | Op (o, ts) -> POp (o, List.map go ts)
@@ -1088,6 +1148,13 @@ let native_entries key =
       Some (mk [ (h, ok [ Seq (KStr, [ A c ]) ]); (h0, lst [ Sym "std/io:end" ]); err h0 ])
   | "std/io.!unread" | "std/io.!write" | "std/io.!flush" | "std/io.!close" -> Some (mk [ ok0; err h0 ])
   | "std/io.!print" -> Some (mk [ (h0, inp) ])
+  | "std/vec.size" -> let h, n = new_var h0 (only_num Z.zero Build.default_hi) in Some (mk [ (h, n) ])
+  | "std/vec.dot" -> let h, n = new_var h0 any_num in Some (mk [ (h, n) ])
+  | "std/vec.at" -> let h, x = new_var h0 top in Some (mk [ (h, x) ])
+  | "std/vec.list" -> let h, l = new_var h0 { none with list = true } in Some (mk [ (h, l) ])
+  | "std/vec.with" | "std/vec.cross" | "std/vec.matmul" | "std/vec.transpose" | "std/vec.zeros" | "std/vec.identity" | "std/vec.from" ->
+      let h, v = new_var h0 { none with vec = true } in
+      Some (mk [ (h, v) ])
   | _ -> None
 
 (* ---------- the fixpoint ---------- *)
@@ -1112,7 +1179,7 @@ let skeleton e =
     | Num _ | Op _ -> "n" | Sym s -> s | Seq (KStr, _) -> "s"
     | Seq (KList, ss) -> (
         match flat e.eh ss with A a :: _ -> (match norm e.eh a with Sym s -> "l:" ^ s | _ -> "l") | _ -> "l")
-    | Entry _ -> "e" | SetLit _ -> "S"
+    | Entry _ -> "e" | SetLit _ -> "S" | Vt ts -> "v" ^ string_of_int (List.length ts)
   in
   top_of e.eh e.ein ^ "/" ^ top_of e.eh e.eout
 
@@ -1136,6 +1203,7 @@ let rec sub a b =
   && ((not a.set) || b.set)
   && ((not a.entry) || b.entry)
   && ((not a.handle) || b.handle)
+  && List.for_all (fun m -> List.mem m a.member) b.member
   && (match (a.sym, b.sym) with
       | NoSym, _ | _, AnySym -> true
       | AnySym, _ | Syms _, NoSym -> false
@@ -1150,6 +1218,7 @@ let covers b a =
     | Seq (k, ss) -> Seq (k, List.map (function A x -> A (deep h x) | S v -> S v) (flat h ss))
     | Entry (x, y) -> Entry (deep h x, deep h y)
     | SetLit ts -> SetLit (List.map (deep h) ts)
+    | Vt ts -> Vt (List.map (deep h) ts)
     | Op (o, ts) -> Op (o, List.map (deep h) ts)
     | t -> t
   in
@@ -1164,6 +1233,11 @@ let covers b a =
     | Num x -> ( match ta with Num y when Z.equal x y -> [ env ] | _ -> [])
     | Sym x -> ( match ta with Sym y when x = y -> [ env ] | _ -> [])
     | Entry (k, v) -> ( match ta with Entry (k', v') -> List.concat_map (fun env -> m env v v') (m env k k') | _ -> [])
+    | Vt ps -> (
+        match ta with
+        | Vt ts when List.length ps = List.length ts ->
+            List.fold_left2 (fun envs p t -> List.concat_map (fun env -> m env p t) envs) [ env ] ps ts
+        | _ -> [])
     | SetLit ps -> (
         match ta with
         | SetLit ts when List.length ps = List.length ts ->
@@ -1374,7 +1448,9 @@ let rec of_obj h (o : Obj.t) =
       let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) es in
       (h, SetLit ts)
   | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ -> new_var h { none with set = true }
-  | Obj.Vec _ -> new_var h { none with vec = true }
+  | Obj.Vec xs ->
+      let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) xs in
+      (h, Vt ts)
   | Obj.Handle _ -> new_var h { none with handle = true }
 
 (* Is the answer [output] for [input] covered by one of the entries? *)

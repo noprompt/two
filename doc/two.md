@@ -126,6 +126,28 @@ w ∈ Obj  ::=  a
   `{<1 2> <1 3>}` is two points, since only entries have keys. Dot
   products and matrix multiplication are words, not operators: matching
   against a product of matrices would mean enumerating factorizations.
+  They are in the built-in module `std/vec` (`req std/vec`), whose words
+  are pure, and give no answer for a wrong shape or size, an index out of
+  range, or a result outside the default range:
+
+  | Word | Object in | Answer |
+  |---|---|---|
+  | `std/vec.size` | a vector | its number of components |
+  | `std/vec.at` | `[v i]` | component `i`, counting from 0 |
+  | `std/vec.with` | `[v i x]` | `v` with component `i` replaced by `x` |
+  | `std/vec.dot` | `[a b]` | the dot product |
+  | `std/vec.cross` | `[a b]` | the cross product of two 3-vectors |
+  | `std/vec.matmul` | `[A B]` | the matrix product; `B` may be a vector |
+  | `std/vec.transpose` | a matrix | its transpose |
+  | `std/vec.zeros` | `n` | the zero vector of size `n` |
+  | `std/vec.identity` | `n` | the `n` × `n` identity matrix |
+  | `std/vec.from` | a list | the vector of its elements |
+  | `std/vec.list` | a vector | the list of its components |
+
+  ```
+  get [<<0 -1> <1 0>> <3 4>]  exe std/vec.matmul      <-4 3>   (a quarter turn)
+  get [<3 4> <3 4>]  exe std/vec.dot                  25
+  ```
 - **Empty collections exist:** `[]` and `{}`.
 - **Equality is extensional:** sets are equal when they have the same
   members, however they are written or stored.
@@ -1273,6 +1295,16 @@ word's effect (`two --effects --cover FILE`). Known places where it is
 coarse: custom variables are not modelled (a read is any object), the
 relation between the parts of a `.` split with several open parts is
 dropped, and a variable whose shape mixes kinds prints as a plain `?/a`.
+Vectors are tracked as terms, component by component, so
+`set <?/x ?/y ?/z>  get [?/x ?/y ?/z]` has the effect
+`{(<?/a ?/b ?/c> [?/a ?/b ?/c])}`, and constant arithmetic folds
+(`get <1 2 3> + <4 5 6>` gives `<5 7 9>`). Membership in a declared set is
+remembered: after `set in(json^value)` the analysis knows the object is a
+JSON value, and a variable used once with that fact prints as
+`in(json^value)`, so `json.decoded-value` has the effect
+`{((?/a . "") in(json^value))}`. A variable used twice has no way to say
+it: Two has no conjunction pattern, so `json.is-value` is `{(?/a ?/a)}`.
+
 Element shapes are tracked one range per string (its code points) and
 one shape per list (its elements), so `"-" . digits` and digits blur into
 one alphabet, and a recursive shape (a JSON value) would need named sets

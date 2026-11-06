@@ -1,0 +1,46 @@
+req std/vec
+
+.size
+{ exe std/vec.size }
+
+.at
+{ exe std/vec.at }
+
+.with
+{ exe std/vec.with }
+
+.dot
+{ exe std/vec.dot }
+
+.cross
+{ exe std/vec.cross }
+
+.matmul
+{ exe std/vec.matmul }
+
+.transpose
+{ exe std/vec.transpose }
+
+.zeros
+{ exe std/vec.zeros }
+
+.identity
+{ exe std/vec.identity }
+
+.from
+{ exe std/vec.from }
+
+.list
+{ exe std/vec.list }
+
+/// rotate a 2D point a quarter turn
+.rotate
+{  set ?/p
+   get [<<0 -1> <1 0>> ?/p]
+   exe std/vec.matmul }
+
+/// squared length
+.norm2
+{  set ?/v
+   get [?/v ?/v]
+   exe std/vec.dot }
