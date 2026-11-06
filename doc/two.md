@@ -1111,7 +1111,7 @@ pattern can construct, so code can only use streams it was given. Every
 
 | Word | Object in | Answers |
 |---|---|---|
-| `std/io!open` | `[std/io:read name]`, `[std/io:write name]`, `[std/io:append name]` | `[std/io:ok handle]` or `[std/io:error why]` |
+| `std/io!open` | `[std/io:read name]`, `[std/io:write name]`, `[std/io:append name]`, each with an optional encoding: `[std/io:read name std/io:latin1]` | `[std/io:ok handle]` or `[std/io:error why]` |
 | `std/io!stdin`, `std/io!stdout`, `std/io!stderr` | anything | `[std/io:ok handle]` for the process stream |
 | `std/io!read` | a handle | `[std/io:ok c]` (the next character), `[std/io:end]`, or `[std/io:error why]` |
 | `std/io!unread` | `[handle c]` | `[std/io:ok]`: the next read returns `c` again |
@@ -1120,8 +1120,20 @@ pattern can construct, so code can only use streams it was given. Every
 | `std/io!close` | a handle | flushes, then `[std/io:ok]` or `[std/io:error why]`; closing twice is harmless |
 | `std/io!print` | anything | prints the object and passes it through (for debugging) |
 
-The unit is the character (text is UTF-8); lines and the like are ordinary
-library words over handles (`examples/lines.two`). Push back belongs to the
+The unit is the character; lines and the like are ordinary library words
+over handles (`examples/lines.two`).
+
+**Encodings.** A handle turns bytes into characters with its encoding,
+named by one of `std/io`'s symbols: `std/io:utf8` (the default),
+`std/io:latin1`, `std/io:ascii`, `std/io:utf16le` and `std/io:utf16be`. The
+process streams take one too: `[std/io:read std/io:stdin std/io:latin1]`.
+An encoding is not a set of characters: `std/io:latin1` says how bytes are
+read, and `std/latin1^char` is the set it can represent. Problems are data,
+as always: bytes that are not valid in the encoding make `!read` answer
+`[std/io:error "the input is not valid UTF-8"]` (or ASCII, UTF-16), and
+`!write` of a string with a character the encoding cannot hold answers
+`[std/io:error "\"λ\" cannot be written in std/io:latin1"]` and writes
+nothing. Push back belongs to the
 underlying stream. Whoever opens a handle closes it, explicitly. A step
 such as `set [std/io:ok]` after each call asserts success: an error answer
 doesn't match, so it becomes a failure, and an unhandled failure is an

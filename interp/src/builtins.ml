@@ -21,18 +21,29 @@ let text s =
 
 let error why = Obj.List [ sym "std/io:error"; text why ]
 
+(* The encodings a handle can read and write (doc/two.md §5.6). *)
+type encoding = Utf8 | Latin1 | Ascii | Utf16le | Utf16be
+
+let encodings =
+  [ ("std/io:utf8", Utf8); ("std/io:latin1", Latin1); ("std/io:ascii", Ascii); ("std/io:utf16le", Utf16le); ("std/io:utf16be", Utf16be) ]
+
+let enc_name e = fst (List.find (fun (_, e') -> e = e') encodings)
+
 (* A stream behind one or more handles. Push back belongs to the stream, so
    every handle to it sees the same characters. *)
 type stream = {
   input : in_channel option;
   output : out_channel option;
   process : bool;          (* a process stream: closing a handle never closes it *)
-  mutable back : int list; (* pushed-back code points *)
+  back : int list ref;     (* pushed-back code points *)
+  enc : encoding;
 }
 
-let stdin_stream = { input = Some stdin; output = None; process = true; back = [] }
-let stdout_stream = { input = None; output = Some stdout; process = true; back = [] }
-let stderr_stream = { input = None; output = Some stderr; process = true; back = [] }
+let stdin_stream = { input = Some stdin; output = None; process = true; back = ref []; enc = Utf8 }
+let stdout_stream = { input = None; output = Some stdout; process = true; back = ref []; enc = Utf8 }
+let stderr_stream = { input = None; output = Some stderr; process = true; back = ref []; enc = Utf8 }
+
+exception Bad_input of string
 
 let handles : (int, stream) Hashtbl.t = Hashtbl.create 8
 let next = ref 0
@@ -65,24 +76,72 @@ let read_char ic =
     ((b0 land 0x07) lsl 18) lor (c1 lsl 12) lor (c2 lsl 6) lor c3
   else raise Obj.Bad_utf8
 
+(* One character, decoded from the stream's encoding. *)
+let decode enc ic =
+  match enc with
+  | Utf8 -> ( try read_char ic with Obj.Bad_utf8 -> raise (Bad_input "the input is not valid UTF-8"))
+  | Latin1 -> Char.code (input_char ic)
+  | Ascii ->
+      let b = Char.code (input_char ic) in
+      if b > 127 then raise (Bad_input "the input is not ASCII") else b
+  | Utf16le | Utf16be ->
+      let bad () = raise (Bad_input "the input is not valid UTF-16") in
+      let unit first =
+        let a = try Char.code (input_char ic) with End_of_file when not first -> bad () in
+        let b = try Char.code (input_char ic) with End_of_file -> bad () in
+        if enc = Utf16le then a lor (b lsl 8) else (a lsl 8) lor b
+      in
+      let u = unit true in
+      if u >= 0xD800 && u <= 0xDBFF then
+        let l = unit false in
+        if l >= 0xDC00 && l <= 0xDFFF then 0x10000 + ((u - 0xD800) lsl 10) + (l - 0xDC00) else bad ()
+      else if u >= 0xDC00 && u <= 0xDFFF then bad ()
+      else u
+
+(* A string in the stream's encoding, or the first character it cannot hold. *)
+let encode enc (v : Obj.str) =
+  let cs = Obj.str_to_array v in
+  let fits c = match enc with Utf8 | Utf16le | Utf16be -> true | Latin1 -> c <= 255 | Ascii -> c <= 127 in
+  match Array.find_opt (fun c -> not (fits c)) cs with
+  | Some c -> Error c
+  | None -> (
+      match enc with
+      | Utf8 -> Ok (Obj.utf8_encode v)
+      | Latin1 | Ascii -> Ok (String.init (Array.length cs) (fun i -> Char.chr cs.(i)))
+      | Utf16le | Utf16be ->
+          let b = Buffer.create (2 * Array.length cs) in
+          let unit u =
+            if enc = Utf16le then (Buffer.add_char b (Char.chr (u land 0xFF)); Buffer.add_char b (Char.chr (u lsr 8)))
+            else (Buffer.add_char b (Char.chr (u lsr 8)); Buffer.add_char b (Char.chr (u land 0xFF)))
+          in
+          Array.iter
+            (fun c ->
+              if c < 0x10000 then unit c
+              else (
+                let c' = c - 0x10000 in
+                unit (0xD800 lor (c' lsr 10));
+                unit (0xDC00 lor (c' land 0x3FF))))
+            cs;
+          Ok (Buffer.contents b))
+
 let char_obj c = Obj.Str (Obj.str_of_array [| c |])
 
 let guard f = try f () with Sys_error m -> [ error m ]
 
-let open_ mode name =
+let open_ ?(enc = Utf8) mode name =
   guard (fun () ->
       match (mode, name) with
-      | Obj.Sym "std/io:read", Obj.Sym "std/io:stdin" -> [ ok (make stdin_stream) ]
-      | Obj.Sym "std/io:write", Obj.Sym "std/io:stdout" -> [ ok (make stdout_stream) ]
-      | Obj.Sym "std/io:write", Obj.Sym "std/io:stderr" -> [ ok (make stderr_stream) ]
+      | Obj.Sym "std/io:read", Obj.Sym "std/io:stdin" -> [ ok (make { stdin_stream with enc }) ]
+      | Obj.Sym "std/io:write", Obj.Sym "std/io:stdout" -> [ ok (make { stdout_stream with enc }) ]
+      | Obj.Sym "std/io:write", Obj.Sym "std/io:stderr" -> [ ok (make { stderr_stream with enc }) ]
       | Obj.Sym "std/io:read", Obj.Str path ->
-          [ ok (make { input = Some (open_in_bin (Obj.utf8_encode path)); output = None; process = false; back = [] }) ]
+          [ ok (make { input = Some (open_in_bin (Obj.utf8_encode path)); output = None; process = false; back = ref []; enc }) ]
       | Obj.Sym "std/io:write", Obj.Str path ->
-          [ ok (make { input = None; output = Some (open_out_bin (Obj.utf8_encode path)); process = false; back = [] }) ]
+          [ ok (make { input = None; output = Some (open_out_bin (Obj.utf8_encode path)); process = false; back = ref []; enc }) ]
       | Obj.Sym "std/io:append", Obj.Str path ->
           let oc = open_out_gen [ Open_wronly; Open_creat; Open_append; Open_binary ] 0o644 (Obj.utf8_encode path) in
-          [ ok (make { input = None; output = Some oc; process = false; back = [] }) ]
-      | _ -> [ error "!open expects [std/io:read name], [std/io:write name] or [std/io:append name]" ])
+          [ ok (make { input = None; output = Some oc; process = false; back = ref []; enc }) ]
+      | _ -> [ error "!open expects [mode name] or [mode name encoding], with mode std/io:read, std/io:write or std/io:append" ])
 
 let native name run = { path = [ "std"; "io" ]; name; run }
 
@@ -90,30 +149,37 @@ let all =
   [
     native "!open" (function
       | Obj.List [ mode; name ] -> open_ mode name
-      | _ -> [ error "!open expects [mode name]" ]);
+      | Obj.List [ mode; name; Obj.Sym e ] when List.mem_assoc e encodings -> open_ ~enc:(List.assoc e encodings) mode name
+      | Obj.List [ _; _; e ] ->
+          [ error ("unknown encoding " ^ Obj.to_string e ^ "; the encodings are " ^ String.concat " " (List.map fst encodings)) ]
+      | _ -> [ error "!open expects [mode name] or [mode name encoding]" ]);
     native "!stdin" (fun _ -> open_ (sym "std/io:read") (sym "std/io:stdin"));
     native "!stdout" (fun _ -> open_ (sym "std/io:write") (sym "std/io:stdout"));
     native "!stderr" (fun _ -> open_ (sym "std/io:write") (sym "std/io:stderr"));
     native "!read" (fun h ->
         match stream_of h with
-        | Some ({ back = c :: rest; _ } as s) -> s.back <- rest; [ ok (char_obj c) ]
-        | Some { input = Some ic; _ } -> (
-            try [ ok (char_obj (read_char ic)) ] with
+        | Some ({ back = { contents = c :: rest }; _ } as s) -> s.back := rest; [ ok (char_obj c) ]
+        | Some { input = Some ic; enc; _ } -> (
+            try [ ok (char_obj (decode enc ic)) ] with
             | End_of_file -> [ at_end ]
-            | Obj.Bad_utf8 -> [ error "the input is not valid UTF-8" ]
+            | Bad_input why -> [ error why ]
             | Sys_error m -> [ error m ])
         | Some _ -> [ error "this handle is not open for reading" ]
         | None -> [ error "!read expects a handle" ]);
     native "!unread" (function
       | Obj.List [ h; Obj.Str v ] when v.len = 1 -> (
           match stream_of h with
-          | Some ({ input = Some _; _ } as s) -> s.back <- Obj.str_get v 0 :: s.back; [ ok0 ]
+          | Some ({ input = Some _; _ } as s) -> s.back := Obj.str_get v 0 :: !(s.back); [ ok0 ]
           | _ -> [ error "!unread expects a handle open for reading" ])
       | _ -> [ error "!unread expects [handle character]" ]);
     native "!write" (function
       | Obj.List [ h; Obj.Str v ] -> (
           match stream_of h with
-          | Some { output = Some oc; _ } -> guard (fun () -> output_string oc (Obj.utf8_encode v); [ ok0 ])
+          | Some { output = Some oc; enc; _ } -> (
+              match encode enc v with
+              | Ok bytes -> guard (fun () -> output_string oc bytes; [ ok0 ])
+              | Error c ->
+                  [ error (Printf.sprintf "%s cannot be written in %s" (Obj.quote (Obj.str_of_array [| c |])) (enc_name enc)) ])
           | _ -> [ error "!write expects a handle open for writing" ])
       | _ -> [ error "!write expects [handle string]" ]);
     native "!flush" (fun h ->

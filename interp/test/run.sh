@@ -373,6 +373,23 @@ check set-tree-not   ''                                       --main declared.tr
 check set-user       '{<"id" 1> <"name" "λx">}'               --main declared.user --input '{<"id" 1> <"name" "λx">}'
 check set-user-not   ''                                       --main declared.user --input '{<"id" 1> <"name" "">}'
 
+# encodings: write in each, read back, and the errors
+edir=$(mktemp -d)
+for e in utf8 latin1 utf16le utf16be ascii; do
+  text='"héllo λ😀"'; [ $e = latin1 ] && text='"héllo"'; [ $e = ascii ] && text='"hello"'
+  $TWO test/encodings.two --main '!write-in' --input "[\"$edir/$e.txt\" std/io:$e $text]"
+  got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/$e.txt\" std/io:$e]")
+  if [ "$got" == "$text" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL encoding $e: $got"; fi
+done
+if [ "$(head -c 4 "$edir/utf16le.txt" | od -An -tx1 | tr -d ' ')" == "6800e900" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL utf16le bytes"; fi
+got=$($TWO test/encodings.two --main '!write-in' --input "[\"$edir/bad.txt\" std/io:latin1 \"aλ\"]")
+if [ "$got" == '[encodings:error "\"λ\" cannot be written in std/io:latin1"]' ] && [ ! -s "$edir/bad.txt" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL latin1 refuses λ: $got"; fi
+got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:ascii]")
+if [ "$got" == '[encodings:error "the input is not ASCII"]' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ascii input: $got"; fi
+got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:utf8]")
+if [ "$got" == '[encodings:error "the input is not valid UTF-8"]' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL utf8 input: $got"; fi
+rm -rf "$edir"
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
