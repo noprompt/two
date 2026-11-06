@@ -241,22 +241,39 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
 | `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
 
-## Character sets `^ascii`, `^utf8`, …
+## Character sets: `std/ascii`, `std/unicode`
 
-Built-in sets of one-character strings: `^ascii`, `^latin1`, `^utf8` (every Unicode character) and the ASCII classes `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^space`, `^punct` and `^control` (code points 0–31 and 127). They are ordinary sets, so `in(^alpha)` tests or picks one character, `.` takes unions, and inside `^(…)` they describe strings. A listed set equal to one of them prints by its name.
+The character sets are sets declared by built-in modules, so a file says `req std/ascii` and writes `std/ascii^digit`. `std/ascii` has `^char`, `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^xdigit`, `^space`, `^blank`, `^punct`, `^graph`, `^print` and `^control`; `std/latin1` has `^char`; `std/unicode` has `^char`, `^assigned`, `^letter`, `^upper`, `^lower`, `^digit`, `^number`, `^punct`, `^symbol`, `^mark`, `^space`, `^control`, `^id-start` and `^id-continue`, from the Unicode Character Database. Their elements are one-character strings, so `in(…)` tests or picks a character, `.` takes unions, and inside `^(…)` they describe strings. A set equal to a built-in one prints by its name.
 
 | Program | Answers |
 |---|---|
-| `get in(^digit)` | `"0"`<br>`"1"`<br>`"2"`<br>`"3"`<br>`"4"`<br>`"5"`<br>`"6"`<br>`"7"`<br>`"8"`<br>`"9"` |
-| `get "q" set in(^alpha)` | `"q"` |
-| `get "7" set in(^alpha)` | none |
-| `get "é" set in(^ascii)` | none |
-| `get "é" set in(^utf8)` | `"é"` |
-| `get ^upper . ^lower` | `^alpha` |
-| `get char(7) set in(^control)` | `"\u{7}"` |
-| `get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}` | `^digit` |
-| `get "x_1" set in(^(in(^alpha) . many(in(^alnum . {"_"}))))` | `"x_1"` |
-| `get ^utf8 set {"a"} \. ?/rest get ?/rest` | `^utf8 minus {"a"}` |
+| `get in(std/ascii^digit)` | `"0"`<br>`"1"`<br>`"2"`<br>`"3"`<br>`"4"`<br>`"5"`<br>`"6"`<br>`"7"`<br>`"8"`<br>`"9"` |
+| `get "q" set in(std/ascii^alpha)` | `"q"` |
+| `get "7" set in(std/ascii^alpha)` | none |
+| `get "é" set in(std/ascii^char)` | none |
+| `get "é" set in(std/unicode^char)` | `"é"` |
+| `get "Ω" set in(std/unicode^upper)` | `"Ω"` |
+| `get "٣" set in(std/unicode^digit)` | `"٣"` |
+| `get "٣" set in(std/ascii^digit)` | none |
+| `get std/ascii^upper . std/ascii^lower` | `std/ascii^alpha` |
+| `get char(7) set in(std/ascii^control)` | `"\u{7}"` |
+| `get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}` | `std/ascii^digit` |
+| `get "x_1" set in(^(in(std/ascii^alpha) . many(in(std/ascii^alnum . {"_"}))))` | `"x_1"` |
+| `get std/unicode^char set {"a"} \. ?/rest get ?/rest` | `std/unicode^char minus {"a"}` |
+
+## Declared sets `^name`
+
+A file declares a set with `^name pattern`: the set of every object the pattern builds, with no variables. Here `^color in({:red :green :blue})`, `^point {<"x" in(^u8)> <"y" in(^u8)>}` and the recursive `^tree [] . many([in(^u8 . ^tree)])` are declared at the top of `examples/patterns.two`. Membership is a match against the pattern, so `set in(^point)` checks a record's shape; a set may refer to itself inside an element. A small finite set is listed; other sets print by name, and two declared sets are equal when they have the same name.
+
+| Program | Answers |
+|---|---|
+| `get in(^color)` | `patterns:blue`<br>`patterns:green`<br>`patterns:red` |
+| `get patterns:red set in(^color)` | `patterns:red` |
+| `get {<"x" 3> <"y" 200>} set in(^point)` | `{<"x" 3> <"y" 200>}` |
+| `get {<"x" 3> <"y" 300>} set in(^point)` | none |
+| `get [1 [2 [3]] []] set in(^tree)` | `[1 [2 [3]] []]` |
+| `get [1 [2 [:x]]] set in(^tree)` | none |
+| `get [^point ^tree]` | `[patterns^point patterns^tree]` |
 
 ## `many(…)` with `get` and `set`
 

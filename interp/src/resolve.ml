@@ -23,6 +23,7 @@ type tables = {
   mutable visible : SSet.t SMap.t;   (* module → the modules its file may name *)
   mutable raw_words : (string list * body) SMap.t;
   mutable raw_kinds : (string list * ctl option * ctl option * ctl option * ctl option) SMap.t;
+  mutable raw_sets : (string list * pat) SMap.t;
 }
 
 (* The top level (the command line's --main and --input) sees every module. *)
@@ -39,6 +40,10 @@ let collect t m decls =
           let k = kind_key { absolute = true; path = m; name = n } in
           if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
           t.raw_kinds <- SMap.add k (m, a, b, c, d) t.raw_kinds
+      | DSet (n, p) ->
+          let k = set_key { absolute = true; path = m; name = n } in
+          if SMap.mem k t.raw_sets then raise (Error ("set " ^ k ^ " is declared twice"));
+          t.raw_sets <- SMap.add k (m, p) t.raw_sets
       | DComment _ | DReq _ -> ())
     decls
 
@@ -70,6 +75,21 @@ let resolve_word t m r =
 let resolve_kind t m r =
   find_in t m r ~what:"kind" ~exists:(fun c -> SMap.mem (kind_key c) t.raw_kinds)
 
+(* The character sets used to be global names: say where they went. *)
+let moved =
+  [ ("utf8", "std/unicode^char"); ("unicode", "std/unicode^char"); ("ascii", "std/ascii^char"); ("latin1", "std/latin1^char");
+    ("digit", "std/ascii^digit or std/unicode^digit"); ("lower", "std/ascii^lower or std/unicode^lower");
+    ("upper", "std/ascii^upper or std/unicode^upper"); ("alpha", "std/ascii^alpha or std/unicode^letter");
+    ("alnum", "std/ascii^alnum"); ("space", "std/ascii^space or std/unicode^space");
+    ("punct", "std/ascii^punct or std/unicode^punct"); ("control", "std/ascii^control or std/unicode^control") ]
+
+let resolve_set t m r =
+  try
+    find_in t m r ~what:"set" ~exists:(fun c ->
+        SMap.mem (set_key c) t.raw_sets || Obj.builtin_set (set_key c) <> None)
+  with Error msg when r.path = [] && List.mem_assoc r.name moved ->
+    raise (Error (msg ^ "; the character sets live in modules now: " ^ List.assoc r.name moved ^ " (with req)"))
+
 let resolve_sym t m r =
   if r.path = [] then { r with absolute = true; path = m }
   else find_in t m r ~what:"module for symbol" ~exists:(fun _ -> true)
@@ -82,6 +102,7 @@ let rec res_pat ?(inside = false) t m p =
   | PRep (q, lo, hi) -> PRep (res_pat t m q, res_pat t m lo, res_pat t m hi)
   | PCustom _ when inside -> raise (Error "^(…) cannot contain a custom variable")
   | PSym r -> PSym (resolve_sym t m r)
+  | PSetRef r -> PSetRef (resolve_set t m r)
   | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
   | PList1 q -> PList1 (res_pat t m q)
   | PSet1 q -> PSet1 (res_pat t m q)
@@ -90,7 +111,7 @@ let rec res_pat ?(inside = false) t m p =
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
   | PChar q -> PChar (res_pat t m q)
   | PIn q -> PIn (res_pat t m q)
-  | PNum _ | PStr _ | PVar _ | PType _ | PCharset _ | PNil | PEmpty -> p
+  | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
 
 (* get many(…) gives each member of the set it describes as an answer:
    it is get in(^(many(…))) (doc/two.md §3.3). *)
@@ -157,8 +178,45 @@ let check_effects words kinds =
         [ r.knew; r.kset; r.kget; r.kend ])
     kinds
 
+(* The declared sets: resolved, checked, and handed to Build. A set's
+   pattern has no variables, and a set may refer to itself (directly or
+   through others) only inside an element, so membership always looks at a
+   smaller piece of the object. *)
+let resolve_sets t =
+  Hashtbl.reset Build.set_patterns;
+  Hashtbl.reset Build.set_cache;
+  let resolved = SMap.mapi (fun _ (m, p) -> res_pat t m p) t.raw_sets in
+  let rec vars = function
+    | PVar x -> [ "?/" ^ x ]
+    | PCustom (_, x) -> [ x ]
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) -> vars q
+    | PEntry (a, b) -> vars a @ vars b
+    | PRep (a, b, c) -> vars a @ vars b @ vars c
+    | POp (_, qs) -> List.concat_map vars qs
+    | _ -> []
+  in
+  SMap.iter
+    (fun k p -> match vars p with v :: _ -> raise (Error (Printf.sprintf "the set %s has the variable %s; a set's pattern has none" k v)) | [] -> ())
+    resolved;
+  (* references not inside an element *)
+  let rec unguarded = function
+    | PSetRef r -> [ set_key r ]
+    | PIn q | PLang q | PWidth (q, _) -> unguarded q
+    | PRep (q, _, _) -> unguarded q
+    | POp (_, qs) -> List.concat_map unguarded qs
+    | _ -> []
+  in
+  let rec visit path k =
+    if List.mem k path then
+      raise (Error ("the set " ^ k ^ " refers to itself without consuming anything: " ^ String.concat " → " (List.rev (k :: path))))
+    else match SMap.find_opt k resolved with Some p -> List.iter (visit (k :: path)) (unguarded p) | None -> ()
+  in
+  SMap.iter (fun k _ -> visit [] k) resolved;
+  SMap.iter (Hashtbl.replace Build.set_patterns) resolved
+
 let program ~prelude (sources : source list) =
-  let t = { modules = SSet.empty; visible = SMap.empty; raw_words = SMap.empty; raw_kinds = SMap.empty } in
+  let t = { modules = SSet.empty; visible = SMap.empty; raw_words = SMap.empty; raw_kinds = SMap.empty; raw_sets = SMap.empty } in
+  List.iter (fun m -> t.modules <- SSet.add (path_key m) t.modules) Obj.builtin_set_modules;
   List.iter
     (fun (b : Builtins.t) ->
       t.modules <- SSet.add (path_key b.path) t.modules;
@@ -199,6 +257,7 @@ let program ~prelude (sources : source list) =
       t.raw_kinds
   in
   check_effects words kinds;
+  resolve_sets t;
   ({ words; kinds }, t)
 
 (* Resolve something written at the top level, such as the input object or

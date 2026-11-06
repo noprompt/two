@@ -17,6 +17,9 @@
    set {"abc"} \. ?/r
    get ?/r . {"abc"} }
 
+.union-mem
+{  set in(^("ab" . many("c")) . {"x"}) }
+
 .union-out
 { get ^("ab" . many("c")) . {"x"} }
 

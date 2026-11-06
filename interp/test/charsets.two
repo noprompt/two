@@ -1,2 +1,4 @@
+req std/unicode
+
 .all
-{  get in(^utf8) }
+{  get in(std/unicode^char) }

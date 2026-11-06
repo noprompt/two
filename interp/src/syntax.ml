@@ -33,7 +33,7 @@ type pat =
   | POp of op * pat list            (* p . p . ...   flattened *)
   | PWidth of pat * width           (* p^uN, p^iN *)
   | PLang of pat                    (* ^(p): the set of every object p can build *)
-  | PCharset of string              (* ^ascii, ^utf8, ^digit, …: a built-in set of characters *)
+  | PSetRef of name_ref             (* ^name, mod^name: a declared set *)
   | PRep of pat * pat * pat         (* many(p n m): n to m copies joined by .; the counts are patterns *)
 
 (* The default counts of many(p n m): 0 and the top of u64. *)
@@ -63,12 +63,11 @@ type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by
    !main, /io!read, @!stdout. *)
 type decl =
   | DReq of string list               (* req a/b: this file uses the module a/b *)
+  | DSet of string * pat              (* ^name p: the set of every object p can build *)
   | DComment of string                (* /// text *)
   | DWord of string * body
   | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
 
-(* The built-in character sets, each a set of one-character strings. *)
-let charset_names = [ "ascii"; "utf8"; "latin1"; "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct"; "control" ]
 
 let rep_lo = PNum Z.zero
 let rep_hi = PNum rep_max
@@ -84,3 +83,4 @@ let path_key path = String.concat "/" path
 let word_key r = path_key r.path ^ "." ^ r.name
 let sym_key r = path_key r.path ^ ":" ^ r.name
 let kind_key r = path_key r.path ^ "@" ^ r.name
+let set_key r = path_key r.path ^ "^" ^ r.name

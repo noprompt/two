@@ -381,9 +381,14 @@ let lenient = ref false
 (* in(S) where S is a set of single characters: one character, whose code
    point lies in this range *)
 let char_range = function
-  | PCharset n ->
-      let ivs = Obj.charset_intervals n in
-      Some (Z.of_int (List.fold_left (fun m (a, _) -> min m a) max_int ivs), Z.of_int (List.fold_left (fun m (_, b) -> max m b) 0 ivs))
+  | PSetRef r -> (
+      match (try Build.set_value (set_key r) with _ -> None) with
+      | Some (Obj.Chars ivs) when Array.length ivs > 0 ->
+          Some (Z.of_int (fst ivs.(0)), Z.of_int (snd ivs.(Array.length ivs - 1)))
+      | Some (Obj.Set xs) when Array.length xs > 0 && Array.for_all (fun x -> Obj.code_of x <> None) xs ->
+          let cs = Array.map (fun x -> Option.get (Obj.code_of x)) xs in
+          Some (Z.of_int (Array.fold_left min max_int cs), Z.of_int (Array.fold_left max 0 cs))
+      | _ -> None)
   | q -> (
       let rec singles = function
         | PSet1 (PStr [| c |]) -> Some [ c ]
@@ -446,7 +451,7 @@ let rec build p st : (term * st) list =
   | PSet1 q -> List.map (fun (t, st) -> (SetLit [ t ], st)) (build q st)
   | PEntry (a, b) ->
       bind (fun (ta, st) -> List.map (fun (tb, st) -> (Entry (ta, tb), st)) (build b st)) (build a st)
-  | PType _ | PLang _ | PCharset _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
+  | PType _ | PLang _ | PSetRef _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
   | PRep _ -> []
   | PWidth (q, w) ->
       bind (fun (t, st) -> List.map (fun st -> (t, st)) (refine_st st t (only_num (width_lo w) (width_hi w)))) (build q st)
@@ -502,7 +507,7 @@ and am p t st : st list =
   | PCustom _ -> [ st ] (* writing runs the kind's set rule: no constraint *)
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
-  | PType _ | PLang _ | PCharset _ -> refine_st st t { none with set = true }
+  | PType _ | PLang _ | PSetRef _ -> refine_st st t { none with set = true }
   | PRep (q, lo, hi) ->
       (* each piece is a string or list like the whole; the counts are numbers *)
       bind
@@ -1326,7 +1331,7 @@ let rec of_obj h (o : Obj.t) =
   | Obj.Set es ->
       let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) es in
       (h, SetLit ts)
-  | Obj.Range _ | Obj.Chars _ | Obj.Lang _ -> new_var h { none with set = true }
+  | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ -> new_var h { none with set = true }
   | Obj.Handle _ -> new_var h { none with handle = true }
 
 (* Is the answer [output] for [input] covered by one of the entries? *)

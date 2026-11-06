@@ -59,7 +59,7 @@ let rec kind_of = function
   | PStr _ | PChar _ -> Some 2
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
-  | PEmpty | PSet1 _ | PType _ | PLang _ | PCharset _ -> Some 5
+  | PEmpty | PSet1 _ | PType _ | PLang _ | PSetRef _ -> Some 5
   | PRep _ -> None
   | POp ((Max | Min | Mul | Add), _) -> Some 0
   | POp (_, ps) -> List.find_map kind_of ps
@@ -190,6 +190,10 @@ let candidates key set q s =
       let v = Option.get (Build.build q s) in
       incr examined;
       if Obj.mem v set then Seq.return v else Seq.empty
+  | Obj.Named k -> (
+      match Build.build q s with
+      | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
+      | None -> raise (Obj.Unsupported ("listing the members of " ^ k ^ ", which is described, not listed")))
   | Obj.Chars _ -> (
       match Build.build q s with
       | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
@@ -321,12 +325,12 @@ let rec m key p w s : sub Seq.t =
       | Some v -> guard (Obj.equal v w) s
       | None -> Seq.return (SMap.add (var_key x) w s))
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
-  | (PLang _ | PCharset _), _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+  | (PLang _ | PSetRef _), _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
   | PRep _, (Obj.Str _ | Obj.List _) -> m_rep key p w s
   | PRep _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
-  | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Lang _) -> guard (Obj.is_empty w) s
+  | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) -> guard (Obj.is_empty w) s
   | PSet1 q, Obj.Set [| x |] -> m key q x s
   | PEntry (kp, vp), Obj.Entry (k, v) ->
       let* s' = m key kp k s in
@@ -346,7 +350,7 @@ let rec m key p w s : sub Seq.t =
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
   | POp (_, ps), Obj.Str v -> m_str key ps v s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
-  | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Lang _) -> m_set key op ps w s
+  | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) -> m_set key op ps w s
   | PCustom _, _ -> invalid_arg "Matcher: custom variable not abstracted"
   | _ -> Seq.empty
 
@@ -701,7 +705,11 @@ and m_rep key p w s =
       let count c = match Build.build c s with Some (Obj.Num k) -> `Known k | Some _ -> `Bad | None -> `Free c in
       let lo' = count lo and hi' = count hi in
       if lo' = `Bad || hi' = `Bad then Seq.empty
-      else if free q s = [] && (match (lo', hi') with `Known _, `Known _ -> true | _ -> false) then
+      else if
+        free q s = []
+        && (match (lo', hi') with `Known _, `Known _ -> true | _ -> false)
+        && (try Build.build (PLang p) s <> None with Obj.Unsupported _ -> false)
+      then
         match Build.build (PLang p) s with Some set -> guard (Obj.mem w set) s | None -> Seq.empty
       else
         let len, piece =
@@ -758,3 +766,14 @@ and match_all key ps part s =
   go 0 ps s
 
 let match_pat key p w s = Seq.filter_map settle (m key p w s)
+
+(* Membership of a declared set that is not a language (Obj.Named): does
+   its pattern match the object? *)
+let named_key = lazy (Key.of_seed "two: membership")
+
+let () =
+  Obj.named_mem :=
+    fun k w ->
+      match Hashtbl.find_opt Build.set_patterns k with
+      | Some p -> not (Seq.is_empty (match_pat (Lazy.force named_key) p w SMap.empty))
+      | None -> false

@@ -70,10 +70,7 @@ and base s =
   | CVAR (k, x) -> advance s; PCustom (k, x)
   | SYM r -> advance s; PSym r
   | TYPE (signed, bits) -> advance s; PType { signed; bits }
-  | CHARSET n ->
-      advance s;
-      if List.mem n charset_names then PCharset n
-      else fail s ("unknown set ^" ^ n ^ ": the character sets are " ^ String.concat " " (List.map (fun n -> "^" ^ n) charset_names))
+  | SETREF r -> advance s; PSetRef r
   | LBRACK ->
       advance s;
       let ps = items s RBRACK in
@@ -224,6 +221,11 @@ let rec decls s close =
 and decl s =
   match (peek s).tok with
   | COMMENT text -> advance s; DComment text
+  | SETREF { path = []; name; _ } ->
+      (* ^name p: a set declaration; the pattern runs to the next declaration *)
+      advance s;
+      DSet (name, pattern s)
+  | SETREF _ -> fail s "a set is declared with a plain ^name in its own file"
   | IDENT "req" -> (
       advance s;
       match (peek s).tok with
@@ -268,7 +270,7 @@ and decl s =
       go ();
       let rule r = Hashtbl.find_opt rules r in
       DKind (k, rule "new", rule "set", rule "get", rule "end")
-  | _ -> fail s "expected req, a .word, a !word or an @kind declaration"
+  | _ -> fail s "expected req, a .word, a !word, an @kind or a ^set declaration"
 
 let parse_program src =
   let s = { toks = tokenize src; pos = 0 } in

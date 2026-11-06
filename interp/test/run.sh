@@ -83,7 +83,10 @@ check lang-pick      'unsupported: listing the members of an infinite set, which
 check lang-no-kind   'unsupported: ^(…) must show whether it describes strings or lists: begin it with "" . or [] .' --main lang.no-kind
 check lang-mixed     'unsupported: ^(…) mixes strings and lists' --main lang.mixed
 check lang-union-in  '^("ab" . many("c"))'                 --main lang.union-in
-check lang-union-out 'unsupported: union of ^(…) with objects outside it' --main lang.union-out
+check lang-union-out '(^("ab" . many("c")) . {"x"})'         --main lang.union-out
+check lang-union-mem '"x"'                                    --main lang.union-mem --input '"x"'
+check lang-union-mem2 '"abcc"'                                --main lang.union-mem --input '"abcc"'
+check lang-union-not ''                                       --main lang.union-mem --input '"y"'
 check lang-empty     ''                                       --main lang.empty
 check lang-ident     '"snake_case"'                           --main lang.identifier --input '"snake_case"'
 check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
@@ -344,11 +347,24 @@ mod_check slash       "$M/slash.two:2: paths start at the project root, so there
 mod_check std-no-req  'error: module std-no-req uses std/io without requiring it: add req std/io' $M/std-no-req.two --main '!x'
 mod_check unknown     "error: no module zzz: $M/zzz.two does not exist" --root $M --main zzz.x
 
-# character sets
+# character sets, and the old global names
+got=$($TWO test/charset-old.two --main .x 2>&1)
+if [ "$got" == "error: unknown set digit in module charset-old; the character sets live in modules now: std/ascii^digit or std/unicode^digit (with req)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL old charset name: $got"; fi
 got=$($TWO test/charset-bad.two --main .bad 2>&1)
-if [ "$got" == "test/charset-bad.two:2: unknown set ^nope: the character sets are ^ascii ^utf8 ^latin1 ^digit ^lower ^upper ^alpha ^alnum ^space ^punct ^control" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
+if [ "$got" == "error: unknown set nope in module charset-bad" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
 n=$($TWO test/charsets.two --main .all --first 2000 | sort -u | wc -l)
 if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ^utf8 enumeration: $n distinct of 2000"; fi
+
+# declared sets
+got=$($TWO test/set-var.two --main .x 2>&1)
+if [ "$got" == "error: the set set-var^bad has the variable ?/x; a set's pattern has none" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set with a variable: $got"; fi
+got=$($TWO test/set-cycle.two --main .x 2>&1)
+if echo "$got" | grep -q "refers to itself without consuming anything"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set cycle: $got"; fi
+if $TWO --fmt test/declared.two | cmp -s - test/declared.two; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL declared.two is not formatted"; fi
+check set-tree       '[1 [2 [3 []]]]'                         --main declared.tree --input '[1 [2 [3 []]]]'
+check set-tree-not   ''                                       --main declared.tree --input '[1 [2 [300]]]'
+check set-user       '{<"id" 1> <"name" "λx">}'               --main declared.user --input '{<"id" 1> <"name" "λx">}'
+check set-user-not   ''                                       --main declared.user --input '{<"id" 1> <"name" "">}'
 
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
@@ -363,8 +379,8 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"

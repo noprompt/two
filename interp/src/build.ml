@@ -20,6 +20,12 @@ let discover = function
   | PWidth (_, w) -> (width_lo w, width_hi w)
   | _ -> (Z.zero, default_hi)
 
+(* Declared sets (^name p), by full name: their resolved patterns, and their
+   values once computed. *)
+let set_patterns : (string, pat) Hashtbl.t = Hashtbl.create 16
+let set_cache : (string, Obj.t) Hashtbl.t = Hashtbl.create 16
+let in_progress : (string, unit) Hashtbl.t = Hashtbl.create 16
+
 let rec build p s = try build_ None p s with Obj.Conflict -> None
 
 and build_ width p (s : Obj.t SMap.t) =
@@ -40,7 +46,7 @@ and build_ width p (s : Obj.t SMap.t) =
   | PSym r -> Some (Sym (sym_key r))
   | PVar x -> SMap.find_opt (var_key x) s
   | PType w -> Some (range (width_lo w) (width_hi w) [])
-  | PCharset n -> Some (charset n)
+  | PSetRef r -> set_value (set_key r)
   | PNil -> Some (List [])
   | PList1 q -> Option.map (fun v -> List [ v ]) (build q s)
   | PEmpty -> Some (Set [||])
@@ -88,6 +94,57 @@ and build_ width p (s : Obj.t SMap.t) =
   | PRep _ -> None (* get uses in(^(many(…))): see Resolve.unpack *)
   | PLang q -> lang q s
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
+
+(* The value of a declared set: a built-in set of characters; in(S) alone
+   is S; strings or lists are a language, like ^(p); a pattern with no
+   choices is the set of its one object. Anything else, and any set that
+   refers to itself, is a Named set, whose membership is a match against its
+   pattern (Matcher installs that). *)
+and set_value key =
+  match Obj.builtin_set key with
+  | Some v -> Some v
+  | None -> (
+      match Hashtbl.find_opt set_cache key with
+      | Some v -> Some v
+      | None when Hashtbl.mem in_progress key -> Some (Obj.Named key)
+      | None -> (
+          match Hashtbl.find_opt set_patterns key with
+          | None -> None
+          | Some p ->
+              Hashtbl.add in_progress key ();
+              let attempt f = try f () with Obj.Unsupported _ | Obj.Conflict -> None in
+              let v =
+                match p with
+                | PIn q -> attempt (fun () -> match build q SMap.empty with Some v when Obj.is_set v -> Some v | _ -> None)
+                | _ -> (
+                    match attempt (fun () -> build p SMap.empty) with
+                    | Some v -> Some (Obj.set_of_list [ v ])
+                    | None -> attempt (fun () -> lang p SMap.empty))
+              in
+              Hashtbl.remove in_progress key;
+              (* a value computed while a self-reference stood in as Named would
+                 be inconsistent with the self-reference: use Named for both *)
+              let v = match v with Some v when not (mentions key v) -> v | _ -> Obj.Named key in
+              (* a union keeps its name: its membership is its pattern's *)
+              let v = match v with Obj.Lang l -> Obj.Lang { l with lname = Some key } | Obj.Union _ -> Obj.Named key | v -> v in
+              Hashtbl.replace set_cache key v;
+              Some v))
+
+and mentions key v =
+  let rec rx = function
+    | Obj.RAtom s | Obj.RIn (s, _) -> obj s
+    | Obj.RCat (a, b) | Obj.RAlt (a, b) -> rx a || rx b
+    | Obj.RRep (r, _, _) -> rx r
+    | _ -> false
+  and obj = function
+    | Obj.Named k -> k = key
+    | Obj.Lang l -> rx l.rx
+    | Obj.Set xs -> Array.exists obj xs
+    | Obj.List xs -> List.exists obj xs
+    | Obj.Entry (a, b) -> obj a || obj b
+    | _ -> false
+  in
+  obj v
 
 (* ^(p): the strings or lists p describes, as a regular language. Pieces
    that are not many(…) or in(…) are built as usual, so bound variables
@@ -196,4 +253,4 @@ and lang q s =
   in
   match words r with
   | Some ws when List.length ws <= limit -> Some (set_of_list (List.filter_map (fun w -> try Some (obj w) with Conflict -> None) ws))
-  | _ -> Some (Lang { lkind = k; rx = r; ex = [] })
+  | _ -> Some (Lang { lkind = k; rx = r; ex = []; lname = None })

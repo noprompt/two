@@ -9,7 +9,7 @@ type tok =
   | CVAR of name_ref * string      (* @kind/x *)
   | KIND of string                 (* @kind   (declaration) *)
   | TYPE of bool * int             (* ^uN, ^iN: signed?, bits *)
-  | CHARSET of string              (* ^ascii, ^utf8, …: a built-in character set *)
+  | SETREF of name_ref             (* ^name, mod^name: a declared set *)
   | NUM of Z.t
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
@@ -44,6 +44,11 @@ let classify_run line s =
       let n = String.sub body (i + 1) (String.length body - i - 1) in
       check n;
       SYM { absolute; path = split_path (String.sub body 0 i); name = n }
+  | None when String.contains body '^' ->
+      let i = String.rindex body '^' in
+      let n = String.sub body (i + 1) (String.length body - i - 1) in
+      check n;
+      SETREF { absolute; path = split_path (String.sub body 0 i); name = n }
   | None when String.contains body '!' ->
       let i = String.rindex body '!' in
       let n = String.sub body (i + 1) (String.length body - i - 1) in
@@ -121,7 +126,7 @@ let tokenize src =
       | '^' when peek 1 = '(' -> i := !i + 2; push (FUNC "^")
       | '^' when peek 1 >= 'a' && peek 1 <= 'z' && not ((peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2)) ->
           incr i;
-          push (CHARSET (read_while is_ident))
+          push (SETREF { absolute = false; path = []; name = read_while is_ident })
       | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
           let signed = peek 1 = 'i' in
           i := !i + 2;
@@ -157,7 +162,7 @@ let tokenize src =
           push (NUM (Z.of_string d))
       | c when is_ident c || c = '/' ->
           let s =
-            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!')
+            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!' || c = '^')
           in
           (match classify_run !line s with
            | IDENT f when peek 0 = '(' -> incr i; push (FUNC f)

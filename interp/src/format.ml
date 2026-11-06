@@ -95,7 +95,7 @@ and atom p =
   | PVar x -> "?/" ^ x
   | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x
   | PType w -> width w
-  | PCharset n -> "^" ^ n
+  | PSetRef r -> name_ref "^" r
   | PNil -> "[]"
   | PList1 q -> "[" ^ item q ^ "]"
   | PEmpty -> "{}"
@@ -166,6 +166,7 @@ and decl d =
   match d with
   | DComment text -> [ comment text ]
   | DReq path -> [ "req " ^ String.concat "/" path ]
+  | DSet (n, p) -> [ "^" ^ n ^ " " ^ pat p ]
   | DWord (n, BBlock c) -> word n :: body "{" "}" c
   | DWord (n, BInline c) -> word n :: body "(" ")" c
   | DWord (_, BNative _) -> []

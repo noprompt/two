@@ -1,0 +1,14 @@
+req std/unicode
+
+^name "" . many(in(std/unicode^char) 1 16)
+
+^user {<"id" in(^u64)> <"name" in(^name)>}
+
+/// a list of numbers and lists like it, at any depth
+^tree [] . many([in(^u8 . ^tree)])
+
+.user
+{ set in(^user) }
+
+.tree
+{ set in(^tree) }

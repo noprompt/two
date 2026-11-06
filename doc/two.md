@@ -117,16 +117,25 @@ w ∈ Obj  ::=  a
   Example: `^uₙ = {0, 1, …, 2ⁿ − 1}`. The object `^u64` is never listed;
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
 
-  **Character sets** are built in: `^ascii`, `^latin1`, `^utf8` (every
-  Unicode character, 1,112,064 of them) and the ASCII classes `^digit`,
-  `^lower`, `^upper`, `^alpha`, `^alnum`, `^space` (space, tab, newline,
-  vertical tab, form feed, carriage return), `^punct` and `^control`
-  (code points 0–31 and 127, as C's `iscntrl`; JSON's control characters
-  are only 0–31). Their elements
-  are one-character strings, so `set in(^alpha)` tests a character and
-  `^(many(in(^lower)))` is every lowercase word. The small ones are listed
-  sets and print by name; `^utf8` is described by code point intervals,
-  which is enough for membership, `S ∖ {w}`, union and lazy enumeration.
+  **Character sets** are sets declared by the built-in modules `std/ascii`,
+  `std/latin1` and `std/unicode` (§5.4), so a file says `req std/ascii` and
+  writes `std/ascii^digit`. There is no bare `^digit`: the module says which
+  repertoire is meant, so ASCII and Unicode never get confused, and the
+  names compose without multiplying.
+
+  | Module | Sets |
+  |---|---|
+  | `std/ascii` | `^char` (0–127), `^digit`, `^lower`, `^upper`, `^alpha`, `^alnum`, `^xdigit`, `^space` (space, tab, newline, vertical tab, form feed, carriage return), `^blank` (space, tab), `^punct`, `^graph`, `^print`, `^control` (0–31 and 127, as C's `iscntrl`) |
+  | `std/latin1` | `^char` (0–255) |
+  | `std/unicode` | `^char` (all 1,112,064 characters), `^assigned`, `^letter`, `^upper`, `^lower`, `^digit` (decimal digits of every script), `^number`, `^punct`, `^symbol`, `^mark`, `^space` (White_Space), `^control`, `^id-start`, `^id-continue` (UAX #31) |
+
+  The Unicode sets come from the Unicode Character Database, version 15.1
+  (`interp/tools/gen_unicode.py`). Their elements are one-character
+  strings, so `set in(std/ascii^alpha)` tests a character and
+  `^(many(in(std/unicode^lower)))` is every lowercase word. Small ones are
+  listed sets and print by name; large ones are code point intervals, which
+  is enough for membership (by binary search), `S ∖ {w}`, union and lazy
+  enumeration.
 
   `^(p)` (§3.3) is the other kind: the set of every string or list `p`
   describes, which can be infinite, such as `^("ab" . many("c"))`. For these
@@ -946,6 +955,7 @@ decl  ::= .f { o }                                          word with a function
         | .f ( o )                                          word that runs in the caller's scope
         | !f { o }  |  !f ( o )                             effect word (§5.6)
         | @K { new { o }  set { o }  get { o } }             custom variable kind
+        | ^s p                                              set: every object p builds
 ```
 
 **Names.** Words and symbols are separate namespaces with separate
@@ -958,6 +968,7 @@ name with one is written in full, from the root:
 | `exe .parse` in `json.two`; `exe json.parse` elsewhere | calls it |
 | `:true` in `json.two`; `json:true` elsewhere | the symbol (json, true), an atom |
 | `exe std/io!read`, `std/io:ok` | the built-in `std/io` module (§5.6) |
+| `^user p` in `people.two`; `^user` there, `people^user` elsewhere | a declared set |
 
 **`req`.** A file names another module only if it says so: `req json` at
 the top of the file loads `json.two` from the project root and lets this
@@ -982,6 +993,28 @@ req mod/a
 {  exe mod/a.word
    … }
 ```
+
+**Sets.** `^name p` declares the set of every object `p` can build, as
+`^(p)` does, but for any pattern without variables, not only strings and
+lists, and with a name:
+
+```
+^name   "" . many(in(std/unicode^char) 1 16)
+^user   {<"id" in(^u64)> <"name" in(^name)>}
+^tree   [] . many([in(^u8 . ^tree)])          a list of numbers and lists like it
+```
+
+`set in(^user)` is then a check of a record's shape: membership is a match
+against the set's pattern, with every `in(…)` a test, so declared sets are
+types without annotations. A set may refer to itself, or to sets that
+refer back to it, but only inside an element (`[…]`, `{…}`, `<…>`,
+`char(…)`), so each step of a membership test looks at a smaller piece of
+the object; a set that reaches itself without consuming anything is a
+static error. A declaration that describes strings or lists is a language
+(§3.3), and a small finite one is listed; any other declared set is
+unlisted, prints by its name, and is equal only to itself, so two
+descriptions never need to be compared. Listing an unlisted set is an
+error, as for `^(…)`.
 
 **Running.** `two FILE --main .word` runs a word of the file named;
 `--main mod/a.word` names any module, which is loaded from the root on
@@ -1671,7 +1704,11 @@ giving 8. The total is 56.
     (by comparing derivatives), but the atoms are sets, possibly other
     `^(…)`, so it needs care; today two descriptions are equal only when
     written alike.
-  - Recursive sets, such as every JSON value, would need named sets.
+  - Recursive sets are declared sets (§5.4), such as
+    `^tree [] . many([in(^u8 . ^tree)])`. Listing a declared set that is
+    not a language, even a finite one such as
+    `^point {<"x" in(^u1)> <"y" in(^u1)>}`, is not supported yet: it would
+    need the mixed-radix enumeration of §8.3 over the set's choices.
 - **`*` beyond numbers: rejected.** Every monoid has repetition
   (`3 * x = x . x . x`), and on numbers that is multiplication. But it does
   not make sense with `set`: against the empty list or string, `0 * x`

@@ -12,14 +12,18 @@ type t =
   | Entry of t * t      (* <key value> *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
-  | Chars of (int * int) list  (* one-character strings whose code points lie in these
-                                  sorted, disjoint intervals; always large (^utf8) *)
+  | Chars of (int * int) array  (* one-character strings whose code points lie in these
+                                   sorted, disjoint intervals; always large *)
+  | Union of t list      (* a union of sets that cannot be merged (a listed set, a range,
+                            a language, a declared set); membership is any part's *)
+  | Named of string      (* a set declared with ^name, identified by its full name
+                            (people^user); membership is a match against its pattern *)
   | Lang of lang         (* ^(p): every string or list p describes, minus finitely many *)
   | Handle of int        (* a stream handle: only /io!open makes these *)
 
 (* A regular language over atoms: code points for strings, elements for
    lists. Each atom is drawn from a set object. *)
-and lang = { lkind : [ `Str | `List ]; rx : rx; ex : t list }
+and lang = { lkind : [ `Str | `List ]; rx : rx; ex : t list; lname : string option (* the declared set it came from, for printing *) }
 
 and rx =
   | RNone                (* nothing *)
@@ -42,7 +46,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Lang _ -> 5 | Handle _ -> 6
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> 5 | Handle _ -> 6
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -121,8 +125,11 @@ let rec compare a b =
         let c = compare_rx x.rx y.rx in
         if c <> 0 then c else compare_list x.ex y.ex
   | Chars x, Chars y -> Stdlib.compare x y
-  | Set _, (Range _ | Chars _ | Lang _) | Range _, (Chars _ | Lang _) | Chars _, Lang _ -> -1
-  | (Range _ | Chars _ | Lang _), Set _ | (Chars _ | Lang _), Range _ | Lang _, Chars _ -> 1
+  | Named x, Named y -> String.compare x y
+  | Union x, Union y -> compare_list x y
+  | (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _), (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _) ->
+      let tag = function Set _ -> 0 | Range _ -> 1 | Chars _ -> 2 | Named _ -> 3 | Union _ -> 4 | _ -> 5 in
+      Stdlib.compare (tag a) (tag b)
   | _ -> Stdlib.compare (rank a) (rank b)
 
 and compare_rx a b =
@@ -210,7 +217,11 @@ let rec range lo hi ex =
 
 let utype n = range Z.zero (Z.pred (Z.shift_left Z.one n)) []
 
-let is_set = function Set _ | Range _ | Chars _ | Lang _ -> true | _ -> false
+let is_set = function Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> true | _ -> false
+
+(* Membership of a declared set is a match against its pattern, which the
+   matcher installs here (Obj cannot call it directly). *)
+let named_mem : (string -> t -> bool) ref = ref (fun _ _ -> false)
 
 (* ---- sets of characters ---- *)
 
@@ -219,7 +230,7 @@ let char_obj c = Str (str_of_array [| c |])
 (* The code point of a one-character string. *)
 let code_of = function Str v when v.len = 1 -> Some (str_get v 0) | _ -> None
 
-let chars_size ivs = List.fold_left (fun n (a, b) -> n + b - a + 1) 0 ivs
+let chars_size ivs = Array.fold_left (fun n (a, b) -> n + b - a + 1) 0 ivs
 
 (* Normal form: sorted, merged intervals of real characters; a small set
    is listed, like a small range. *)
@@ -233,28 +244,53 @@ let chars ivs =
   (* surrogates are not characters *)
   let ivs = List.concat_map (fun (a, b) -> if b < 0xD800 || a > 0xDFFF then [ (a, b) ] else [ (a, 0xD7FF); (0xE000, b) ]) (merge ivs) in
   let ivs = merge (List.filter (fun (a, b) -> a <= b) ivs) in
+  let ivs = Array.of_list ivs in
   if Z.leq (Z.of_int (chars_size ivs)) small_limit then
-    Set (Array.of_list (List.concat_map (fun (a, b) -> List.init (b - a + 1) (fun i -> char_obj (a + i))) ivs))
+    Set (Array.of_list (List.concat_map (fun (a, b) -> List.init (b - a + 1) (fun i -> char_obj (a + i))) (Array.to_list ivs)))
   else Chars ivs
 
-let chars_mem c ivs = List.exists (fun (a, b) -> a <= c && c <= b) ivs
+(* Binary search over the intervals. *)
+let chars_mem c ivs =
+  let lo = ref 0 and hi = ref (Array.length ivs - 1) and found = ref false in
+  while (not !found) && !lo <= !hi do
+    let mid = (!lo + !hi) / 2 in
+    let a, b = ivs.(mid) in
+    if c < a then hi := mid - 1 else if c > b then lo := mid + 1 else found := true
+  done;
+  !found
 
-(* The built-in character sets (doc/two.md §2), as code point intervals. *)
-let charset_intervals = function
-  | "ascii" -> [ (0, 127) ]
-  | "utf8" -> [ (0, 0x10FFFF) ]
-  | "latin1" -> [ (0, 255) ]
-  | "digit" -> [ (48, 57) ]
-  | "lower" -> [ (97, 122) ]
-  | "upper" -> [ (65, 90) ]
-  | "alpha" -> [ (65, 90); (97, 122) ]
-  | "alnum" -> [ (48, 57); (65, 90); (97, 122) ]
-  | "space" -> [ (9, 13); (32, 32) ]
-  | "punct" -> [ (33, 47); (58, 64); (91, 96); (123, 126) ]
-  | "control" -> [ (0, 31); (127, 127) ]
-  | n -> invalid_arg ("Obj.charset " ^ n)
+(* The built-in character sets (doc/two.md §2): the modules std/ascii,
+   std/latin1 and std/unicode, as code point intervals. *)
+let builtin_intervals =
+  [
+    ("std/ascii^char", [ (0, 127) ]);
+    ("std/ascii^digit", [ (48, 57) ]);
+    ("std/ascii^lower", [ (97, 122) ]);
+    ("std/ascii^upper", [ (65, 90) ]);
+    ("std/ascii^alpha", [ (65, 90); (97, 122) ]);
+    ("std/ascii^alnum", [ (48, 57); (65, 90); (97, 122) ]);
+    ("std/ascii^xdigit", [ (48, 57); (65, 70); (97, 102) ]);
+    ("std/ascii^space", [ (9, 13); (32, 32) ]);
+    ("std/ascii^blank", [ (9, 9); (32, 32) ]);
+    ("std/ascii^punct", [ (33, 47); (58, 64); (91, 96); (123, 126) ]);
+    ("std/ascii^graph", [ (33, 126) ]);
+    ("std/ascii^print", [ (32, 126) ]);
+    ("std/ascii^control", [ (0, 31); (127, 127) ]);
+    ("std/latin1^char", [ (0, 255) ]);
+  ]
+  @ List.map (fun (n, ivs) -> ("std/unicode^" ^ n, Array.to_list ivs)) Unicode_tables.sets
 
-let charset n = chars (charset_intervals n)
+let builtin_cache : (string, t) Hashtbl.t = Hashtbl.create 32
+
+let builtin_set key =
+  match Hashtbl.find_opt builtin_cache key with
+  | Some v -> Some v
+  | None -> (
+      match List.assoc_opt key builtin_intervals with
+      | Some ivs -> let v = chars ivs in Hashtbl.add builtin_cache key v; Some v
+      | None -> None)
+
+let builtin_set_modules = [ [ "std"; "ascii" ]; [ "std"; "latin1" ]; [ "std"; "unicode" ] ]
 
 (* Regular languages (doc/two.md §3.4): smart constructors keep terms
    small, and membership is decided by Brzozowski derivatives. *)
@@ -296,7 +332,9 @@ and set_empty = function
   | Set xs -> Array.length xs = 0
   | Range _ -> false
   | Lang l -> rx_empty l.rx && l.ex = []
-  | Chars ivs -> ivs = []
+  | Chars ivs -> Array.length ivs = 0
+  | Named _ -> false
+  | Union ps -> List.for_all set_empty ps
   | _ -> false
 
 let rec rx_finite = function
@@ -311,6 +349,8 @@ let size = function
   | Set xs -> Z.of_int (Array.length xs)
   | Range (lo, hi, ex) -> Z.sub (Z.succ (Z.sub hi lo)) (Z.of_int (List.length ex))
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
+  | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
+  | Union _ -> raise (Unsupported "listing the members of a union of described sets")
   | _ -> invalid_arg "Obj.size"
 
 let is_empty = function Lang l -> rx_empty l.rx | s -> Z.equal (size s) Z.zero
@@ -323,6 +363,8 @@ let rec mem x s =
   | Range (lo, hi, ex), Num v ->
       Z.leq lo v && Z.leq v hi && not (List.exists (Z.equal v) ex)
   | Chars ivs, _ -> ( match code_of x with Some c -> chars_mem c ivs | None -> false)
+  | Named k, _ -> !named_mem k x
+  | Union ps, _ -> List.exists (mem x) ps
   | Lang l, (Str _ | List _) ->
       let atoms =
         match x with
@@ -353,7 +395,7 @@ and deriv a = function
   | RRep (r, lo, hi) -> rcat (deriv a r) (rrep r (Z.max Z.zero (Z.pred lo)) (Z.pred hi))
   | RIn (_, r) -> deriv a r
 
-let remove x s =
+let rec remove x s =
   match (s, x) with
   | Set xs, _ ->
       let i = lower xs (fun e -> compare e x) in
@@ -365,7 +407,9 @@ let remove x s =
   | Lang l, _ when mem x s -> Lang { l with ex = List.sort_uniq compare (x :: l.ex) }
   | Chars ivs, _ when mem x s ->
       let c = Option.get (code_of x) in
-      chars (List.concat_map (fun (a, b) -> if a <= c && c <= b then [ (a, c - 1); (c + 1, b) ] else [ (a, b) ]) ivs)
+      chars (List.concat_map (fun (a, b) -> if a <= c && c <= b then [ (a, c - 1); (c + 1, b) ] else [ (a, b) ]) (Array.to_list ivs))
+  | Named k, _ -> raise (Unsupported ("taking a member out of " ^ k ^ ", which is described, not listed"))
+  | Union ps, _ when mem x s -> Union (List.map (remove x) ps)
   | _ -> s
 
 (* The d-th element of a set in canonical order, 0 ≤ d < size. *)
@@ -380,7 +424,9 @@ let unrank s d =
         | (a, b) :: rest -> if d <= b - a then char_obj (a + d) else go (d - (b - a + 1)) rest
         | [] -> invalid_arg "Obj.unrank"
       in
-      go (Z.to_int d) ivs
+      go (Z.to_int d) (Array.to_list ivs)
+  | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
+  | Union _ -> raise (Unsupported "listing the members of a union of described sets")
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | _ -> invalid_arg "Obj.unrank"
 
@@ -389,6 +435,8 @@ let elements = function
   | Range _ -> raise (Unsupported "listing every element of a large range")
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | Chars _ -> raise (Unsupported "listing every element of a large set of characters")
+  | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
+  | Union _ -> raise (Unsupported "listing the members of a union of described sets")
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
@@ -400,27 +448,30 @@ let union a b =
       if List.for_all inside ys then
         range lo hi
           (List.filter (fun e -> not (List.exists (equal (Num e)) ys)) ex)
-      else raise (Unsupported "union of a large range with elements outside it")
+      else Union [ a; b ]
   | Range (l1, h1, e1), Range (l2, h2, e2) when Z.equal l1 l2 && Z.equal h1 h2 ->
       range l1 h1 (List.filter (fun e -> List.exists (Z.equal e) e2) e1)
   | Chars ivs, Set ys | Set ys, Chars ivs ->
       let cs = Array.to_list ys |> List.map code_of in
-      if List.mem None cs then raise (Unsupported "union of a set of characters with other objects")
-      else chars (ivs @ List.map (fun c -> let c = Option.get c in (c, c)) cs)
-  | Chars a, Chars b -> chars (a @ b)
+      if List.mem None cs then Union [ a; b ]
+      else chars (Array.to_list ivs @ List.map (fun c -> let c = Option.get c in (c, c)) cs)
+  | Chars a, Chars b -> chars (Array.to_list a @ Array.to_list b)
   | Lang l, Set ys | Set ys, Lang l ->
       (* only members it is missing can be added back *)
       let ys = Array.to_list ys in
       if List.for_all (fun y -> mem y (Lang { l with ex = [] })) ys
       then Lang { l with ex = List.filter (fun e -> not (List.exists (equal e) ys)) l.ex }
-      else raise (Unsupported "union of ^(…) with objects outside it")
+      else Union [ a; b ]
   | Lang l1, Lang l2 when compare (Lang { l1 with ex = [] }) (Lang { l2 with ex = [] }) = 0 ->
       Lang { l1 with ex = List.filter (fun e -> List.exists (equal e) l2.ex) l1.ex }
-  | _ -> raise (Unsupported "union of two different large sets")
+  | _ ->
+      (* sets that cannot be merged stay apart: membership is any part's *)
+      let parts = function Union ps -> ps | s -> [ s ] in
+      Union (parts a @ parts b)
 
 let disjoint a b =
   match (a, b) with
-  | Chars x, Chars y -> not (List.exists (fun (a, b) -> List.exists (fun (c, d) -> a <= d && c <= b) y) x)
+  | Chars x, Chars y -> not (Array.exists (fun (a, b) -> Array.exists (fun (c, d) -> a <= d && c <= b) y) x)
   | Set xs, s | s, Set xs -> not (Array.exists (fun x -> mem x s) xs)
   | _ -> raise (Unsupported "disjointness of two large sets")
 
@@ -441,10 +492,9 @@ let quote v =
   Buffer.add_char b '"';
   Buffer.contents b
 
-(* The name of a built-in character set equal to this listed set, if any. *)
-let named_sets = lazy (List.filter_map (fun n -> match charset n with Set _ as o -> Some (n, o) | _ -> None) [ "digit"; "lower"; "upper"; "alpha"; "alnum"; "space"; "punct"; "control"; "ascii"; "latin1" ])
-
-let charset_name s = List.find_map (fun (n, o) -> if compare o s = 0 then Some n else None) (Lazy.force named_sets)
+(* The name of a built-in character set equal to this set, if any. *)
+let builtin_name s =
+  List.find_map (fun (k, _) -> match builtin_set k with Some o when compare o s = 0 -> Some k | _ -> None) builtin_intervals
 
 let rec to_string = function
   | Num n -> Z.to_string n
@@ -453,28 +503,46 @@ let rec to_string = function
   | Handle n -> "<handle " ^ string_of_int n ^ ">"
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
   | Entry (k, v) -> "<" ^ to_string k ^ " " ^ to_string v ^ ">"
-  | Set xs when Array.length xs >= 6 && Array.for_all (fun x -> code_of x <> None) xs && charset_name (Set xs) <> None ->
-      "^" ^ Option.get (charset_name (Set xs))
+  | Set xs when Array.length xs >= 6 && Array.for_all (fun x -> code_of x <> None) xs && builtin_name (Set xs) <> None ->
+      Option.get (builtin_name (Set xs))
+  | Named k -> k
+  | Union ps -> "(" ^ String.concat " . " (List.map to_string ps) ^ ")"
   | Set xs -> "{" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ "}"
   | Chars ivs -> (
-      let all = [ (0, 0xD7FF); (0xE000, 0x10FFFF) ] in
-      let missing = chars_size all - chars_size ivs in
-      if ivs = all then "^utf8"
-      else
-        (* the gaps between the intervals, within all characters *)
-        let gaps =
-          let rec go from = function
-            | (a, b) :: rest -> (from, a - 1) :: go (b + 1) rest
-            | [] -> [ (from, 0x10FFFF) ]
+      match builtin_name (Chars ivs) with
+      | Some k -> k
+      | None -> (
+          (* a built-in set with a few characters taken out *)
+          (* the code points of big that are not in small, by interval arithmetic *)
+          let diff big small =
+            List.concat_map
+              (fun (a, b) ->
+                let cuts = List.filter (fun (c, d) -> d >= a && c <= b) (Array.to_list small) in
+                let rec go from = function
+                  | [] -> if from <= b then [ (from, b) ] else []
+                  | (c, d) :: rest -> (if c > from then [ (from, min b (c - 1)) ] else []) @ go (max from (d + 1)) rest
+                in
+                go a cuts)
+              (Array.to_list big)
+            |> List.concat_map (fun (a, b) -> if b - a > 16 then [ (a, a); (b, b); (a, b) ] else List.init (b - a + 1) (fun i -> a + i) |> List.map (fun c -> (c, c)))
+            |> List.filter_map (fun (a, b) -> if a = b then Some a else None)
           in
-          go 0 ivs |> List.concat_map (fun (a, b) -> if b - a > 32 then [ (a, a); (b, b); (a, b) ] else List.init (max 0 (b - a + 1)) (fun i -> (a + i, a + i)))
-        in
-        let removed = List.filter_map (fun (a, b) -> if a = b && (a < 0xD800 || a > 0xDFFF) then Some a else None) gaps in
-        if missing <= 16 && List.length removed = missing then
-          "^utf8 minus {" ^ String.concat " " (List.map (fun c -> quote (str_of_array [| c |])) removed) ^ "}"
-        else
-          "{" ^ String.concat " "
-            (List.map (fun (a, b) -> quote (str_of_array [| a |]) ^ ".." ^ quote (str_of_array [| b |])) ivs) ^ "}")
+          let near =
+            List.find_map
+              (fun (k, _) ->
+                match builtin_set k with
+                | Some (Chars big) when chars_size big - chars_size ivs <= 16 && chars_size big >= chars_size ivs
+                                        && Array.for_all (fun (a, b) -> chars_mem a big && chars_mem b big) ivs ->
+                    let gone = diff big ivs in
+                    if List.length gone = chars_size big - chars_size ivs then Some (k, gone) else None
+                | _ -> None)
+              builtin_intervals
+          in
+          match near with
+          | Some (k, gone) -> k ^ " minus {" ^ String.concat " " (List.map (fun c -> quote (str_of_array [| c |])) gone) ^ "}"
+          | None ->
+              "{" ^ String.concat " "
+                (List.map (fun (a, b) -> quote (str_of_array [| a |]) ^ ".." ^ quote (str_of_array [| b |])) (Array.to_list ivs)) ^ "}"))
   | Range (lo, hi, ex) ->
       let n = Z.numbits hi in
       let base =
@@ -487,7 +555,7 @@ let rec to_string = function
       if ex = [] then base
       else base ^ " minus {" ^ String.concat " " (List.map Z.to_string ex) ^ "}"
   | Lang l ->
-      let base = "^(" ^ rx_string l.lkind l.rx ^ ")" in
+      let base = match l.lname with Some k -> k | None -> "^(" ^ rx_string l.lkind l.rx ^ ")" in
       if l.ex = [] then base else base ^ " minus {" ^ String.concat " " (List.map to_string l.ex) ^ "}"
 
 (* A listed set that is exactly a width prints as its type, ^u8. *)

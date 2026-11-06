@@ -25,7 +25,7 @@ let normalize p =
   in
   go [] parts
 
-let builtin path = List.exists (fun (b : Builtins.t) -> b.path = path) Builtins.all
+let builtin path = List.exists (fun (b : Builtins.t) -> b.path = path) Builtins.all || List.mem path Obj.builtin_set_modules
 
 let valid_segment s =
   s <> "" && String.for_all (fun c -> match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true | _ -> false) s

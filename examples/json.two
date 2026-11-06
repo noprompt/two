@@ -1,3 +1,5 @@
+req std/ascii
+
 /// a string → [json:ok value] or [json:error [line column] message]
 .decode
 {  set ?/text
@@ -14,7 +16,7 @@
          get [:error [?/l ?/c] "unexpected text after the value"] ) ) }
 
 /// [line column rest] with leading whitespace skipped; JSON's whitespace is
-/// narrower than ^space, and a newline starts a new line
+/// narrower than std/ascii^space, and a newline starts a new line
 .ws
 {  (  set [?/l ?/c (in({" " "\t" "\r"}) . ?/r)]
       get [?/l (?/c + 1) ?/r]
@@ -75,7 +77,7 @@
 .digit
 {  set ?/ch
    get char(?/ch)
-   set in(^digit)
+   set in(std/ascii^digit)
    get ?/ch
    set 48 + ?/d
    get ?/d }
@@ -110,7 +112,7 @@
       exe .string
    |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
       get {char(?/ch)} \. {"\"" "\\"}
-      nop "JSON's control characters are 0-31; ^control also has DEL, which JSON allows"
+      nop "JSON's control characters are 0-31; std/ascii^control also has DEL, which JSON allows"
       get max(?/ch 32)
       set ?/ch
       get [?/l (?/c + 1) ?/r (?/acc . char(?/ch)) ?/start]
