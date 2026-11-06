@@ -43,10 +43,10 @@ not inside any module.
 | | `{1 2 3}` → `sets.sum` | `6`, **six times** |
 | | `{1 2 3}` → `sets.sum-once` | `6`, once (uses `one`) |
 | `db.two` | `db.staff` | `["ada" db:math]`, `["grace" db:navy]` |
-| `json.two` | `"{\"a\": [1, {\"b\": null}]}"` → `json.decode` | `[json:ok {<"a" [1 {<"b" json:null>}]>}]` |
+| `json.two` | `"{\"a\": [1, {\"b\": null}]}"` → `json.decode` | `[json:ok {("a" [1 {("b" json:null)}])}]` |
 | | `"[true,\n  false,\n  oops]"` → `json.decode` | `[json:error [3 3] "expected a value"]` |
 | | `"{\"a\": 1, \"a\": 2}"` → `json.decode` | `[json:error [1 10] "duplicate key"]` |
-| | `{<"k" [1 2]>}` → `json.encode` | `"{\"k\": [1, 2]}"` |
+| | `{("k" [1 2])}` → `json.encode` | `"{\"k\": [1, 2]}"` |
 | `stats.two` | `[stats:a stats:b stats:a]` → `stats.histogram` | `{[stats:a 2] [stats:b 1]}` |
 | `rand.two` | `rand.any-u32` | every u32 once; the first is uniformly random |
 | | `[{1 2 3 4} 5]` → `rand.subset-sum` | `{1 4}` and `{2 3}`, once each |
@@ -80,7 +80,7 @@ through the native `std/io` module with handles passed around in the object.
 | number | a number (integers that fit in 64 bits; no fractions or exponents yet) |
 | string | a string |
 | array | a list |
-| object | a set of entries `{<key value> …}`, where each key is text |
+| object | a set of entries `{(key value) …}`, where each key is text |
 
 The table is also declared in the language, as the set `json^value`:
 
@@ -89,7 +89,7 @@ The table is also declared in the language, as the set `json^value`:
 ^number  in(^i64 . ^u64)
 ^text    "" . many(in(std/unicode^char))
 ^array   [] . many([in(^value)])
-^object  many({<in(^text) in(^value)>})
+^object  many({(in(^text) in(^value))})
 ```
 
 `set in(json^value)` checks that an object is a JSON value, at any depth:

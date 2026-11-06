@@ -23,6 +23,7 @@ let rec binds = function
   | PRep (q, lo, hi) -> S.union (binds q) (S.union (binds lo) (binds hi))
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> binds q
   | PEntry (k, v) -> S.union (binds k) (binds v)
+  | PVec ps -> List.fold_left (fun a q -> S.union a (binds q)) S.empty ps
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (binds q)) S.empty qs
   | _ -> S.empty
 
@@ -32,6 +33,7 @@ let rec all_vars = function
   | PIn q | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PLang q -> all_vars q
   | PRep (q, lo, hi) -> S.union (all_vars q) (S.union (all_vars lo) (all_vars hi))
   | PEntry (k, v) -> S.union (all_vars k) (all_vars v)
+  | PVec ps -> List.fold_left (fun a q -> S.union a (all_vars q)) S.empty ps
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (all_vars q)) S.empty qs
   | _ -> S.empty
 
@@ -40,6 +42,7 @@ let rec needs = function
   | PLang q -> all_vars q
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> needs q
   | PEntry (k, v) -> S.union (needs k) (needs v)
+  | PVec ps -> List.fold_left (fun a q -> S.union a (needs q)) S.empty ps
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (needs q)) S.empty qs
   | _ -> S.empty
 
@@ -48,6 +51,7 @@ let rec binds_in = function
   | PIn q -> S.union (binds q) (needs q)
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> binds_in q
   | PEntry (k, v) -> S.union (binds_in k) (binds_in v)
+  | PVec ps -> List.fold_left (fun a q -> S.union a (binds_in q)) S.empty ps
   | POp (_, qs) -> List.fold_left (fun a q -> S.union a (binds_in q)) S.empty qs
   | _ -> S.empty
 
@@ -55,6 +59,7 @@ let rec syms = function
   | PSym r -> [ sym_key r ]
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PIn q -> syms q
   | PEntry (k, v) -> syms k @ syms v
+  | PVec ps -> List.concat_map syms ps
   | POp (_, qs) -> List.concat_map syms qs
   | _ -> []
 
@@ -113,6 +118,7 @@ let rec several bound p =
   | POp ((Add | Mul), ps) -> List.length (List.filter unbound ps) >= 2 || List.exists (several bound) ps
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> several bound q
   | PEntry (k, v) -> several bound k || several bound v
+  | PVec ps -> List.exists (several bound) ps
   | _ -> false
 
 (* in(^(…)) with an unbounded repetition: listing its members never ends *)
@@ -120,6 +126,7 @@ let rec lists_infinite = function
   | PIn (PLang q) -> unbounded q
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> lists_infinite q
   | PEntry (k, v) -> lists_infinite k || lists_infinite v
+  | PVec ps -> List.exists lists_infinite ps
   | POp (_, ps) -> List.exists lists_infinite ps
   | _ -> false
 
@@ -139,12 +146,21 @@ let rec kinds ctx c p =
    | POp (op, ps) ->
        let ks = List.sort_uniq compare (List.filter_map Matcher.kind_of ps) in
        let numeric = match op with Add | Mul | Max | Min -> true | _ -> false in
-       if List.length ks > 1 || (numeric && List.exists (fun k -> k <> 0) ks) then
+       (* numbers, or vectors (rank 7) under + and .; * may scale a vector by numbers *)
+       let ok =
+         match op with
+         | Mul -> List.for_all (fun k -> k = 0 || k = 7) ks && List.length (List.filter (( = ) 7) ks) <= 1
+         | Add -> ks = [] || ks = [ 0 ] || ks = [ 7 ]
+         | Cat -> List.length ks <= 1
+         | _ -> not (numeric && List.exists (fun k -> k <> 0) ks) && List.length ks <= 1
+       in
+       if not ok then
          warn ctx c "this pattern mixes kinds of objects, so it can never match or build"
    | _ -> ());
   match p with
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PIn q -> kinds ctx c q
   | PEntry (k, v) -> kinds ctx c k; kinds ctx c v
+  | PVec ps -> List.iter (kinds ctx c) ps
   | POp (_, qs) -> List.iter (kinds ctx c) qs
   | _ -> ()
 

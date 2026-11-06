@@ -33,6 +33,7 @@ type shape = {
   entry : bool;
   sym : syms;
   handle : bool;
+  vec : bool;
   chars : (Z.t * Z.t) option;  (* for a string: the range of its code points (None: only "") *)
   elem : shape option;     (* for a list: the shape of its elements (None: any) *)
 }
@@ -41,14 +42,14 @@ let full = (Build.default_lo, Build.default_hi)
 let all_chars = Some (Z.zero, Z.of_int 0x10FFFF)
 
 let top =
-  { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true; chars = all_chars; elem = None }
+  { num = Some full; str = true; list = true; set = true; entry = true; sym = AnySym; handle = true; vec = true; chars = all_chars; elem = None }
 
 let none =
-  { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; chars = all_chars; elem = None }
+  { num = None; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; chars = all_chars; elem = None }
 let only_num lo hi = { none with num = Some (lo, hi) }
 let any_num = only_num (fst full) (snd full)
 let code_point = only_num Z.zero (Z.of_int 0x10FFFF)
-let is_none s = s.num = None && (not s.str) && (not s.list) && (not s.set) && (not s.entry) && s.sym = NoSym && not s.handle
+let is_none s = s.num = None && (not s.str) && (not s.list) && (not s.set) && (not s.entry) && s.sym = NoSym && (not s.handle) && not s.vec
 
 let max_elem_depth = 3
 
@@ -81,6 +82,7 @@ let rec meet a b =
           let z = SSet.inter x y in
           if SSet.is_empty z then NoSym else Syms z);
     handle = a.handle && b.handle;
+    vec = a.vec && b.vec;
   }
 
 let rec join a b =
@@ -112,6 +114,7 @@ let rec join a b =
           let z = SSet.union x y in
           if SSet.cardinal z > 8 then AnySym else Syms z);
     handle = a.handle || b.handle;
+    vec = a.vec || b.vec;
   }
 
 (* Widening with thresholds: a range that grows jumps to the next standard
@@ -278,9 +281,9 @@ let rec refine h t s =
       else
         let single =
           match s' with
-          | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ }
+          | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; _ }
             when Z.equal l u -> Some (Num l)
-          | { num = None; str = false; list = false; set = false; entry = false; sym = Syms x; handle = false; _ }
+          | { num = None; str = false; list = false; set = false; entry = false; sym = Syms x; handle = false; vec = false; _ }
             when SSet.cardinal x = 1 -> Some (Sym (SSet.choose x))
           | _ -> None
         in
@@ -401,6 +404,7 @@ let char_range = function
       | _ -> None)
 
 let rec pkind = function
+  | PVec _ -> Some `Vec
   | PIn q when char_range q <> None -> Some `Str
   | PNum _ | PWidth _ | POp ((Add | Mul | Max | Min), _) -> Some `Num
   | PStr _ | PChar _ -> Some `Str
@@ -417,10 +421,10 @@ let tkind h t =
   | SetLit _ -> Some `Set
   | V _ as v -> (
       match shape_of h v with
-      | { str = true; list = false; set = false; num = None; _ } -> Some `Str
-      | { str = false; list = true; set = false; num = None; _ } -> Some `List
-      | { str = false; list = false; set = true; num = None; _ } -> Some `Set
-      | { str = false; list = false; set = false; num = Some _; _ } -> Some `Num
+      | { str = true; list = false; set = false; num = None; vec = false; _ } -> Some `Str
+      | { str = false; list = true; set = false; num = None; vec = false; _ } -> Some `List
+      | { str = false; list = false; set = true; num = None; vec = false; _ } -> Some `Set
+      | { str = false; list = false; set = false; num = Some _; vec = false; _ } -> Some `Num
       | _ -> None)
   | _ -> None
 
@@ -452,6 +456,10 @@ let rec build p st : (term * st) list =
   | PEntry (a, b) ->
       bind (fun (ta, st) -> List.map (fun (tb, st) -> (Entry (ta, tb), st)) (build b st)) (build a st)
   | PType _ | PLang _ | PSetRef _ -> let st, v = fresh_st st { none with set = true } in [ (v, st) ]
+  | PVec ps ->
+      (* the components are built for their constraints; the vector itself is not tracked *)
+      let sts = List.fold_left (fun sts q -> bind (fun st -> List.map snd (build q st)) sts) [ st ] ps in
+      List.map (fun st -> let st, v = fresh_st st { none with vec = true } in (v, st)) sts
   | PRep _ -> []
   | PWidth (q, w) ->
       bind (fun (t, st) -> List.map (fun st -> (t, st)) (refine_st st t (only_num (width_lo w) (width_hi w)))) (build q st)
@@ -474,7 +482,14 @@ and combine_terms op pk ts st =
   match op with
   | Add | Mul | Max | Min ->
       let sts = List.fold_left (fun sts t -> bind (fun st -> refine_st st t any_num) sts) [ st ] ts in
-      List.map (fun st -> (norm st.heap (Op (op, ts)), st)) sts
+      let numeric = List.map (fun st -> (norm st.heap (Op (op, ts)), st)) sts in
+      (* + and * of vectors give a vector *)
+      let vector =
+        if (op = Add || op = Mul) && List.exists (fun t -> (shape_of st.heap t).vec) ts then
+          let st, v = fresh_st st { none with vec = true } in [ (v, st) ]
+        else []
+      in
+      numeric @ vector
   | Cat | Disj -> (
       let k = match pk with Some k -> Some k | None -> List.find_map (tkind st.heap) ts in
       match k with
@@ -491,6 +506,7 @@ and combine_terms op pk ts st =
           in
           List.map (fun (ss, st) -> (norm st.heap (Seq (k, ss)), st)) (segs st ts)
       | Some `Num -> combine_terms Add None ts st
+      | Some `Vec -> let st, v = fresh_st st { none with vec = true } in [ (v, st) ]
       | Some `Set ->
           let lits = List.map (fun t -> match norm st.heap t with SetLit es -> Some es | _ -> None) ts in
           if List.mem None lits then let st, v = fresh_st st { none with set = true } in [ (v, st) ]
@@ -508,6 +524,10 @@ and am p t st : st list =
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
   | PType _ | PLang _ | PSetRef _ -> refine_st st t { none with set = true }
+  | PVec ps ->
+      bind
+        (fun st -> List.fold_left (fun sts q -> bind (fun st -> let st, c = fresh_st st top in am q c st) sts) [ st ] ps)
+        (refine_st st t { none with vec = true })
   | PRep (q, lo, hi) ->
       (* each piece is a string or list like the whole; the counts are numbers *)
       bind
@@ -546,17 +566,39 @@ and am p t st : st list =
   | PSet1 _ -> am_set Disj [ p ] t st
   | PNil | PList1 _ -> am_seq KList [ p ] t st
   | PStr _ | PChar _ -> am_seq KStr [ p ] t st
-  | POp (((Add | Mul | Max | Min) as o), ps) -> am_num o ps t st
+  | POp (((Add | Mul | Max | Min) as o), ps) -> am_num o ps t st @ vec_alt o p t st
   | POp (((Cat | Disj) as o), ps) -> (
       let k = match pkind p with Some k -> Some k | None -> tkind st.heap t in
       match k with
       | Some `Str -> am_seq KStr ps t st
       | Some `List -> am_seq KList ps t st
-      | Some `Num -> am_num Add ps t st
+      | Some `Num -> am_num Add ps t st @ vec_alt Add p t st
+      | Some `Vec -> vec_alt Add p t st
       | Some `Set -> am_set o ps t st
       | None ->
           (* unknown kind: each part is some object *)
           List.fold_left (fun sts q -> bind (fun st -> let st, v = fresh_st st top in am q v st) sts) [ st ] ps)
+
+(* + . * against something that may be a vector: the object is a vector,
+   and every variable the pattern binds is some object (coarse, but sound) *)
+and vec_alt o p t st =
+  if o = Max || o = Min || not (shape_of st.heap t).vec then []
+  else
+    let rec vars = function
+      | PVar x -> [ x ]
+      | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> vars q
+      | PEntry (a, b) -> vars a @ vars b
+      | PVec qs | POp (_, qs) -> List.concat_map vars qs
+      | _ -> []
+    in
+    List.map
+      (fun st ->
+        List.fold_left
+          (fun st x ->
+            if SMap.mem (var_name x) st.env then st
+            else let st, v = fresh_st st top in { st with env = SMap.add (var_name x) v st.env })
+          st (vars p))
+      (refine_st st t { none with vec = true })
 
 and am_num o ps t st =
   let sts = refine_st st t any_num in
@@ -890,8 +932,8 @@ let rec elem_set s =
     else Some (PType (match width_of (l, u) with Some w -> w | None -> cover_width (l, u) 1))
   in
   match s with
-  | { num = Some r; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ } -> num_set r
-  | { str = true; num = None; list = false; set = false; entry = false; sym = NoSym; handle = false; chars; _ } -> (
+  | { num = Some r; str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; _ } -> num_set r
+  | { str = true; num = None; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; chars; _ } -> (
       match chars with
       | None -> Some (PSet1 (PStr [||]))
       | Some (l, u) ->
@@ -902,12 +944,12 @@ let rec elem_set s =
             else Option.map (fun p -> PChar (PIn p)) (num_set (l, u))
           in
           Option.map (fun p -> PLang (POp (Cat, [ PStr [||]; PRep (p, rep_lo, rep_hi) ]))) one)
-  | { list = true; str = false; num = None; set = false; entry = false; sym = NoSym; handle = false; elem; _ } -> (
+  | { list = true; str = false; num = None; set = false; entry = false; sym = NoSym; handle = false; vec = false; elem; _ } -> (
       match elem with
       | None -> None
       | Some e when is_none e -> Some (PSet1 PNil)
       | Some e -> Option.map (fun p -> PLang (POp (Cat, [ PNil; PRep (PList1 (PIn p), rep_lo, rep_hi) ]))) (elem_set e))
-  | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
+  | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; vec = false; _ } ->
       Some (mk_op Cat (List.map (fun x -> PSet1 (PSym (sym_ref x))) (SSet.elements xs)))
   | _ -> None
 
@@ -953,10 +995,10 @@ let to_pats h ts =
   let decorate n s =
     let v = PVar n in
     match s with
-    | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PStr [||] ])
-    | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PNil ])
-    | { set = true; str = false; list = false; entry = false; num = None; sym = NoSym; handle = false; _ } -> POp (Cat, [ v; PEmpty ])
-    | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; _ } -> (
+    | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; _ } -> POp (Cat, [ v; PStr [||] ])
+    | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; _ } -> POp (Cat, [ v; PNil ])
+    | { set = true; str = false; list = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; _ } -> POp (Cat, [ v; PEmpty ])
+    | { num = Some (l, u); str = false; list = false; set = false; entry = false; sym = NoSym; handle = false; vec = false; _ } -> (
         if Z.equal l Z.zero && Z.equal u (snd full) then POp (Add, [ v; PNum Z.zero ])
         else
           match width_of (l, u) with
@@ -964,7 +1006,7 @@ let to_pats h ts =
           | None when Z.equal l Z.zero -> POp (Max, [ v; PNum u ])
           | None when Z.equal u (snd full) && Z.gt l Z.zero -> POp (Min, [ v; PNum l ])
           | None -> PWidth (v, cover_width (l, u) 1))
-    | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; _ } ->
+    | { sym = Syms xs; num = None; str = false; list = false; set = false; entry = false; handle = false; vec = false; _ } ->
         PIn (mk_op Cat (List.map (fun s -> PSet1 (PSym (sym_ref s))) (SSet.elements xs)))
     | _ -> v
   in
@@ -975,11 +1017,11 @@ let to_pats h ts =
     else
       let s = shape_of h (V i) in
       match s with
-      | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; chars = Some (l, u); _ }
+      | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; chars = Some (l, u); _ }
         when Z.leq u (Z.of_int 255) || Z.leq (Z.sub u l) (Z.of_int 15) ->
           (* only a narrow alphabet says more than ?/a . "" *)
           Option.map (fun p -> PIn p) (elem_set s)
-      | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; elem = Some _; _ } ->
+      | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; elem = Some _; _ } ->
           Option.map (fun p -> PIn p) (elem_set s)
       | _ -> None
   in
@@ -1332,6 +1374,7 @@ let rec of_obj h (o : Obj.t) =
       let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) es in
       (h, SetLit ts)
   | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ -> new_var h { none with set = true }
+  | Obj.Vec _ -> new_var h { none with vec = true }
   | Obj.Handle _ -> new_var h { none with handle = true }
 
 (* Is the answer [output] for [input] covered by one of the entries? *)

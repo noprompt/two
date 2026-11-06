@@ -9,7 +9,8 @@ type t =
   | Sym of string
   | Str of str           (* a string: Unicode code points *)
   | List of t list
-  | Entry of t * t      (* <key value> *)
+  | Entry of t * t      (* (key value) *)
+  | Vec of t array       (* <x₁ … xₙ>: a vector of fixed size *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
   | Chars of (int * int) array  (* one-character strings whose code points lie in these
@@ -46,7 +47,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> 5 | Handle _ -> 6
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> 5 | Handle _ -> 6 | Vec _ -> 7
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -108,6 +109,7 @@ let rec compare a b =
   | Str x, Str y -> compare_str x y
   | Handle x, Handle y -> Stdlib.compare x y
   | List xs, List ys -> compare_list xs ys
+  | Vec xs, Vec ys -> compare_array xs ys
   | Entry (k1, v1), Entry (k2, v2) ->
       let c = compare k1 k2 in
       if c <> 0 then c else compare v1 v2
@@ -502,7 +504,8 @@ let rec to_string = function
   | Str v -> quote v
   | Handle n -> "<handle " ^ string_of_int n ^ ">"
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
-  | Entry (k, v) -> "<" ^ to_string k ^ " " ^ to_string v ^ ">"
+  | Entry (k, v) -> "(" ^ to_string k ^ " " ^ to_string v ^ ")"
+  | Vec xs -> "<" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ ">"
   | Set xs when Array.length xs >= 6 && Array.for_all (fun x -> code_of x <> None) xs && builtin_name (Set xs) <> None ->
       Option.get (builtin_name (Set xs))
   | Named k -> k

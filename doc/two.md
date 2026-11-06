@@ -65,7 +65,8 @@ w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
            |  "c₁ … cₙ"                        string of n ≥ 0 code points
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
-           |  <u v>                           entry: the key u bound to the value v
+           |  (u v)                           entry: the key u bound to the value v
+           |  <w₁ … wₙ>                       vector, n ≥ 0: a fixed size, never equal to a list
 ```
 
 - **Symbols belong to a module.** `Sym = Path × Name`. `:true` written
@@ -93,14 +94,38 @@ w ∈ Obj  ::=  a
 - **Floats** are deferred: `f64` is a finite set, but float addition is not
   associative and NaN ≠ NaN, so it cannot be `.`.
 - **Maps are sets of entries.** There is no separate map kind. An entry
-  `<u v>` binds a key to a value, and the one rule is that **no set contains
+  `(u v)` binds a key to a value, and the one rule is that **no set contains
   two entries with the same key**. A "map" is a set whose elements are
   entries, such as the details of an error:
-  `[mod:error {<"key" "value">}]`. Sets may mix entries with anything else
-  (`{<"foo" "bar"> 1 :x}`), and an entry is also a value on its own.
-  Because of the rule, looking up a known key, `set {<?/k ?/v>} \. ?/rest`
+  `[mod:error {("key" "value")}]`. Sets may mix entries with anything else
+  (`{("foo" "bar") 1 :x}`), and an entry is also a value on its own.
+  Because of the rule, looking up a known key, `set {(?/k ?/v)} \. ?/rest`
   with `?/k` bound, has at most one answer, and with indexing (below) it is
-  a binary search.
+  a binary search. In a pattern, `( )` with one item groups and with two is
+  an entry, so `(?/c + 1)` is a number and `("a" 1)` an entry; `( )` with
+  three items is an error.
+- **Vectors have a fixed size.** `<1 2 3>` is a vector: never equal to the
+  list `[1 2 3]`, and never longer or shorter. Vectors behave like numbers,
+  one component at a time: `+` and `.` add vectors of one size elementwise,
+  `*` scales one vector by numbers, and each component keeps its width.
+  Matching does the same in reverse, component by component, so a vector's
+  answers are the product of its components' answers:
+
+  ```
+  get <1 2 3> + <4 5 6>        <5 7 9>
+  get 2 * <1 2 3>              <2 4 6>
+  get <1 2> + <1 2 3>          none: different sizes
+  get <3 4>  set ?/a + ?/b      the 4 × 5 = 20 ways, component by component
+  get <6 9>  set 3 * ?/v        ?/v = <2 3>
+  get <6 9>  set ?/k * <2 3>    ?/k = 3
+  get <<1 2> <3 4>> + <<10 20> <30 40>>   <<11 22> <33 44>>
+  ```
+
+  A matrix is a vector of vectors, and its shape can be declared as a set
+  (§5.4): `^m2 <in(^v2) in(^v2)>`. Sets of points and maps don't clash:
+  `{<1 2> <1 3>}` is two points, since only entries have keys. Dot
+  products and matrix multiplication are words, not operators: matching
+  against a product of matrices would mean enumerating factorizations.
 - **Empty collections exist:** `[]` and `{}`.
 - **Equality is extensional:** sets are equal when they have the same
   members, however they are written or stored.
@@ -183,7 +208,8 @@ p ∈ Pat  ::=  a | c | x
            |  in(p)                           any element of the set p (p is an input)
            |  [] | [p]                        empty list, singleton list
            |  {} | {p}                        empty set,  singleton set
-           |  <p q>                           entry
+           |  (p q)                           entry
+           |  <p₁ … pₙ>                       vector
            |  p . p                           union
            |  p \. p                          disjoint union
 σ ∈ Sub  =  Var ⇀ Obj                         finite, always ground
@@ -428,7 +454,7 @@ get {?/x} \. {?/y}       succeeds iff x ≠ y
 get {?/x} \. ?/s         succeeds iff x ∉ s
 ```
 
-Entries help in the same way: inserting `<k v>` into a set that already has
+Entries help in the same way: inserting `(k v)` into a set that already has
 the key `k` fails, so "update the entry, or insert it" is two mutually
 exclusive arms joined by `|`. Many uses of `;` become positive tests.
 
@@ -449,7 +475,8 @@ unbound, or when a build in §3.3 is undefined.
 σ(x)        = σ(x)                    if x ∈ dom σ
 σ([])       = []          σ([p])     = [σ(p)]
 σ({})       = {}          σ({p})     = {σ(p)}
-σ(<p q>)    = <σ(p) σ(q)>
+σ((p q))    = (σ(p) σ(q))
+σ(<p₁ … pₙ>) = <σ(p₁) … σ(pₙ)>
 σ(p ⊙ q)    = build⊙(σ(p), σ(q))      (§3.3)
 ```
 
@@ -518,7 +545,8 @@ applies.
 (Unit)    [p] ≐ [w],            E ; σ  ⇒  p ≐ w, E ; σ
 (Empty)   {} ≐ {},              E ; σ  ⇒  E ; σ
 (Single)  {p} ≐ {w},            E ; σ  ⇒  p ≐ w, E ; σ
-(Entry)   <p q> ≐ <u v>,        E ; σ  ⇒  p ≐ u, q ≐ v, E ; σ
+(Entry)   (p q) ≐ (u v),        E ; σ  ⇒  p ≐ u, q ≐ v, E ; σ
+(Vec)     <p₁ … pₙ> ≐ <w₁ … wₙ>, E ; σ ⇒  p₁ ≐ w₁, …, pₙ ≐ wₙ, E ; σ
 (Op)      p₁ ⊙ … ⊙ pₖ ≐ w,      E ; σ  ⇒  p₁ ≐ w₁, …, pₖ ≐ wₖ, E ; σ
                                            for each (w₁, …, wₖ) ∈ splitₖ⊙(w)
 ```
@@ -1005,7 +1033,7 @@ lists, and with a name:
 
 ```
 ^name   "" . many(in(std/unicode^char) 1 16)
-^user   {<"id" in(^u64)> <"name" in(^name)>}
+^user   {("id" in(^u64)) ("name" in(^name))}
 ^tree   [] . many([in(^u8 . ^tree)])          a list of numbers and lists like it
 ```
 
@@ -1015,7 +1043,7 @@ lists, and with a name:
 `set in(^user)` is then a check of a record's shape: membership is a match
 against the set's pattern, with every `in(…)` a test, so declared sets are
 types without annotations. A set may refer to itself, or to sets that
-refer back to it, but only inside an element (`[…]`, `{…}`, `<…>`,
+refer back to it, but only inside an element (`[…]`, `{…}`, `(…)`, `<…>`,
 `char(…)`), so each step of a membership test looks at a smaller piece of
 the object; a set that reaches itself without consuming anything is a
 static error. A declaration that describes strings or lists is a language
@@ -1196,7 +1224,7 @@ followed into its body instead.
 
 **Effects.** `two --effects FILE…` prints the inferred effect of every
 word, in the spirit of Factor's stack effects but over the one object. The
-effect is a set of entries `<In Out>`: In describes inputs the word accepts
+effect is a set of entries `(In Out)`: In describes inputs the word accepts
 and Out what it gives back for them. Nothing is declared or annotated;
 effects are traced from the code, which is possible because `get` cannot
 invent values: an object is built from constants, from parts of the input
@@ -1214,17 +1242,17 @@ to, with `^(…)` (§3.3): `in(^("" . many(in({"0" "1" … "9"}))))` is a string
 of digits, `in(^([] . many([in(^u8)])))` a list of bytes.
 
 ```
-list.member   {<[?/a (?/b . [])] ?/a>}
-json.decode   {<(?/a . "") [json:error ?/b ?/c]>
-               <(?/a . "") [json:ok ?/b]>}
-json.digits   {<?/a^i7 char(?/a + 48)>
-               <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}
-list.reverse  {<([?/a] . ?/b) (?/c . [?/a])>
-               <[] []>}
-json.number   {<[?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]]>
-               <[?/a ?/b (char(?/c^u8) . ?/d) ?/e] [json:error [?/a ?/b] (?/f . "")]>
+list.member   {([?/a (?/b . [])] ?/a)}
+json.decode   {((?/a . "") [json:error ?/b ?/c])
+               ((?/a . "") [json:ok ?/b])}
+json.digits   {(?/a^i7 char(?/a + 48))
+               (min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}
+list.reverse  {(([?/a] . ?/b) (?/c . [?/a]))
+               ([] [])}
+json.number   {([?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]])
+               ([?/a ?/b (char(?/c^u8) . ?/d) ?/e] [json:error [?/a ?/b] (?/f . "")])
                …}
-mcp.reply     {<(?/a . "") (?/b . "\n")>}
+mcp.reply     {((?/a . "") (?/b . "\n"))}
 ```
 
 The analysis is an abstract interpretation. A state holds a symbolic term
@@ -1648,8 +1676,8 @@ over sequencing: in general `(a ; b) c ≠ (a c) ; (b c)`.
 | `get [1 2]  { set ?/a . ?/b  get 1 }` | the object 1, three times |
 | `math { .inc { set ?/x  get ?/x . 1 } }`, then `get 9  exe math.inc` | 10 |
 | `get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a]` | `[1 2]` |
-| `get {<"foo" "bar"> 1}  set {<"foo" ?/v>} \. ?/rest` | `?/v = "bar"`, `?/rest = {1}` |
-| `get {<"a" 1>} . {<"a" 2>}` | none: two entries with the key `"a"` |
+| `get {("foo" "bar") 1}  set {("foo" ?/v)} \. ?/rest` | `?/v = "bar"`, `?/rest = {1}` |
+| `get {("a" 1)} . {("a" 2)}` | none: two entries with the key `"a"` |
 
 Counting the 56: for x ≠ y there are 12 pairs, and `?/r`
 must contain the other two elements and may or may not contain x and y, so
@@ -1727,7 +1755,7 @@ giving 8. The total is 56.
   - Recursive sets are declared sets (§5.4), such as
     `^tree [] . many([in(^u8 . ^tree)])` or `json^value`. Listing a declared set that is
     not a language, even a finite one such as
-    `^point {<"x" in(^u1)> <"y" in(^u1)>}`, is not supported yet: it would
+    `^point {("x" in(^u1)) ("y" in(^u1))}`, is not supported yet: it would
     need the mixed-radix enumeration of §8.3 over the set's choices.
 - **`*` beyond numbers: rejected.** Every monoid has repetition
   (`3 * x = x . x . x`), and on numbers that is multiplication. But it does

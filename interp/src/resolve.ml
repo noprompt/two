@@ -107,6 +107,7 @@ let rec res_pat ?(inside = false) t m p =
   | PList1 q -> PList1 (res_pat t m q)
   | PSet1 q -> PSet1 (res_pat t m q)
   | PEntry (k, v) -> PEntry (res_pat t m k, res_pat t m v)
+  | PVec ps -> PVec (List.map (res_pat t m) ps)
   | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
   | PChar q -> PChar (res_pat t m q)
@@ -124,6 +125,7 @@ let rec unpack p =
   | PChar q -> PChar (unpack q)
   | PWidth (q, w) -> PWidth (unpack q, w)
   | PEntry (k, v) -> PEntry (unpack k, unpack v)
+  | PVec ps -> PVec (List.map unpack ps)
   | POp (o, qs) -> POp (o, List.map unpack qs)
   | _ -> p
 

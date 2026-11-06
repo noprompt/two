@@ -61,7 +61,14 @@ let rec kind_of = function
   | PEntry _ -> Some 4
   | PEmpty | PSet1 _ | PType _ | PLang _ | PSetRef _ -> Some 5
   | PRep _ -> None
-  | POp ((Max | Min | Mul | Add), _) -> Some 0
+  | PVec _ -> Some 7
+  | POp ((Max | Min), _) -> Some 0
+  | POp ((Mul | Add), ps) ->
+      (* a number, or a vector when an operand is one *)
+      let ks = List.map kind_of ps in
+      if List.mem (Some 7) ks then Some 7
+      else if List.for_all (fun k -> k = Some 0) ks then Some 0
+      else None
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ | PIn _ -> None
 
@@ -339,6 +346,18 @@ let rec m key p w s : sub Seq.t =
       let* s' = m key kp k s in
       m key vp v s'
   | PWidth (q, t), Obj.Num v -> if in_width t v then m key q w s else Seq.empty
+  | PVec ps, Obj.Vec xs ->
+      if List.length ps <> Array.length xs then Seq.empty
+      else
+        let rec each j ps s =
+          match ps with
+          | [] -> Seq.return s
+          | q :: rest ->
+              let* s' = m (Key.child key 3 j) q xs.(j) s in
+              each (j + 1) rest s'
+        in
+        each 0 ps s
+  | POp (((Add | Cat | Mul) as op), ps), Obj.Vec xs -> m_vec key op ps xs s
   | POp (Max, ps), Obj.Num v -> m_max key ps v s
   | POp (Min, ps), Obj.Num v -> m_min key ps v s
   | POp (Mul, ps), Obj.Num v -> m_mul key ps v s
@@ -774,6 +793,64 @@ and m_rep_set key q lo hi xs s =
         let* s = bind lo s in
         bind hi s
   | _ -> raise (Obj.Unsupported "many(…) on a set takes one element at a time: write many({p})")
+
+(* A vector against +, . or *: the pattern is projected onto each component
+   (a vector pattern gives its j-th item, an unbound variable a temporary
+   per component, and in a product the numbers stay scalars), each
+   component is matched as a number, and the temporaries are put back
+   together as vectors. *)
+and m_vec key op ps xs s =
+  let n = Array.length xs in
+  let exception Mismatch in
+  let rec obj_pat = function
+    | Obj.Num z -> PNum z
+    | Obj.Vec a -> PVec (Array.to_list (Array.map obj_pat a))
+    | _ -> raise Mismatch
+  in
+  let scalar q = kind_of q = Some 0 || (match Build.build q s with Some (Obj.Num _) -> true | _ -> false) in
+  let temps = ref [] in
+  let rec proj j q =
+    match q with
+    | PVec qs -> if List.length qs = n then List.nth qs j else raise Mismatch
+    | PVar x -> (
+        match SMap.find_opt (var_key x) s with
+        | Some (Obj.Vec a) when Array.length a = n -> obj_pat a.(j)
+        | Some _ -> raise Mismatch
+        | None ->
+            if not (List.mem x !temps) then temps := x :: !temps;
+            PVar (x ^ "#" ^ string_of_int j))
+    | PWidth (q', w) -> PWidth (proj j q', w)
+    | POp (((Add | Cat) as o), qs) -> POp (o, List.map (proj j) qs)
+    | POp (Mul, qs) -> (
+        (* the vector is the one factor that is visibly a vector, or else the
+           one factor that is not visibly a number *)
+        let visibly_vec q = kind_of q = Some 7 || (match Build.build q s with Some (Obj.Vec _) -> true | _ -> false) in
+        let vecs = match List.filter visibly_vec qs with [ v ] -> [ v ] | _ -> List.filter (fun q -> not (scalar q)) qs in
+        match vecs with
+        | [ v ] -> POp (Mul, List.map (fun q -> if q == v then proj j q else q) qs)
+        | [] -> raise Mismatch
+        | _ -> raise (Obj.Unsupported "in a product with a vector, every factor but the vector must be a number"))
+    | _ -> raise Mismatch
+  in
+  match List.init n (fun j -> proj j (POp (op, ps))) with
+  | exception Mismatch -> Seq.empty
+  | comps ->
+      let rec each j comps s =
+        match comps with
+        | [] -> Seq.return s
+        | c :: rest ->
+            let* s' = m (Key.child key 4 j) c xs.(j) s in
+            each (j + 1) rest s'
+      in
+      let* s = each 0 comps s in
+      (* put the temporaries back together *)
+      Seq.return
+        (List.fold_left
+           (fun s x ->
+             let parts = List.init n (fun j -> SMap.find_opt (var_key (x ^ "#" ^ string_of_int j)) s) in
+             let s = List.fold_left (fun s j -> SMap.remove (var_key (x ^ "#" ^ string_of_int j)) s) s (List.init n Fun.id) in
+             if List.mem None parts then s else SMap.add (var_key x) (Obj.Vec (Array.of_list (List.map Option.get parts))) s)
+           s !temps)
 
 (* the variables of q not bound in s *)
 and free q s =

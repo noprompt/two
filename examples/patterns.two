@@ -2,7 +2,7 @@ req std/ascii
 req std/unicode
 
 ^color in({:red :green :blue})
-^point {<"x" in(^u8)> <"y" in(^u8)>}
+^point {("x" in(^u8)) ("y" in(^u8))}
 ^tree [] . many([in(^u8 . ^tree)])
 
   @fifo {
@@ -85,12 +85,24 @@ req std/unicode
   .not-in         { get 4  set ?/x  get {?/x} \. {1 2 3}  get :absent }
   .not-in-fail    { get 2  set ?/x  get {?/x} \. {1 2 3}  get :absent }
 
-  .entry-get      { get <"a" 1> }
-  .entry-set      { get <"a" 1>  set <?/k ?/v>  get [?/k ?/v] }
-  .map-get        { get {<"a" 1>} . {<"b" 2>} }
-  .map-get-fail   { get {<"a" 1>} . {<"a" 2>} }
-  .map-set        { get {<"a" 1> <"b" 2> 3}  set {<"a" ?/v>} \. ?/rest  get [?/v ?/rest] }
-  .map-each       { get {<"a" 1> <"b" 2>}  set {<?/k ?/v>} \. ?/rest  get [?/k ?/v] }
+  .entry-get      { get ("a" 1) }
+  .entry-set      { get ("a" 1)  set (?/k ?/v)  get [?/k ?/v] }
+  .map-get        { get {("a" 1)} . {("b" 2)} }
+  .map-get-fail   { get {("a" 1)} . {("a" 2)} }
+  .map-set        { get {("a" 1) ("b" 2) 3}  set {("a" ?/v)} \. ?/rest  get [?/v ?/rest] }
+  .map-each       { get {("a" 1) ("b" 2)}  set {(?/k ?/v)} \. ?/rest  get [?/k ?/v] }
+
+  .vec-get        { get <1 2 3> }
+  .vec-add        { get <1 2 3> + <4 5 6> }
+  .vec-scale      { get 2 * <1 2 3> }
+  .vec-sizes      { get <1 2> + <1 2 3> }
+  .vec-parts      { get <3 4>  set <?/x ?/y>  get [?/x ?/y] }
+  .vec-not-list   { get <3 4>  set [?/x ?/y] }
+  .vec-split      { get <1 1>  set ?/a + ?/b  get [?/a ?/b] }
+  .vec-divide     { get <6 9>  set 3 * ?/v  get ?/v }
+  .vec-factor     { get <6 9>  set ?/k * <2 3>  get ?/k }
+  .vec-matrix     { get <<1 2> <3 4>> + <<10 20> <30 40>> }
+  .vec-points     { get {<1 2> <1 3>} }
 
   .mut            { get [1 2]  set [@mut/x @mut/x]  get @mut/x }
   .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
@@ -142,8 +154,8 @@ req std/unicode
 
   .set-list       { get in(^color) }
   .set-mem        { get patterns:red  set in(^color) }
-  .set-record     { get {<"x" 3> <"y" 200>}  set in(^point) }
-  .set-record-not { get {<"x" 3> <"y" 300>}  set in(^point) }
+  .set-record     { get {("x" 3) ("y" 200)}  set in(^point) }
+  .set-record-not { get {("x" 3) ("y" 300)}  set in(^point) }
   .set-tree       { get [1 [2 [3]] []]  set in(^tree) }
   .set-tree-not   { get [1 [2 [:x]]]  set in(^tree) }
   .set-name       { get [^point ^tree] }

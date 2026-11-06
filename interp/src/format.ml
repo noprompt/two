@@ -100,7 +100,8 @@ and atom p =
   | PList1 q -> "[" ^ item q ^ "]"
   | PEmpty -> "{}"
   | PSet1 q -> "{" ^ item q ^ "}"
-  | PEntry (k, v) -> "<" ^ item k ^ " " ^ item v ^ ">"
+  | PEntry (k, v) -> "(" ^ item k ^ " " ^ item v ^ ")"
+  | PVec ps -> "<" ^ items ps ^ ">"
   | PWidth (q, w) ->
       let inner = if compound q then "(" ^ pat q ^ ")" else pat q in
       inner ^ width w

@@ -126,16 +126,21 @@ and base s =
       PRep (p, lo, hi))
   | FUNC f -> fail s ("unknown pattern function " ^ f ^ "(")
   | LANGLE ->
+      (* <p₁ … pₙ>: a vector *)
       advance s;
-      let k = pattern s in
-      let v = pattern s in
-      expect s RANGLE "> (an entry is <key value>)";
-      PEntry (k, v)
-  | LPAREN ->
+      let ps = items s RANGLE in
       advance s;
-      let p = pattern s in
-      expect s RPAREN ")";
-      p
+      PVec ps
+  | LPAREN -> (
+      (* (p) groups; (k v) is an entry *)
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with
+      | [ p ] -> p
+      | [ k; v ] -> PEntry (k, v)
+      | [] -> fail s "() is empty: write (p) to group, or (key value) for an entry"
+      | _ -> fail s "( ) holds one pattern (grouping) or two (an entry, (key value)); use <…> for a vector or […] for a list")
   | COMMENT _ -> fail s "a comment can't go inside a pattern"
   | _ -> fail s "expected a pattern"
 

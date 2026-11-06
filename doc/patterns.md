@@ -154,18 +154,36 @@ Sets have no order and no duplicates. `{?/x ?/y}` does not require x and y to di
 | `get 4 set ?/x get {?/x} \. {1 2 3} get :absent` | `patterns:absent` |
 | `get 2 set ?/x get {?/x} \. {1 2 3} get :absent` | none |
 
-## Entries `<k v>`
+## Entries `(k v)`
 
-An entry binds a key to a value. No set may hold two entries with the same key, so a set of entries works as a map.
+An entry binds a key to a value. In a pattern, `( )` with one item groups and with two is an entry. No set may hold two entries with the same key, so a set of entries works as a map.
 
 | Program | Answers |
 |---|---|
-| `get <"a" 1>` | `<"a" 1>` |
-| `get <"a" 1> set <?/k ?/v> get [?/k ?/v]` | `["a" 1]` |
-| `get {<"a" 1>} . {<"b" 2>}` | `{<"a" 1> <"b" 2>}` |
-| `get {<"a" 1>} . {<"a" 2>}` | none |
-| `get {<"a" 1> <"b" 2> 3} set {<"a" ?/v>} \. ?/rest get [?/v ?/rest]` | `[1 {3 <"b" 2>}]` |
-| `get {<"a" 1> <"b" 2>} set {<?/k ?/v>} \. ?/rest get [?/k ?/v]` | `["a" 1]`<br>`["b" 2]` |
+| `get ("a" 1)` | `("a" 1)` |
+| `get ("a" 1) set (?/k ?/v) get [?/k ?/v]` | `["a" 1]` |
+| `get {("a" 1)} . {("b" 2)}` | `{("a" 1) ("b" 2)}` |
+| `get {("a" 1)} . {("a" 2)}` | none |
+| `get {("a" 1) ("b" 2) 3} set {("a" ?/v)} \. ?/rest get [?/v ?/rest]` | `[1 {3 ("b" 2)}]` |
+| `get {("a" 1) ("b" 2)} set {(?/k ?/v)} \. ?/rest get [?/k ?/v]` | `["a" 1]`<br>`["b" 2]` |
+
+## Vectors `<…>`
+
+A vector has a fixed size and is never equal to a list. It behaves like numbers, one component at a time: `+` and `.` add vectors of one size elementwise, `*` scales a vector by numbers, and matching splits or divides each component, so a vector of n components has the product of their answers. A matrix is a vector of vectors.
+
+| Program | Answers |
+|---|---|
+| `get <1 2 3>` | `<1 2 3>` |
+| `get <1 2 3> + <4 5 6>` | `<5 7 9>` |
+| `get 2 * <1 2 3>` | `<2 4 6>` |
+| `get <1 2> + <1 2 3>` | none |
+| `get <3 4> set <?/x ?/y> get [?/x ?/y]` | `[3 4]` |
+| `get <3 4> set [?/x ?/y]` | none |
+| `get <1 1> set ?/a + ?/b get [?/a ?/b]` | `[<0 0> <1 1>]`<br>`[<0 1> <1 0>]`<br>`[<1 0> <0 1>]`<br>`[<1 1> <0 0>]` |
+| `get <6 9> set 3 * ?/v get ?/v` | `<2 3>` |
+| `get <6 9> set ?/k * <2 3> get ?/k` | `3` |
+| `get <<1 2> <3 4>> + <<10 20> <30 40>>` | `<<11 22> <33 44>>` |
+| `get {<1 2> <1 3>}` | `{<1 2> <1 3>}` |
 
 ## Custom variables `@kind/name`
 
@@ -263,14 +281,14 @@ The character sets are sets declared by built-in modules, so a file says `req st
 
 ## Declared sets `^name`
 
-A file declares a set with `^name pattern`: the set of every object the pattern builds, with no variables. Here `^color in({:red :green :blue})`, `^point {<"x" in(^u8)> <"y" in(^u8)>}` and the recursive `^tree [] . many([in(^u8 . ^tree)])` are declared at the top of `examples/patterns.two`. Membership is a match against the pattern, so `set in(^point)` checks a record's shape; a set may refer to itself inside an element. A small finite set is listed; other sets print by name, and two declared sets are equal when they have the same name.
+A file declares a set with `^name pattern`: the set of every object the pattern builds, with no variables. Here `^color in({:red :green :blue})`, `^point {("x" in(^u8)) ("y" in(^u8))}` and the recursive `^tree [] . many([in(^u8 . ^tree)])` are declared at the top of `examples/patterns.two`. Membership is a match against the pattern, so `set in(^point)` checks a record's shape; a set may refer to itself inside an element. A small finite set is listed; other sets print by name, and two declared sets are equal when they have the same name.
 
 | Program | Answers |
 |---|---|
 | `get in(^color)` | `patterns:blue`<br>`patterns:green`<br>`patterns:red` |
 | `get patterns:red set in(^color)` | `patterns:red` |
-| `get {<"x" 3> <"y" 200>} set in(^point)` | `{<"x" 3> <"y" 200>}` |
-| `get {<"x" 3> <"y" 300>} set in(^point)` | none |
+| `get {("x" 3) ("y" 200)} set in(^point)` | `{("x" 3) ("y" 200)}` |
+| `get {("x" 3) ("y" 300)} set in(^point)` | none |
 | `get [1 [2 [3]] []] set in(^tree)` | `[1 [2 [3]] []]` |
 | `get [1 [2 [:x]]] set in(^tree)` | none |
 | `get [^point ^tree]` | `[patterns^point patterns^tree]` |

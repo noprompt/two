@@ -30,6 +30,7 @@ let abstract p =
     | PIn q -> PIn (go q)
     | PRep (q, lo, hi) -> PRep (go q, go lo, go hi)
     | PEntry (k, v) -> PEntry (go k, go v)
+    | PVec ps -> PVec (List.map go ps)
     | POp (o, qs) -> POp (o, List.map go qs)
     | PWidth (q, w) -> PWidth (go q, w)
     | _ -> p
@@ -42,6 +43,7 @@ let rec has_in = function
   | PIn _ -> true
   | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> has_in q
   | PEntry (k, v) -> has_in k || has_in v
+  | PVec ps -> List.exists has_in ps
   | POp (_, qs) -> List.exists has_in qs
   | _ -> false
 
@@ -59,6 +61,7 @@ let abstract_in p =
     | PChar q -> PChar (go q)
     | PWidth (q, w) -> PWidth (go q, w)
     | PEntry (k, v) -> PEntry (go k, go v)
+    | PVec ps -> PVec (List.map go ps)
     | POp (o, qs) -> POp (o, List.map go qs)
     | _ -> p
   in

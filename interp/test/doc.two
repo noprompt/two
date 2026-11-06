@@ -29,11 +29,11 @@
   .mut        { get [1 2]  set [@mut/a @mut/a]  get @mut/a }
   .lookup     { set [?/k ?/m]  get ?/m  set {[?/k ?/v]} \. ?/rest  get ?/v }
   .pairs-only { set {[?/a ?/b]} \. ?/rest  get [?/a ?/b] }
-  .get-entry  { set [?/k ?/m]  get ?/m  set {<?/k ?/v>} \. ?/rest  get ?/v }
+  .get-entry  { set [?/k ?/m]  get ?/m  set {(?/k ?/v)} \. ?/rest  get ?/v }
   .each       { set {?/e} \. ?/rest  get ?/e }
-  .parts      { set <?/k ?/v>  get [?/k ?/v] }
-  .conflict   { get {<"a" 1>} . {<"a" 2>} }
-  .agree      { get {<"a" 1>} . {<"a" 1>} }
+  .parts      { set (?/k ?/v)  get [?/k ?/v] }
+  .conflict   { get {("a" 1)} . {("a" 2)} }
+  .agree      { get {("a" 1)} . {("a" 1)} }
   .str-list   { get "ab"  set [97 98] }
   .char-get   { get char(65) }
   .char-set   { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }

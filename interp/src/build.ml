@@ -53,6 +53,9 @@ and build_ width p (s : Obj.t SMap.t) =
   | PSet1 q -> Option.map (fun v -> set_of_list [ v ]) (build q s)
   | PEntry (k, v) -> (
       match (build k s, build v s) with Some k, Some v -> Some (Entry (k, v)) | _ -> None)
+  | PVec ps ->
+      let vs = List.map (fun q -> build q s) ps in
+      if List.mem None vs then None else Some (Vec (Array.of_list (List.map Option.get vs)))
   | PWidth (q, w) -> (
       match build_ (Some w) q s with Some (Num v) when in_width w v -> Some (Num v) | _ -> None)
   | POp (op, qs) -> (
@@ -60,7 +63,8 @@ and build_ width p (s : Obj.t SMap.t) =
       if List.exists Option.is_none vs then None
       else
         let vs = List.map Option.get vs in
-        if op = Add && not (List.for_all (function Num _ -> true | _ -> false) vs) then None
+        if List.exists (function Vec _ -> true | _ -> false) vs then vec_op op vs fits
+        else if op = Add && not (List.for_all (function Num _ -> true | _ -> false) vs) then None
         else
         match vs with
         | Str _ :: _ when List.for_all (function Str _ -> true | _ -> false) vs ->
@@ -94,6 +98,36 @@ and build_ width p (s : Obj.t SMap.t) =
   | PRep _ -> None (* get uses in(^(many(…))): see Resolve.unpack *)
   | PLang q -> lang q s
   | PCustom _ -> invalid_arg "build: custom variable not abstracted"
+
+(* Vectors behave like numbers, one component at a time (doc/two.md §2):
+   + and . add vectors of one size elementwise, and * scales one vector by
+   numbers. Each component is checked against the width in force. *)
+and vec_op op vs fits =
+  let open Obj in
+  let comps = function Vec a -> Some a | _ -> None in
+  match op with
+  | Add | Cat -> (
+      match List.map comps vs with
+      | Some a :: rest when List.for_all (function Some b -> Array.length b = Array.length a | None -> false) rest ->
+          let all = List.map Option.get (Some a :: rest) in
+          let out =
+            Array.init (Array.length a) (fun j ->
+                let parts = List.map (fun b -> b.(j)) all in
+                if List.for_all (function Num _ -> true | _ -> false) parts then
+                  fits (List.fold_left (fun acc -> function Num v -> Z.add acc v | _ -> acc) Z.zero parts)
+                else if List.for_all (function Vec _ -> true | _ -> false) parts then vec_op op parts fits
+                else None)
+          in
+          if Array.exists Option.is_none out then None else Some (Vec (Array.map Option.get out))
+      | _ -> None)
+  | Mul -> (
+      match List.partition (function Vec _ -> true | _ -> false) vs with
+      | [ Vec a ], scalars when List.for_all (function Num _ -> true | _ -> false) scalars ->
+          let k = List.fold_left (fun acc -> function Num v -> Z.mul acc v | _ -> acc) Z.one scalars in
+          let out = Array.map (function Num x -> fits (Z.mul k x) | Vec _ as v -> vec_op Mul (v :: scalars) fits | _ -> None) a in
+          if Array.exists Option.is_none out then None else Some (Vec (Array.map Option.get out))
+      | _ -> None)
+  | _ -> None
 
 (* The value of a declared set: a built-in set of characters; in(S) alone
    is S; strings or lists are a language, like ^(p); a pattern with no

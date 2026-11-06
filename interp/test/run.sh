@@ -60,12 +60,12 @@ check staff          $'["ada" db:math]\n["grace" db:navy]' --main db.staff
 check encode         '"[null, [true]]"'              --main json.encode --input '[json:null [json:true]]'
 check decode         '[json:ok [json:null [json:true]]]' --main json.decode --input '"[null, [true]]"'
 check roundtrip      '"[false, [], [null, true]]"'   --main json.roundtrip --input '"[false, [], [null, true]]"'
-check json-object    '[json:ok {<"a" [1 {<"b" json:null>}]> <"c" "hi">}]' --main json.decode --input '"{\"a\": [1, {\"b\": null}], \"c\": \"hi\"}"'
+check json-object    '[json:ok {("a" [1 {("b" json:null)}]) ("c" "hi")}]' --main json.decode --input '"{\"a\": [1, {\"b\": null}], \"c\": \"hi\"}"'
 check json-lines     '[json:error [3 3] "expected a value"]'   --main json.decode --input '"[true,\n  false,\n  oops]"'
 check json-dup       '[json:error [1 10] "duplicate key"]'     --main json.decode --input '"{\"a\": 1, \"a\": 2}"'
 check json-unterm    '[json:error [1 1] "unterminated array"]' --main json.decode --input '"[1, 2"'
 check json-comma     '[json:error [1 4] "expected , or ]"]'    --main json.decode --input '"[1 2]"'
-check json-negative  '[json:ok [-12 0 0 {<"code" -32601>}]]' --main json.decode --input '"[-12, 0, -0, {\"code\": -32601}]"'
+check json-negative  '[json:ok [-12 0 0 {("code" -32601)}]]' --main json.decode --input '"[-12, 0, -0, {\"code\": -32601}]"'
 check json-min-i64   '[json:ok -9223372036854775808]'         --main json.decode --input '"-9223372036854775808"'
 check json-minus     '[json:error [1 5] "expected a digit after -"]' --main json.decode --input '"[1, -]"'
 check json-neg-out   '"[-1, 0, 32700, -32700]"'               --main json.encode --input '[-1 0 32700 -32700]'
@@ -148,16 +148,16 @@ check json-key       '[json:error [1 2] "expected a string key"]' --main json.de
 check json-string    '[json:error [1 1] "unterminated string"]' --main json.decode --input '"\"abc"'
 check json-fraction  '[json:error [1 2] "fractions are not supported"]' --main json.decode --input '"1.5"'
 check json-trailing  '[json:error [1 5] "unexpected text after the value"]' --main json.decode --input '"[1] x"'
-check json-value     '[json:null [1 -2 "x" {<"k" [json:true]>}]]' --main json.is-value --input '[json:null [1 -2 "x" {<"k" [json:true]>}]]'
-check json-value-deep '{<"a" {<"b" {<"c" []>}>}>}'          --main json.is-value --input '{<"a" {<"b" {<"c" []>}>}>}'
+check json-value     '[json:null [1 -2 "x" {("k" [json:true])}]]' --main json.is-value --input '[json:null [1 -2 "x" {("k" [json:true])}]]'
+check json-value-deep '{("a" {("b" {("c" [])})})}'          --main json.is-value --input '{("a" {("b" {("c" [])})})}'
 check json-value-big '-9223372036854775808'                    --main json.is-value --input '-9223372036854775808'
 check json-value-sym ''                                        --main json.is-value --input '[json:maybe]'
-check json-value-key ''                                        --main json.is-value --input '{<1 json:null>}'
-check json-value-entry ''                                      --main json.is-value --input '[1 [2 <3 4>]]'
-check json-decoded   '[json:true {<"k" [1 -2 "é"]>}]'          --main json.decoded-value --input '"[true, {\"k\": [1, -2, \"é\"]}]"'
+check json-value-key ''                                        --main json.is-value --input '{(1 json:null)}'
+check json-value-entry ''                                      --main json.is-value --input '[1 [2 (3 4)]]'
+check json-decoded   '[json:true {("k" [1 -2 "é"])}]'          --main json.decoded-value --input '"[true, {\"k\": [1, -2, \"é\"]}]"'
 check json-bad-escape '[json:error [1 2] "unknown escape"]' --main json.decode --input '"\"\\q\""'
 check json-escape    '[json:ok "tab\\q"]'      --main json.decode --input '"\"tab\\\\q\""'
-check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode --input '{<"k" [1 2]>}'
+check json-encode    '"{\"k\": [1, 2]}"'                      --main json.encode --input '{("k" [1 2])}'
 check json-digits    '"18446744073709551615"'                  --main json.encode --input '18446744073709551615'
 check json-quote     '"[\"a \\\"q\\\"\"]"'                  --main json.encode --input '["a \"q\""]'
 check histogram      '{[stats:a 2] [stats:b 1]}'     --main stats.histogram --input '[stats:a stats:b stats:a]'
@@ -216,15 +216,15 @@ if [ "$n" -ge 20000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL 
 rm -f "$big"
 
 # Entries (doc/two.md §2): at most one entry per key in any set.
-check get-entry      '"bar"'                          --main doc.get-entry --input '["foo" {<"foo" "bar"> 1 :x}]'
-check get-missing    ''                               --main doc.get-entry --input '["nope" {<"foo" "bar"> 1 :x}]'
-check each           $'<"foo" "bar">\n1\n:x'          --main doc.each --input '{<"foo" "bar"> 1 :x}'
-check parts          '["x" 1]'                        --main doc.parts --input '<"x" 1>'
+check get-entry      '"bar"'                          --main doc.get-entry --input '["foo" {("foo" "bar") 1 :x}]'
+check get-missing    ''                               --main doc.get-entry --input '["nope" {("foo" "bar") 1 :x}]'
+check each           $'("foo" "bar")\n1\n:x'          --main doc.each --input '{("foo" "bar") 1 :x}'
+check parts          '["x" 1]'                        --main doc.parts --input '("x" 1)'
 check conflict       ''                               --main doc.conflict
-check agree          '{<"a" 1>}'                      --main doc.agree
-check dup-key-input  'error: the input must be a ground object (no variables, no two entries with one key)' --main doc.each --input '{<"a" 1> <"a" 2>}'
+check agree          '{("a" 1)}'                      --main doc.agree
+check dup-key-input  'error: the input must be a ground object (no variables, no two entries with one key)' --main doc.each --input '{("a" 1) ("a" 2)}'
 entries=$(mktemp)
-echo "[\"k5000\" {$(seq 0 19999 | awk '{printf "<\"k%d\" %d> %d ", $1, $1, $1}')}]" > "$entries"
+echo "[\"k5000\" {$(seq 0 19999 | awk '{printf "(\"k%d\" %d) %d ", $1, $1, $1}')}]" > "$entries"
 check entry-lookup   '5000'                           --main doc.get-entry --input-file "$entries"
 n=$($TWOP --main doc.get-entry --stats --quiet --input-file "$entries" 2>&1 >/dev/null | awk '/examined/ {print $2}')
 if [ "$n" -le 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL entry lookup examined $n elements"; fi
@@ -370,8 +370,8 @@ if echo "$got" | grep -q "refers to itself without consuming anything"; then pas
 if $TWO --fmt test/declared.two | cmp -s - test/declared.two; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL declared.two is not formatted"; fi
 check set-tree       '[1 [2 [3 []]]]'                         --main declared.tree --input '[1 [2 [3 []]]]'
 check set-tree-not   ''                                       --main declared.tree --input '[1 [2 [300]]]'
-check set-user       '{<"id" 1> <"name" "λx">}'               --main declared.user --input '{<"id" 1> <"name" "λx">}'
-check set-user-not   ''                                       --main declared.user --input '{<"id" 1> <"name" "">}'
+check set-user       '{("id" 1) ("name" "λx")}'               --main declared.user --input '{("id" 1) ("name" "λx")}'
+check set-user-not   ''                                       --main declared.user --input '{("id" 1) ("name" "")}'
 
 # encodings: write in each, read back, and the errors
 edir=$(mktemp -d)
@@ -390,6 +390,27 @@ got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" s
 if [ "$got" == '[encodings:error "the input is not valid UTF-8"]' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL utf8 input: $got"; fi
 rm -rf "$edir"
 
+# vectors
+check vec-add        '<5 7 9>'                                --main vectors.add
+check vec-cat        '<4 6>'                                  --main vectors.cat
+check vec-scale      '<2 4 6>'                                --main vectors.scale
+check vec-sizes      ''                                       --main vectors.sizes
+check vec-scalar     ''                                       --main vectors.scalar-plus
+check_count vec-splits 20                                     --main vectors.splits --input '<3 4>'
+check vec-divide     '<2 3>'                                  --main vectors.divide --input '<6 9>'
+check vec-indivisible ''                                      --main vectors.divide --input '<6 10>'
+check vec-factor     '3'                                      --main vectors.factor --input '<6 9>'
+check vec-solve      '<4 5>'                                  --main vectors.solve --input '<5 7>'
+check vec-widths     '<1 1>'                                  --main vectors.widths --input '<1 1>'
+check vec-too-wide   ''                                       --main vectors.widths --input '<1 2>'
+check vec-matrix     '<<11 22> <33 44>>'                      --main vectors.matrix
+check vec-unscale    '<<1 2> <3 4>>'                          --main vectors.unscale --input '<<3 6> <9 12>>'
+check vec-points     '{<1 2> <1 3>}'                          --main vectors.points
+check vec-parts      '[1 2 3]'                                --main vectors.parts --input '<1 2 3>'
+check vec-not-list   ''                                       --main vectors.parts --input '[1 2 3]'
+got=$($TWO test/vectors.two --main .add --input '(1 2 3)' 2>&1)
+if [ "$got" == "--input:1: ( ) holds one pattern (grouping) or two (an entry, (key value)); use <…> for a vector or […] for a list" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL three in parentheses: $got"; fi
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
@@ -403,8 +424,8 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order|declared)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared|vectors)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"
@@ -437,13 +458,13 @@ check_effect() {   # check_effect WORD EXPECTED
   local got; got=$(effect_of "$1")
   if [ "$got" == "$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect $1"; echo "  want: $2"; echo "  got:  $got"; fi
 }
-check_effect lists.member  '{<[?/a (?/b . [])] ?/a>}'
-check_effect json.decode  '{<(?/a . "") [json:error ?/b ?/c]> <(?/a . "") [json:ok ?/b]>}'
-check_effect json.digits  '{<?/a^i7 char(?/a + 48)> <min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}))))>}'
-check_effect patterns.set-set  '{<?/a in(^([] . many([in({1 2})])))>}'
-check_effect json.negate  '{<[json:error ?/a ?/b] [json:error ?/a ?/b]> <[json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b]>}'
-check_effect mcp.reply    '{<(?/a . "") (?/b . "\n")>}'
-check_effect db.staff     '{<?/a ["ada" db:math]> <?/a ["grace" db:navy]>}'
+check_effect lists.member  '{([?/a (?/b . [])] ?/a)}'
+check_effect json.decode  '{((?/a . "") [json:error ?/b ?/c]) ((?/a . "") [json:ok ?/b])}'
+check_effect json.digits  '{(?/a^i7 char(?/a + 48)) (min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}'
+check_effect patterns.set-set  '{(?/a in(^([] . many([in({1 2})]))))}'
+check_effect json.negate  '{([json:error ?/a ?/b] [json:error ?/a ?/b]) ([json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b])}'
+check_effect mcp.reply    '{((?/a . "") (?/b . "\n"))}'
+check_effect db.staff     '{(?/a ["ada" db:math]) (?/a ["grace" db:navy])}'
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
 echo "$pass passed, $fail failed"
