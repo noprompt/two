@@ -512,12 +512,12 @@ and am p t st : st list =
       (* each piece is a string or list like the whole; the counts are numbers *)
       bind
         (fun st ->
-          let piece = meet (shape_of st.heap t) { none with str = true; list = true; chars = all_chars } in
+          let piece = meet (shape_of st.heap t) { none with str = true; list = true; set = true; chars = all_chars } in
           let st, v = fresh_st st piece in
           let st, n1 = fresh_st st (only_num Z.zero Build.default_hi) in
           let st, n2 = fresh_st st (only_num Z.zero Build.default_hi) in
           bind (fun st -> bind (am hi n2) (am lo n1 st)) (am q v st))
-        (refine_st st t { none with str = true; list = true; chars = all_chars })
+        (refine_st st t { none with str = true; list = true; set = true; chars = all_chars })
   | PWidth (q, w) -> bind (am q t) (refine_st st t (only_num (width_lo w) (width_hi w)))
   | PEntry (kp, vp) -> (
       match norm st.heap t with

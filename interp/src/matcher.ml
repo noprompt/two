@@ -327,6 +327,9 @@ let rec m key p w s : sub Seq.t =
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
   | (PLang _ | PSetRef _), _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
   | PRep _, (Obj.Str _ | Obj.List _) -> m_rep key p w s
+  | PRep (q, lo, hi), Obj.Set xs -> m_rep_set key q lo hi xs s
+  | PRep _, (Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) ->
+      raise (Obj.Unsupported "many(…) against a large set would look at every element")
   | PRep _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
@@ -742,6 +745,35 @@ and m_rep key p w s =
         in
         go 0 0 s)
   | _ -> Seq.empty
+
+(* many({e} lo hi) against a listed set: the pieces are disjoint and never
+   empty, so each is one element, and every element matches e (variables
+   bind once, as everywhere). The count is the number of elements. *)
+and m_rep_set key q lo hi xs s =
+  match q with
+  | PSet1 e ->
+      let n = Array.length xs in
+      let count c s =
+        match Build.build c s with
+        | Some (Obj.Num k) -> `Known k
+        | Some _ -> `Bad
+        | None -> `Free c
+      in
+      let ok_lo = match count lo s with `Known k -> Z.leq k (Z.of_int n) | `Free _ -> true | `Bad -> false in
+      let ok_hi = match count hi s with `Known k -> Z.geq k (Z.of_int n) | `Free _ -> true | `Bad -> false in
+      if not (ok_lo && ok_hi) then Seq.empty
+      else
+        let rec each i s =
+          if i = n then Seq.return s
+          else
+            let* s' = m (Key.child key 2 i) e xs.(i) s in
+            each (i + 1) s'
+        in
+        let bind c s = match count c s with `Free c -> m key c (Obj.Num (Z.of_int n)) s | _ -> Seq.return s in
+        let* s = each 0 s in
+        let* s = bind lo s in
+        bind hi s
+  | _ -> raise (Obj.Unsupported "many(…) on a set takes one element at a time: write many({p})")
 
 (* the variables of q not bound in s *)
 and free q s =

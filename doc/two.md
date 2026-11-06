@@ -351,9 +351,14 @@ matching `q`, and is defined by four rules:
   bound; one that is not yet known is matched against the number of pieces.
   So `set many(q ?/n ?/n)` tells you how many times `q` occurred, and so
   does `set many(q ?/n)`, since the count itself is the tightest "at least".
-- **Strings and lists only.** On sets `.` is union, and `S = S . S`, so the
-  number of pieces would carry no information; on numbers `many(?/x k k)`
-  is `k * ?/x`, which already exists.
+- **Strings and lists, and sets one element at a time.** On a set the
+  pieces are disjoint as well as never empty, so `set many({p})` means
+  every element matches `p`, and the count is the number of elements;
+  `json^value` uses it for objects (§5.4). Other pieces of a set
+  (`many({a b})`) are not supported: with `.` as union, `S = S . S`, and
+  without one element at a time the number of ways to cut grows with the
+  set's partitions. On numbers, `many(?/x k k)` is `k * ?/x`, which
+  already exists.
 
 Each way of cutting is an answer, like any split; with nothing unbound,
 `set many(…)` is one membership test, `set in(^(many(…)))`.
@@ -1003,6 +1008,9 @@ lists, and with a name:
 ^user   {<"id" in(^u64)> <"name" in(^name)>}
 ^tree   [] . many([in(^u8 . ^tree)])          a list of numbers and lists like it
 ```
+
+`json.two` declares the JSON values this way, recursion and all
+(`examples/README.md`), and `set in(json^value)` checks one.
 
 `set in(^user)` is then a check of a record's shape: membership is a match
 against the set's pattern, with every `in(…)` a test, so declared sets are
@@ -1705,7 +1713,7 @@ giving 8. The total is 56.
     `^(…)`, so it needs care; today two descriptions are equal only when
     written alike.
   - Recursive sets are declared sets (§5.4), such as
-    `^tree [] . many([in(^u8 . ^tree)])`. Listing a declared set that is
+    `^tree [] . many([in(^u8 . ^tree)])` or `json^value`. Listing a declared set that is
     not a language, even a finite one such as
     `^point {<"x" in(^u1)> <"y" in(^u1)>}`, is not supported yet: it would
     need the mixed-radix enumeration of §8.3 over the set's choices.

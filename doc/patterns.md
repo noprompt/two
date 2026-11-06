@@ -277,7 +277,7 @@ A file declares a set with `^name pattern`: the set of every object the pattern 
 
 ## `many(…)` with `get` and `set`
 
-`get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?/x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?/n ?/n)` binds how many times `q` occurred.
+`get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?/x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?/n ?/n)` binds how many times `q` occurred. On a set, `many({p})` takes one element at a time: every element matches `p`.
 
 | Program | Answers |
 |---|---|
@@ -287,6 +287,8 @@ A file declares a set with `^name pattern`: the set of every object the pattern 
 | `get "ababab" set many(?/x ?/n ?/n) get [?/x ?/n]` | `["ab" 3]`<br>`["ababab" 1]` |
 | `get [7 7 7] set many([?/x] ?/n ?/n) get [?/x ?/n]` | `[7 3]` |
 | `get [7 8 7] set many([?/x])` | none |
+| `get {1 2 3} set many({in(^u8)} ?/n ?/n) get ?/n` | `3` |
+| `get {1 2 300} set many({in(^u8)})` | none |
 
 ## Testing elements with `max(…)`
 

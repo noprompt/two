@@ -82,6 +82,22 @@ through the native `std/io` module with handles passed around in the object.
 | array | a list |
 | object | a set of entries `{<key value> …}`, where each key is text |
 
+The table is also declared in the language, as the set `json^value`:
+
+```
+^value   in({:null :true :false} . ^number . ^text . ^array . ^object)
+^number  in(^i64 . ^u64)
+^text    "" . many(in(std/unicode^char))
+^array   [] . many([in(^value)])
+^object  many({<in(^text) in(^value)>})
+```
+
+`set in(json^value)` checks that an object is a JSON value, at any depth:
+membership is a match against the declaration, and the recursion through
+`^array` and `^object` always looks inside an element (`doc/two.md` §5.4).
+`json.is-value` is that check, and `json.decoded-value` decodes text and
+checks the result.
+
 `json.decode` answers `[json:ok value]` or `[json:error [line column]
 message]`. The parser threads a state `[line column rest]` through every
 word, and each step answers `[:ok value state]` or `[:error position

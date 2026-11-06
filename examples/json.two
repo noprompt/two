@@ -1,6 +1,24 @@
 req std/ascii
+req std/unicode
 
-/// a string → [json:ok value] or [json:error [line column] message]
+/// The values .decode gives and .encode takes. Membership is a match, so
+/// set in(^value) checks that an object is one.
+^value in({:null :true :false} . ^number . ^text . ^array . ^object)
+
+^number in(^i64 . ^u64)
+
+^text "" . many(in(std/unicode^char))
+
+^array [] . many([in(^value)])
+
+/// an object: entries whose keys are text, one value each
+^object many({<in(^text) in(^value)>})
+
+/// an object → itself, if it is a JSON value
+.is-value
+{ set in(^value) }
+
+/// a string → [json:ok v], where v is in ^value, or [json:error [line column] message]
 .decode
 {  set ?/text
    get [1 1 ?/text]
@@ -349,6 +367,13 @@ req std/ascii
    exe .digits
    set ?/front
    get ?/front . char(?/d + 48) }
+
+/// a string → the value it decodes to, checked against ^value
+.decoded-value
+{  exe .decode
+   set [:ok ?/v]
+   get ?/v
+   exe .is-value }
 
 .roundtrip
 {  exe .decode
