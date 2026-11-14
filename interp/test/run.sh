@@ -527,6 +527,20 @@ show-base|[35 36]|"z"
 config|"width = 80, depth=3 ,  name = 7"|{("depth" 3) ("name" 7) ("width" 80)}
 CASES
 
+# std/fs, std/path and std/time
+os_check fs-tour $'[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok "héllo\\nmore\\n"]\n[std/fs:file 12]\n[std/fs:ok]\n[std/fs:ok ["b.txt"]]\n[std/fs:none]\nfiles:missing-file-is-an-error\nfiles:non-empty-directory-is-an-error\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:none]' 0 $TWO test/files.two --main '!tour'
+os_check time-clock  'files:slept' 0 $TWO test/files.two --main '!clock'
+check path-parts     '["/a/b" "report.final.txt" ".txt" "report.final"]' --main files.path-parts --input '"/a/b/report.final.txt"'
+check time-date      '[2026 11 14 9 30 0 0]'                  --main files.date --input 1794648600000
+check time-from-date '1794648600000'                          --main files.from-date --input '[2026 11 14 9 30 0 0]'
+check time-leap      '1709164800000'                          --main files.from-date --input '[2024 2 29 0 0 0 0]'
+check time-no-day    ''                                       --main files.from-date --input '[2023 2 30 0 0 0 0]'
+check time-iso       '"2026-11-14T09:30:00.000Z"'             --main files.iso --input 1794648600000
+check time-parse     '1794648600000'                          --main files.parse-iso --input '"2026-11-14T09:30:00Z"'
+check time-parse-ms  '1794648600250'                          --main files.parse-iso --input '"2026-11-14T09:30:00.25Z"'
+check time-parse-bad ''                                       --main files.parse-iso --input '"yesterday"'
+check time-before-1970 '[1969 12 31 23 59 59 999]'            --main files.date --input -1
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
@@ -540,8 +554,8 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"

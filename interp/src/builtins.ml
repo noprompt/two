@@ -572,6 +572,176 @@ let int_words =
       | _ -> None);
   ]
 
-let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words
+(* The std/fs module: the file system. Effect words; problems are data:
+   [std/fs:ok …] or [std/fs:error why]. *)
+let fs_words =
+  let word name run = { path = [ "std"; "fs" ]; name; run } in
+  let ok vs = [ Obj.List (sym "std/fs:ok" :: vs) ] in
+  let err why = [ Obj.List [ sym "std/fs:error"; text why ] ] in
+  let guard f = try f () with Sys_error m -> err m | Unix.Unix_error (c, _, arg) -> err (arg ^ ": " ^ Unix.error_message c) in
+  let path v = Obj.utf8_encode v in
+  let read_all f =
+    let ic = open_in_bin f in
+    Fun.protect ~finally:(fun () -> close_in ic) (fun () -> really_input_string ic (in_channel_length ic))
+  in
+  let write flags f data =
+    let oc = open_out_gen flags 0o644 f in
+    Fun.protect ~finally:(fun () -> close_out oc) (fun () -> output_string oc data)
+  in
+  let rec mkdirs d =
+    if d <> "" && d <> "/" && d <> "." && not (Sys.file_exists d) then (
+      mkdirs (Filename.dirname d);
+      try Unix.mkdir d 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+  in
+  [
+    word "!list" (function
+      | Obj.Str d -> guard (fun () -> ok [ Obj.List (List.map text (List.sort compare (Array.to_list (Sys.readdir (path d))))) ])
+      | _ -> err "!list expects a directory name");
+    word "!info" (function
+      | Obj.Str f -> (
+          match Unix.lstat (path f) with
+          | exception Unix.Unix_error (Unix.ENOENT, _, _) -> [ Obj.List [ sym "std/fs:none" ] ]
+          | exception Unix.Unix_error (c, _, arg) -> err (arg ^ ": " ^ Unix.error_message c)
+          | st ->
+              let kind =
+                match st.Unix.st_kind with Unix.S_REG -> "file" | Unix.S_DIR -> "dir" | Unix.S_LNK -> "link" | _ -> "other"
+              in
+              ok [ Obj.List [ sym ("std/fs:" ^ kind); Obj.Num (Z.of_int st.Unix.st_size); Obj.Num (Z.of_float (Float.round (st.Unix.st_mtime *. 1000.))) ] ])
+      | _ -> err "!info expects a name");
+    word "!read-file" (function
+      | Obj.Str f ->
+          guard (fun () ->
+              match Obj.utf8_decode (read_all (path f)) with
+              | a -> ok [ Obj.Str (Obj.str_of_array a) ]
+              | exception Obj.Bad_utf8 -> err (path f ^ ": not valid UTF-8"))
+      | _ -> err "!read-file expects a name");
+    word "!write-file" (function
+      | Obj.List [ Obj.Str f; Obj.Str v ] ->
+          guard (fun () -> write [ Open_wronly; Open_creat; Open_trunc; Open_binary ] (path f) (Obj.utf8_encode v); ok [])
+      | _ -> err "!write-file expects [name text]");
+    word "!append-file" (function
+      | Obj.List [ Obj.Str f; Obj.Str v ] ->
+          guard (fun () -> write [ Open_wronly; Open_creat; Open_append; Open_binary ] (path f) (Obj.utf8_encode v); ok [])
+      | _ -> err "!append-file expects [name text]");
+    word "!mkdir" (function Obj.Str d -> guard (fun () -> mkdirs (path d); ok []) | _ -> err "!mkdir expects a directory name");
+    word "!remove" (function
+      | Obj.Str f ->
+          guard (fun () ->
+              let f = path f in
+              (match (Unix.lstat f).Unix.st_kind with Unix.S_DIR -> Unix.rmdir f | _ -> Unix.unlink f);
+              ok [])
+      | _ -> err "!remove expects a name");
+    word "!rename" (function
+      | Obj.List [ Obj.Str a; Obj.Str b ] -> guard (fun () -> Unix.rename (path a) (path b); ok [])
+      | _ -> err "!rename expects [from to]");
+    word "!temp-dir" (fun _ ->
+        guard (fun () ->
+            let rec fresh n =
+              let d = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "two-%d-%d" (Unix.getpid ()) n) in
+              match Unix.mkdir d 0o700 with () -> d | exception Unix.Unix_error (Unix.EEXIST, _, _) -> fresh (n + 1)
+            in
+            ok [ text (fresh 0) ]));
+  ]
+
+(* The std/path module: names of files, as pure words on text. *)
+let path_words =
+  let word name f = { path = [ "std"; "path" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let s v = Obj.utf8_encode v in
+  [
+    word "join" (function
+      | Obj.List (Obj.Str first :: rest) when List.for_all (function Obj.Str _ -> true | _ -> false) rest ->
+          Some (text (List.fold_left (fun acc p -> match p with Obj.Str p -> Filename.concat acc (s p) | _ -> acc) (s first) rest))
+      | _ -> None);
+    word "dir" (function Obj.Str p -> Some (text (Filename.dirname (s p))) | _ -> None);
+    word "base" (function Obj.Str p -> Some (text (Filename.basename (s p))) | _ -> None);
+    word "ext" (function Obj.Str p -> Some (text (Filename.extension (s p))) | _ -> None);
+    word "stem" (function Obj.Str p -> Some (text (Filename.remove_extension (Filename.basename (s p)))) | _ -> None);
+  ]
+
+(* The std/time module. A time is an integer: milliseconds since the start
+   of 1970, UTC. !now and !sleep are effects; the conversions are pure. *)
+let time_words =
+  let pure name f = { path = [ "std"; "time" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  (* days since 1970-01-01 ↔ year, month, day (proleptic Gregorian) *)
+  let days_from_civil y m d =
+    let y = if m <= 2 then y - 1 else y in
+    let era = (if y >= 0 then y else y - 399) / 400 in
+    let yoe = y - (era * 400) in
+    let doy = (((153 * (if m > 2 then m - 3 else m + 9)) + 2) / 5) + d - 1 in
+    let doe = (yoe * 365) + (yoe / 4) - (yoe / 100) + doy in
+    (era * 146097) + doe - 719468
+  in
+  let civil_from_days z =
+    let z = z + 719468 in
+    let era = (if z >= 0 then z else z - 146096) / 146097 in
+    let doe = z - (era * 146097) in
+    let yoe = (doe - (doe / 1460) + (doe / 36524) - (doe / 146096)) / 365 in
+    let y = yoe + (era * 400) in
+    let doy = doe - ((365 * yoe) + (yoe / 4) - (yoe / 100)) in
+    let mp = ((5 * doy) + 2) / 153 in
+    let d = doy - (((153 * mp) + 2) / 5) + 1 in
+    let m = if mp < 10 then mp + 3 else mp - 9 in
+    ((if m <= 2 then y + 1 else y), m, d)
+  in
+  let fields ms =
+    let fdiv a b = if a >= 0 then a / b else -((-a + b - 1) / b) in
+    let days = fdiv ms 86_400_000 in
+    let rest = ms - (days * 86_400_000) in
+    let y, mo, d = civil_from_days days in
+    (y, mo, d, rest / 3_600_000, rest / 60_000 mod 60, rest / 1000 mod 60, rest mod 1000)
+  in
+  let of_fields y mo d h mi sec ms =
+    if mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 59 || ms < 0 || ms > 999 then None
+    else
+      let t = (days_from_civil y mo d * 86_400_000) + (h * 3_600_000) + (mi * 60_000) + (sec * 1000) + ms in
+      (* reject days that do not exist, such as 30 February *)
+      let y', mo', d', _, _, _, _ = fields t in
+      if (y', mo', d') = (y, mo, d) then Some t else None
+  in
+  let int z = if Z.fits_int z && Z.geq z (Z.of_string "-100000000000000000") && Z.leq z (Z.of_string "100000000000000000") then Some (Z.to_int z) else None in
+  let n i = Obj.Num (Z.of_int i) in
+  [
+    { path = [ "std"; "time" ]; name = "!now"; run = (fun _ -> [ Obj.Num (Z.of_float (Float.round (Unix.gettimeofday () *. 1000.))) ]) };
+    {
+      path = [ "std"; "time" ];
+      name = "!sleep";
+      run = (function Obj.Num z as o when Z.sign z >= 0 && Z.fits_int z -> Unix.sleepf (float_of_int (Z.to_int z) /. 1000.); [ o ] | _ -> []);
+    };
+    pure "date" (function
+      | Obj.Num z -> Option.map (fun ms -> let y, mo, d, h, mi, s, f = fields ms in Obj.List [ n y; n mo; n d; n h; n mi; n s; n f ]) (int z)
+      | _ -> None);
+    pure "from-date" (function
+      | Obj.List [ Obj.Num y; Obj.Num mo; Obj.Num d; Obj.Num h; Obj.Num mi; Obj.Num s; Obj.Num f ] -> (
+          match List.map int [ y; mo; d; h; mi; s; f ] with
+          | [ Some y; Some mo; Some d; Some h; Some mi; Some s; Some f ] when abs y < 1_000_000 -> Option.map n (of_fields y mo d h mi s f)
+          | _ -> None)
+      | _ -> None);
+    pure "iso" (function
+      | Obj.Num z ->
+          Option.bind (int z) (fun ms ->
+              let y, mo, d, h, mi, s, f = fields ms in
+              if y < 0 || y > 9999 then None else Some (text (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" y mo d h mi s f)))
+      | _ -> None);
+    pure "parse-iso" (function
+      | Obj.Str v -> (
+          let t = Obj.utf8_encode v in
+          let num a b = int_of_string_opt (String.sub t a (b - a)) in
+          let len = String.length t in
+          let ok_shape = len >= 20 && t.[4] = '-' && t.[7] = '-' && (t.[10] = 'T' || t.[10] = ' ') && t.[13] = ':' && t.[16] = ':' && t.[len - 1] = 'Z' in
+          if not ok_shape then None
+          else
+            let frac =
+              if len = 20 then Some 0
+              else if t.[19] = '.' && len >= 22 && len <= 24 then
+                Option.map (fun x -> x * (match len - 21 with 1 -> 100 | 2 -> 10 | _ -> 1)) (num 20 (len - 1))
+              else None
+            in
+            match (num 0 4, num 5 7, num 8 10, num 11 13, num 14 16, num 17 19, frac) with
+            | Some y, Some mo, Some d, Some h, Some mi, Some s, Some f -> Option.map n (of_fields y mo d h mi s f)
+            | _ -> None)
+      | _ -> None);
+  ]
+
+let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

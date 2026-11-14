@@ -68,7 +68,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/load.ml` | loading a project: one module per file, following `req` |
 | `src/effects.ml` | effect inference (`--effects`): abstract interpretation over symbolic terms, fixpoint over words |
 | `src/fl.ml` | floats: formats, exact rounding to nearest-even, totalOrder, and the ordered index `set` searches |
-| `src/builtins.ml` | the native modules: `std/io` (handles, encodings and effect words, §5.6), `std/os` and `std/proc` (arguments, environment, exit status, running programs), and the pure `std/text`, `std/int`, `std/float` and `std/vec` |
+| `src/builtins.ml` | the native modules: effects in `std/io` (handles, encodings), `std/os`, `std/proc`, `std/fs` and `std/time` (§5.6), and the pure `std/text`, `std/int`, `std/float`, `std/vec` and `std/path` |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across

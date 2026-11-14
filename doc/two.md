@@ -1272,6 +1272,30 @@ two cli.two --main !main -- greet ada
 
 `examples/cli.two` is the whole program.
 
+**Files: `std/fs` and `std/path`.** `std/fs` has effect words, with problems
+as data, `[std/fs:ok …]` or `[std/fs:error why]`:
+
+| Word | Object in | Answers |
+|---|---|---|
+| `std/fs!list` | a directory | `[std/fs:ok [name …]]`, sorted |
+| `std/fs!info` | a name | `[std/fs:ok [kind size modified]]`, or `[std/fs:none]` when nothing has that name; kind is `std/fs:file`, `std/fs:dir`, `std/fs:link` or `std/fs:other`, size is in bytes, and modified is a time (below) |
+| `std/fs!read-file` | a name | `[std/fs:ok text]`: the whole file, as UTF-8 |
+| `std/fs!write-file`, `!append-file` | `[name text]` | `[std/fs:ok]` |
+| `std/fs!mkdir` | a directory | `[std/fs:ok]`; missing parents are made, and an existing directory is fine |
+| `std/fs!remove` | a name | `[std/fs:ok]`; a directory must be empty |
+| `std/fs!rename` | `[from to]` | `[std/fs:ok]` |
+| `std/fs!temp-dir` | anything | `[std/fs:ok name]`: a new, empty, private directory |
+
+`std/path` has pure words on names: `join` (a list of parts), `dir`, `base`,
+`ext` (`".txt"`) and `stem` (the base without its extension).
+
+**Time: `std/time`.** A time is an integer: milliseconds since the start of
+1970, UTC. `std/time!now` gives the current time and `std/time!sleep` waits
+that many milliseconds; both are effects. The conversions are pure:
+`date` (a time to `[year month day hour minute second millisecond]`, UTC),
+`from-date` (the reverse; no answer for a date that does not exist, such as
+30 February), `iso` (`"2026-11-14T09:30:00.000Z"`) and `parse-iso`.
+
 **Text and integers: `std/text` and `std/int`.** These are pure words, not
 effects. Everything in them can be written with patterns
 (`set ?/a . "," . ?/b` is every way to cut at a comma); the words give the
