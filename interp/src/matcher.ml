@@ -62,12 +62,15 @@ let rec kind_of = function
   | PEmpty | PSet1 _ | PType _ | PLang _ | PSetRef _ -> Some 5
   | PRep _ -> None
   | PVec _ -> Some 7
-  | POp ((Max | Min), _) -> Some 0
-  | POp ((Mul | Add), ps) ->
-      (* a number, or a vector when an operand is one *)
+  | PFlt _ -> Some 8
+  | PFType _ -> Some 5
+  | PFWidth (q, _) -> if kind_of q = Some 7 then Some 7 else if kind_of q = None then None else Some 8
+  | POp ((Max | Min | Mul | Add), ps) ->
+      (* an integer, a float, or a vector when an operand is one *)
       let ks = List.map kind_of ps in
       if List.mem (Some 7) ks then Some 7
       else if List.for_all (fun k -> k = Some 0) ks then Some 0
+      else if List.for_all (fun k -> k = Some 8) ks then Some 8
       else None
   | POp (_, ps) -> List.find_map kind_of ps
   | PVar _ | PCustom _ | PIn _ -> None
@@ -197,6 +200,10 @@ let candidates key set q s =
       let v = Option.get (Build.build q s) in
       incr examined;
       if Obj.mem v set then Seq.return v else Seq.empty
+  | Obj.Floats n -> (
+      match Build.build q s with
+      | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
+      | None -> raise (Obj.Unsupported ("listing every value of ^" ^ n ^ " is not supported yet")))
   | Obj.Named k -> (
       match Build.build q s with
       | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
@@ -335,17 +342,25 @@ let rec m key p w s : sub Seq.t =
   | (PLang _ | PSetRef _), _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
   | PRep _, (Obj.Str _ | Obj.List _) -> m_rep key p w s
   | PRep (q, lo, hi), Obj.Set xs -> m_rep_set key q lo hi xs s
-  | PRep _, (Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) ->
+  | PRep _, (Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) ->
       raise (Obj.Unsupported "many(…) against a large set would look at every element")
   | PRep _, _ -> Seq.empty
   | PNil, Obj.List [] -> Seq.return s
   | PList1 q, Obj.List [ x ] -> m key q x s
-  | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) -> guard (Obj.is_empty w) s
+  | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) -> guard (Obj.is_empty w) s
   | PSet1 q, Obj.Set [| x |] -> m key q x s
   | PEntry (kp, vp), Obj.Entry (k, v) ->
       let* s' = m key kp k s in
       m key vp v s'
   | PWidth (q, t), Obj.Num v -> if in_width t v then m key q w s else Seq.empty
+  | PFlt _, Obj.Float _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+  | PFType _, _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+  | PFWidth (q, f), _ -> m_fw key (Option.get (Fl.find f)) q w s
+  | POp (((Add | Cat | Mul) as op), ps), Obj.Float v -> m_float key Fl.f64 op ps v s
+  | POp ((Max | Min), _), Obj.Float _ -> (
+      match Build.build p s with
+      | Some v -> guard (Obj.equal v w) s
+      | None -> raise (Obj.Unsupported "matching max( or min( of floats with an unknown operand is not supported yet"))
   | PVec ps, Obj.Vec xs ->
       if List.length ps <> Array.length xs then Seq.empty
       else
@@ -372,7 +387,7 @@ let rec m key p w s : sub Seq.t =
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
   | POp (_, ps), Obj.Str v -> m_str key ps v s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
-  | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _) -> m_set key op ps w s
+  | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) -> m_set key op ps w s
   | PCustom _, _ -> invalid_arg "Matcher: custom variable not abstracted"
   | _ -> Seq.empty
 
@@ -799,15 +814,86 @@ and m_rep_set key q lo hi xs s =
    per component, and in a product the numbers stay scalars), each
    component is matched as a number, and the temporaries are put back
    together as vectors. *)
-and m_vec key op ps xs s =
+(* p^f against an object: every float must be a value of the format, and
+   arithmetic in p is matched in that format. *)
+and m_fw key (f : Fl.fmt) q w s =
+  let rec ok = function Obj.Float x -> Fl.representable f x | Obj.Vec a -> Array.for_all ok a | _ -> false in
+  if not (ok w) then Seq.empty
+  else
+    match (q, w) with
+    | POp (((Add | Cat | Mul) as op), ps), Obj.Float v -> m_float key f op ps v s
+    | PFlt _, _ -> ( match Build.build_in f q s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
+    | PVec qs, Obj.Vec xs ->
+        if List.length qs <> Array.length xs then Seq.empty
+        else
+          let rec each j qs s =
+            match qs with
+            | [] -> Seq.return s
+            | q :: rest ->
+                let* s' = m_fw (Key.child key 5 j) f q xs.(j) s in
+                each (j + 1) rest s'
+          in
+          each 0 qs s
+    | POp (((Add | Cat | Mul) as op), ps), Obj.Vec xs -> m_vec ~wrap:(fun c -> PFWidth (c, f.name)) key op ps xs s
+    | _ -> m key q w s
+
+(* A float against + . or * (doc/two.md §2). Operands that can be built are
+   known. With one unknown operand, the computation is monotone in it, so
+   the values that give the target form one run of the format, found by
+   binary search; each is an answer, since rounding can send several
+   values to the same result. With two or more unknowns, the first is
+   tried at every value of its format, which must be small. *)
+and m_float key (f : Fl.fmt) op ps v s =
+  let parts = List.map (fun q -> match Build.build_in f q s with Some (Obj.Float x) -> `Known x | Some _ -> `Bad | None -> `Free q) ps in
+  if List.mem `Bad parts then Seq.empty
+  else
+    let fold xs = Option.get (Build.fold_floats f op xs) in
+    match List.filter_map (function `Free q -> Some q | _ -> None) parts with
+    | [] -> guard (Fl.equal (fold (List.map (function `Known x -> x | _ -> 0.0) parts)) v) s
+    | [ q ] ->
+        let knowns = List.filter_map (function `Known x -> Some x | _ -> None) parts in
+        let fn u = fold (List.map (function `Known x -> x | _ -> u) parts) in
+        if not (List.for_all Fl.finite knowns) then
+          (* not monotone: a small format is tried value by value *)
+          if f.bits <= 8 then
+            let* u = List.to_seq (List.filter (fun u -> Fl.equal (fn u) v) (Fl.all_values f)) in
+            m key (PFWidth (q, f.name)) (Obj.Float u) s
+          else raise (Obj.Unsupported "matching float arithmetic whose known operands include inf or nan is not supported yet")
+        else
+        let specials = (if f.has_inf then [ neg_infinity; infinity ] else []) @ [ nan ] in
+        let specials = List.filter (fun u -> Fl.equal (fn u) v) specials in
+        let run =
+          match Fl.solve f fn v with
+          | None -> Seq.empty
+          | Some (lo, hi) ->
+              let n = Z.succ (Z.sub hi lo) in
+              Seq.map
+                (fun i -> Fl.value f (Z.add lo (Prp.permute key n i)))
+                (Seq.unfold (fun i -> if Z.geq i n then None else Some (i, Z.succ i)) Z.zero)
+        in
+        let* u = Seq.append run (List.to_seq specials) in
+        m key (PFWidth (q, f.name)) (Obj.Float u) s
+    | q :: _ ->
+        (* the first unknown, at every value of its format *)
+        let g = match q with PFWidth (_, g) -> Option.get (Fl.find g) | _ -> f in
+        if g.bits > 8 then
+          raise (Obj.Unsupported "matching float arithmetic with two unknown operands needs a small format for them, such as ?/a^f8 + ?/b^f8");
+        let* u = List.to_seq (Fl.all_values g) in
+        let* s' = m key (PFWidth (q, f.name)) (Obj.Float u) s in
+        m_float key f op ps v s'
+
+and m_vec ?(wrap = fun c -> c) key op ps xs s =
   let n = Array.length xs in
   let exception Mismatch in
   let rec obj_pat = function
     | Obj.Num z -> PNum z
+    | Obj.Float x -> PFlt (if Fl.is_nan x then "nan" else if x = infinity then "inf" else if x = neg_infinity then "-inf" else Printf.sprintf "%h" x)
     | Obj.Vec a -> PVec (Array.to_list (Array.map obj_pat a))
     | _ -> raise Mismatch
   in
-  let scalar q = kind_of q = Some 0 || (match Build.build q s with Some (Obj.Num _) -> true | _ -> false) in
+  let scalar q =
+    kind_of q = Some 0 || kind_of q = Some 8 || (match Build.build q s with Some (Obj.Num _ | Obj.Float _) -> true | _ -> false)
+  in
   let temps = ref [] in
   let rec proj j q =
     match q with
@@ -820,6 +906,7 @@ and m_vec key op ps xs s =
             if not (List.mem x !temps) then temps := x :: !temps;
             PVar (x ^ "#" ^ string_of_int j))
     | PWidth (q', w) -> PWidth (proj j q', w)
+    | PFWidth (q', f) -> PFWidth (proj j q', f)
     | POp (((Add | Cat) as o), qs) -> POp (o, List.map (proj j) qs)
     | POp (Mul, qs) -> (
         (* the vector is the one factor that is visibly a vector, or else the
@@ -839,7 +926,7 @@ and m_vec key op ps xs s =
         match comps with
         | [] -> Seq.return s
         | c :: rest ->
-            let* s' = m (Key.child key 4 j) c xs.(j) s in
+            let* s' = m (Key.child key 4 j) (wrap c) xs.(j) s in
             each (j + 1) rest s'
       in
       let* s = each 0 comps s in
@@ -856,7 +943,7 @@ and m_vec key op ps xs s =
 and free q s =
   let rec go = function
     | PVar x -> if SMap.mem (var_key x) s then [] else [ x ]
-    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) -> go q
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) -> go q
     | PEntry (a, b) -> go a @ go b
     | PRep (a, b, c) -> go a @ go b @ go c
     | POp (_, qs) -> List.concat_map go qs

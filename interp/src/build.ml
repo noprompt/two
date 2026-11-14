@@ -26,13 +26,41 @@ let set_patterns : (string, pat) Hashtbl.t = Hashtbl.create 16
 let set_cache : (string, Obj.t) Hashtbl.t = Hashtbl.create 16
 let in_progress : (string, unit) Hashtbl.t = Hashtbl.create 16
 
-let rec build p s = try build_ None p s with Obj.Conflict -> None
+(* Floats are added and multiplied left to right, rounding at each step in
+   the format in force: float addition is not associative, so the order
+   written is the order computed. max and min follow totalOrder. *)
+let fold_floats fw op xs =
+  match (op, xs) with
+  | _, [] -> None
+  | (Add | Cat), x :: rest -> Some (List.fold_left (Fl.add fw) (Fl.fit fw x) rest)
+  | Mul, x :: rest -> Some (List.fold_left (Fl.mul fw) (Fl.fit fw x) rest)
+  | Max, x :: rest -> Some (List.fold_left (fun a b -> if Fl.compare a b >= 0 then a else b) x rest)
+  | Min, x :: rest -> Some (List.fold_left (fun a b -> if Fl.compare a b <= 0 then a else b) x rest)
+  | Disj, _ -> None
 
-and build_ width p (s : Obj.t SMap.t) =
-  let build q s = build_ width q s in
+let rec build p s = try build_ None Fl.f64 p s with Obj.Conflict -> None
+
+(* Build with a float format in force, as p^f32 does. *)
+and build_in fw p s = try build_ None fw p s with Obj.Conflict -> None
+
+and build_ width fw p (s : Obj.t SMap.t) =
+  let build q s = build_ width fw q s in
   let fits v =
     let ok = match width with Some w -> in_width w v | None -> fits_default v in
     if ok then Some (Obj.Num v) else None
+  in
+  (* numbers of one kind, combined: integers checked against the width,
+     floats rounded in the format *)
+  let scal op parts =
+    if parts <> [] && List.for_all (function Obj.Num _ -> true | _ -> false) parts then
+      let zs = List.map (function Obj.Num v -> v | _ -> Z.zero) parts in
+      match op with
+      | Add | Cat -> fits (List.fold_left Z.add Z.zero zs)
+      | Mul -> fits (List.fold_left Z.mul Z.one zs)
+      | _ -> None
+    else if parts <> [] && List.for_all (function Obj.Float _ -> true | _ -> false) parts then
+      Option.map (fun x -> Obj.Float x) (fold_floats fw op (List.map (function Obj.Float x -> x | _ -> 0.0) parts))
+    else None
   in
   let open Obj in
   match p with
@@ -57,13 +85,21 @@ and build_ width p (s : Obj.t SMap.t) =
       let vs = List.map (fun q -> build q s) ps in
       if List.mem None vs then None else Some (Vec (Array.of_list (List.map Option.get vs)))
   | PWidth (q, w) -> (
-      match build_ (Some w) q s with Some (Num v) when in_width w v -> Some (Num v) | _ -> None)
+      match build_ (Some w) fw q s with Some (Num v) when in_width w v -> Some (Num v) | _ -> None)
+  | PFlt t -> Option.map (fun x -> Float x) (Fl.of_literal fw t)
+  | PFType f -> Some (float_set f)
+  | PFWidth (q, f) -> (
+      (* floats inside are rounded in the format; a vector's components are checked too *)
+      let f = Option.get (Fl.find f) in
+      let rec ok = function Float x -> Fl.representable f x | Vec a -> Array.for_all ok a | _ -> false in
+      match build_ width f q s with Some v when ok v -> Some v | _ -> None)
   | POp (op, qs) -> (
       let vs = List.map (fun q -> build q s) qs in
       if List.exists Option.is_none vs then None
       else
         let vs = List.map Option.get vs in
-        if List.exists (function Vec _ -> true | _ -> false) vs then vec_op op vs fits
+        if List.exists (function Vec _ -> true | _ -> false) vs then vec_op op vs scal
+        else if List.for_all (function Float _ -> true | _ -> false) vs then scal op vs
         else if op = Add && not (List.for_all (function Num _ -> true | _ -> false) vs) then None
         else
         match vs with
@@ -102,9 +138,10 @@ and build_ width p (s : Obj.t SMap.t) =
 (* Vectors behave like numbers, one component at a time (doc/two.md §2):
    + and . add vectors of one size elementwise, and * scales one vector by
    numbers. Each component is checked against the width in force. *)
-and vec_op op vs fits =
+and vec_op op vs scal =
   let open Obj in
   let comps = function Vec a -> Some a | _ -> None in
+  let scalar = function Num _ | Float _ -> true | _ -> false in
   match op with
   | Add | Cat -> (
       match List.map comps vs with
@@ -113,18 +150,20 @@ and vec_op op vs fits =
           let out =
             Array.init (Array.length a) (fun j ->
                 let parts = List.map (fun b -> b.(j)) all in
-                if List.for_all (function Num _ -> true | _ -> false) parts then
-                  fits (List.fold_left (fun acc -> function Num v -> Z.add acc v | _ -> acc) Z.zero parts)
-                else if List.for_all (function Vec _ -> true | _ -> false) parts then vec_op op parts fits
+                if List.for_all scalar parts then scal Add parts
+                else if List.for_all (function Vec _ -> true | _ -> false) parts then vec_op op parts scal
                 else None)
           in
           if Array.exists Option.is_none out then None else Some (Vec (Array.map Option.get out))
       | _ -> None)
   | Mul -> (
       match List.partition (function Vec _ -> true | _ -> false) vs with
-      | [ Vec a ], scalars when List.for_all (function Num _ -> true | _ -> false) scalars ->
-          let k = List.fold_left (fun acc -> function Num v -> Z.mul acc v | _ -> acc) Z.one scalars in
-          let out = Array.map (function Num x -> fits (Z.mul k x) | Vec _ as v -> vec_op Mul (v :: scalars) fits | _ -> None) a in
+      | [ Vec a ], scalars when List.for_all scalar scalars ->
+          let out =
+            Array.map
+              (function Vec _ as v -> vec_op Mul (v :: scalars) scal | x when scalar x -> scal Mul (scalars @ [ x ]) | _ -> None)
+              a
+          in
           if Array.exists Option.is_none out then None else Some (Vec (Array.map Option.get out))
       | _ -> None)
   | _ -> None

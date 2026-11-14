@@ -11,6 +11,8 @@ type t =
   | List of t list
   | Entry of t * t      (* (key value) *)
   | Vec of t array       (* <x₁ … xₙ>: a vector of fixed size *)
+  | Float of float       (* a float: a value, with one NaN; equal by bits, ordered by totalOrder (Fl) *)
+  | Floats of string     (* ^f16, ^f32, ^f64: every value of a format too large to list *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
   | Chars of (int * int) array  (* one-character strings whose code points lie in these
@@ -47,7 +49,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> 5 | Handle _ -> 6 | Vec _ -> 7
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _ -> 5 | Handle _ -> 6 | Vec _ -> 7 | Float _ -> 8
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -110,6 +112,8 @@ let rec compare a b =
   | Handle x, Handle y -> Stdlib.compare x y
   | List xs, List ys -> compare_list xs ys
   | Vec xs, Vec ys -> compare_array xs ys
+  | Float x, Float y -> Fl.compare x y
+  | Floats x, Floats y -> String.compare x y
   | Entry (k1, v1), Entry (k2, v2) ->
       let c = compare k1 k2 in
       if c <> 0 then c else compare v1 v2
@@ -129,8 +133,8 @@ let rec compare a b =
   | Chars x, Chars y -> Stdlib.compare x y
   | Named x, Named y -> String.compare x y
   | Union x, Union y -> compare_list x y
-  | (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _), (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _) ->
-      let tag = function Set _ -> 0 | Range _ -> 1 | Chars _ -> 2 | Named _ -> 3 | Union _ -> 4 | _ -> 5 in
+  | (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _), (Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _) ->
+      let tag = function Set _ -> 0 | Range _ -> 1 | Chars _ -> 2 | Named _ -> 3 | Union _ -> 4 | Floats _ -> 6 | _ -> 5 in
       Stdlib.compare (tag a) (tag b)
   | _ -> Stdlib.compare (rank a) (rank b)
 
@@ -219,7 +223,20 @@ let rec range lo hi ex =
 
 let utype n = range Z.zero (Z.pred (Z.shift_left Z.one n)) []
 
-let is_set = function Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ -> true | _ -> false
+let is_set = function Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _ -> true | _ -> false
+
+(* The set of every value of a float format: listed when the format is
+   small (8 bits), described otherwise. *)
+let float_sets : (string, t) Hashtbl.t = Hashtbl.create 8
+
+let float_set name =
+  let f = Option.get (Fl.find name) in
+  match Hashtbl.find_opt float_sets f.Fl.name with
+  | Some v -> v
+  | None ->
+      let v = if f.Fl.bits <= 8 then Set (Array.of_list (List.map (fun x -> Float x) (Fl.all_values f))) else Floats f.Fl.name in
+      Hashtbl.add float_sets f.Fl.name v;
+      v
 
 (* Membership of a declared set is a match against its pattern, which the
    matcher installs here (Obj cannot call it directly). *)
@@ -353,6 +370,7 @@ let size = function
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
+  | Floats n -> raise (Unsupported ("counting every value of ^" ^ n ^ " is not supported yet"))
   | _ -> invalid_arg "Obj.size"
 
 let is_empty = function Lang l -> rx_empty l.rx | s -> Z.equal (size s) Z.zero
@@ -367,6 +385,7 @@ let rec mem x s =
   | Chars ivs, _ -> ( match code_of x with Some c -> chars_mem c ivs | None -> false)
   | Named k, _ -> !named_mem k x
   | Union ps, _ -> List.exists (mem x) ps
+  | Floats n, Float v -> Fl.representable (Option.get (Fl.find n)) v
   | Lang l, (Str _ | List _) ->
       let atoms =
         match x with
@@ -430,6 +449,7 @@ let unrank s d =
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
+  | Floats n -> raise (Unsupported ("listing every value of ^" ^ n ^ " is not supported yet"))
   | _ -> invalid_arg "Obj.unrank"
 
 let elements = function
@@ -439,6 +459,7 @@ let elements = function
   | Chars _ -> raise (Unsupported "listing every element of a large set of characters")
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
+  | Floats n -> raise (Unsupported ("listing every value of ^" ^ n ^ " is not supported yet"))
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
@@ -506,6 +527,11 @@ let rec to_string = function
   | List xs -> "[" ^ String.concat " " (List.map to_string xs) ^ "]"
   | Entry (k, v) -> "(" ^ to_string k ^ " " ^ to_string v ^ ")"
   | Vec xs -> "<" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ ">"
+  | Float x -> Fl.to_string x
+  | Floats n -> "^" ^ n
+  | Set xs when Array.length xs > 200 && (match xs.(0) with Float _ -> true | _ -> false)
+                && List.exists (fun n -> compare (float_set n) (Set xs) = 0) [ "f8"; "f8e5m2" ] ->
+      "^" ^ List.find (fun n -> compare (float_set n) (Set xs) = 0) [ "f8"; "f8e5m2" ]
   | Set xs when Array.length xs >= 6 && Array.for_all (fun x -> code_of x <> None) xs && builtin_name (Set xs) <> None ->
       Option.get (builtin_name (Set xs))
   | Named k -> k

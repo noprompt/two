@@ -425,6 +425,44 @@ done
 got=$($TWO test/vec-no-req.two --main .x 2>&1)
 if [ "$got" == "error: module vec-no-req uses std/vec without requiring it: add req std/vec" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL std/vec without req: $got"; fi
 
+# floats
+check flt-sum        '0.30000000000000004'                    --main floats.sum
+check flt-sum32      '0.30000001192092896'                    --main floats.sum32
+check flt-lit32      '0.10000000149011612'                    --main floats.lit32
+check flt-absorbed   '1e+16'                                  --main floats.absorbed
+check flt-order      '{-inf -1.0 -0.0 0.0 2.5 inf nan}'       --main floats.order
+check flt-mixed      ''                                       --main floats.mixed
+check flt-zeros      ''                                       --main floats.zeros
+check flt-nan        'nan'                                    --main floats.nan
+check flt-fits32     '1.5'                                    --main floats.fits32 --input 1.5
+check flt-not-f32    ''                                       --main floats.fits32 --input 0.1
+check flt-minus      $'1.9999999999999998\n2.0'               --main floats.minus --input 3.0
+check flt-third      $'0.3333333333333333\n0.33333333333333337' --main floats.third --input 1.0
+check flt-exact      '2.0'                                    --main floats.third --input 6.0
+check flt-linear     '3.0'                                    --main floats.linear --input 7.0
+check flt-saturate   '448.0'                                  --main floats.saturate
+check_count flt-pairs8 331                                    --main floats.pairs8 --input 2.0
+check_count flt-all8 255                                      --main floats.all8
+check_count flt-e5m2 251                                      --main floats.all8e5m2
+check flt-types      '[^f8 ^f8 ^f8e5m2 ^f16 ^f32 ^f64]'       --main floats.type8
+check flt-vec        '<3.5 5.25>'                             --main floats.vec
+check_count flt-vec-solve 4                                   --main floats.vec-solve --input '<3.0 5.0>'
+check flt-div        '0.3333333333333333'                     --main floats.div --input '[1.0 3.0]'
+check flt-div-zero   'inf'                                    --main floats.div --input '[1.0 0.0]'
+check flt-lt         '[1.0 2.0]'                              --main floats.less --input '[1.0 2.0]'
+check flt-lt-nan     ''                                       --main floats.less --input '[nan 1.0]'
+check flt-floor      '-3'                                     --main floats.floor --input -2.5
+check flt-floor-nan  ''                                       --main floats.floor --input nan
+check flt-sqrt       '1.4142135623730951'                     --main floats.sqrt --input 2.0
+check flt-parse      '325.0'                                  --main floats.parse --input '"3.25e2"'
+check flt-parse-bad  ''                                       --main floats.parse --input '"abc"'
+check flt-show       '"0.1"'                                  --main floats.show --input 0.1
+check flt-bits       '4607182418800017408'                    --main floats.bits --input 1.0
+check flt-from-int   '3.0'                                    --main floats.from-int --input 3
+check flt-dot        '4.0'                                    --main floats.dot --input '[<1.5 2.0> <2.0 0.5>]'
+check flt-rotate     '<-4.0 3.0>'                             --main floats.rotate --input '<3.0 4.0>'
+if $TWO --fmt test/floats.two | cmp -s - test/floats.two; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL floats.two is not formatted"; fi
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
@@ -438,8 +476,8 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order|declared|vectors)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"

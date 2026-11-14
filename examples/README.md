@@ -129,7 +129,7 @@ Writing it showed:
 
 ## Checking
 
-`two --check examples/*.two` reports no warnings except the four programs in
+`two --check examples/*.two` reports no warnings except the five programs in
 `patterns.two` that fail on purpose. The traps listed below (the `;`
 precedence, reused variables, `?` variables in `( )` loops, floundering,
 `.` where `\.` was meant) are all reported by it;

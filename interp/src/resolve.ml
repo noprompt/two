@@ -110,6 +110,8 @@ let rec res_pat ?(inside = false) t m p =
   | PVec ps -> PVec (List.map (res_pat t m) ps)
   | POp (o, qs) -> POp (o, List.map (res_pat t m) qs)
   | PWidth (q, n) -> PWidth (res_pat t m q, n)
+  | PFWidth (q, f) -> PFWidth (res_pat t m q, f)
+  | PFlt _ | PFType _ -> p
   | PChar q -> PChar (res_pat t m q)
   | PIn q -> PIn (res_pat t m q)
   | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
@@ -124,6 +126,7 @@ let rec unpack p =
   | PSet1 q -> PSet1 (unpack q)
   | PChar q -> PChar (unpack q)
   | PWidth (q, w) -> PWidth (unpack q, w)
+  | PFWidth (q, f) -> PFWidth (unpack q, f)
   | PEntry (k, v) -> PEntry (unpack k, unpack v)
   | PVec ps -> PVec (List.map unpack ps)
   | POp (o, qs) -> POp (o, List.map unpack qs)
@@ -191,7 +194,7 @@ let resolve_sets t =
   let rec vars = function
     | PVar x -> [ "?/" ^ x ]
     | PCustom (_, x) -> [ x ]
-    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) -> vars q
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) -> vars q
     | PEntry (a, b) -> vars a @ vars b
     | PRep (a, b, c) -> vars a @ vars b @ vars c
     | POp (_, qs) -> List.concat_map vars qs
@@ -203,7 +206,7 @@ let resolve_sets t =
   (* references not inside an element *)
   let rec unguarded = function
     | PSetRef r -> [ set_key r ]
-    | PIn q | PLang q | PWidth (q, _) -> unguarded q
+    | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) -> unguarded q
     | PRep (q, _, _) -> unguarded q
     | POp (_, qs) -> List.concat_map unguarded qs
     | _ -> []

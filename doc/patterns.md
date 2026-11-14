@@ -185,6 +185,29 @@ A vector has a fixed size and is never equal to a list. It behaves like numbers,
 | `get <<1 2> <3 4>> + <<10 20> <30 40>>` | `<<11 22> <33 44>>` |
 | `get {<1 2> <1 3>}` | `{<1 2> <1 3>}` |
 
+## Floats
+
+Floats are their own kind of number, with a width: `^f16`, `^f32`, `^f64` (the default), `^f8` (E4M3) and `^f8e5m2`. A float is a value, and a width is a check, as for integers: `0.1^f32` is the float32 nearest to 0.1. `+` and `*` round as IEEE 754 says, in the width in force, left to right. Equality is by bits, so `nan` is `nan` and `-0.0` is not `0.0`, and the order is totalOrder. Matching shows the rounding: every value that rounds to the target is an answer.
+
+| Program | Answers |
+|---|---|
+| `get [1.5 1e-3 -0.0 inf nan]` | `[1.5 0.001 -0.0 inf nan]` |
+| `get 0.1 + 0.2` | `0.30000000000000004` |
+| `get 0.1^f32` | `0.10000000149011612` |
+| `get (0.1 + 0.2)^f32` | `0.30000001192092896` |
+| `get 1e16 + 1.0` | `1e+16` |
+| `get 1 + 1.5` | none |
+| `get nan set nan` | `nan` |
+| `get 0.0 set -0.0` | none |
+| `get 0.1 set ?/x^f32` | none |
+| `get {2.5 -1.0 nan -0.0 0.0 inf}` | `{-1.0 -0.0 0.0 2.5 inf nan}` |
+| `get 3.0 set ?/a + 1.0 get ?/a` | `1.9999999999999998`<br>`2.0` |
+| `get 1.0 set 3.0 * ?/a get ?/a` | `0.3333333333333333`<br>`0.33333333333333337` |
+| `get 7.0 set 2.0 * ?/a + 1.0 get ?/a` | `3.0` |
+| `get (448.0 + 448.0)^f8` | `448.0` |
+| `get 1.5 set in(^f32)` | `1.5` |
+| `get 2.0 * <1.5 2.5> + <0.5 0.25>` | `<3.5 5.25>` |
+
 ## Custom variables `@kind/name`
 
 Writing and reading run the kind's `new`, `set` and `get` rules, left to right. `@mut` is built in; `@fifo` is declared at the top of `examples/patterns.two`.

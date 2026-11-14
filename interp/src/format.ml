@@ -102,6 +102,11 @@ and atom p =
   | PSet1 q -> "{" ^ item q ^ "}"
   | PEntry (k, v) -> "(" ^ item k ^ " " ^ item v ^ ")"
   | PVec ps -> "<" ^ items ps ^ ">"
+  | PFlt t -> t
+  | PFType f -> "^" ^ f
+  | PFWidth (q, f) ->
+      let inner = if compound q then "(" ^ pat q ^ ")" else pat q in
+      inner ^ "^" ^ f
   | PWidth (q, w) ->
       let inner = if compound q then "(" ^ pat q ^ ")" else pat q in
       inner ^ width w

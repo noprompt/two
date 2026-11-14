@@ -212,12 +212,26 @@ let vec_words =
   let nums a = if Array.for_all (function Obj.Num _ -> true | _ -> false) a then Some (Array.map (function Obj.Num z -> z | _ -> Z.zero) a) else None in
   let ( let* ) = Option.bind in
   let all xs = if List.mem None xs then None else Some (List.map Option.get xs) in
-  let dot a b =
-    let* a = nums a in
-    let* b = nums b in
-    if Array.length a <> Array.length b then None
-    else num (Array.fold_left Z.add Z.zero (Array.map2 Z.mul a b))
+  (* scalars: integers (checked against the default range) or floats (f64) *)
+  let sop zi fl x y =
+    match (x, y) with
+    | Obj.Num a, Obj.Num b -> num (zi a b)
+    | Obj.Float a, Obj.Float b -> Some (Obj.Float (Fl.canon (fl a b)))
+    | _ -> None
   in
+  let sadd = sop Z.add ( +. ) and ssub = sop Z.sub ( -. ) and smul = sop Z.mul ( *. ) in
+  let dot a b =
+    if Array.length a <> Array.length b then None
+    else if Array.length a = 0 then Some (Obj.Num Z.zero)
+    else
+      let prods = Array.to_list (Array.map2 smul a b) in
+      if List.mem None prods then None
+      else
+        match List.map Option.get prods with
+        | p :: rest -> List.fold_left (fun acc q -> let* acc = acc in sadd acc q) (Some p) rest
+        | [] -> None
+  in
+  ignore nums;
   (* a matrix: a vector of row vectors of one size *)
   let rows m =
     match m with
@@ -249,10 +263,12 @@ let vec_words =
     word "dot" (function Obj.List [ Obj.Vec a; Obj.Vec b ] -> dot a b | _ -> None);
     word "cross" (function
       | Obj.List [ Obj.Vec a; Obj.Vec b ] when Array.length a = 3 && Array.length b = 3 -> (
-          let* a = nums a in
-          let* b = nums b in
-          let c i j k l = Z.sub (Z.mul a.(i) b.(j)) (Z.mul a.(k) b.(l)) in
-          match all [ num (c 1 2 2 1); num (c 2 0 0 2); num (c 0 1 1 0) ] with Some cs -> Some (vec (Array.of_list cs)) | None -> None)
+          let c i j k l =
+            let* x = smul a.(i) b.(j) in
+            let* y = smul a.(k) b.(l) in
+            ssub x y
+          in
+          match all [ c 1 2 2 1; c 2 0 0 2; c 0 1 1 0 ] with Some cs -> Some (vec (Array.of_list cs)) | None -> None)
       | _ -> None);
     word "matmul" (function
       | Obj.List [ a; b ] -> (
@@ -283,6 +299,52 @@ let vec_words =
     word "list" (function Obj.Vec a -> Some (Obj.List (Array.to_list a)) | _ -> None);
   ]
 
-let all = all @ vec_words
+(* The std/float module (doc/two.md §2): what floats need beyond + and *,
+   as pure words on f64 values. A word gives no answer when its input is
+   not what it takes, or when the result is not a number of the kind it
+   gives (floor of nan, say). Comparisons are numerical, as IEEE defines
+   them: -0.0 equals 0.0 and nan compares with nothing. *)
+let float_words =
+  let word name f = { path = [ "std"; "float" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let fl x = Some (Obj.Float (Fl.canon x)) in
+  let un name f = word name (function Obj.Float x -> fl (f x) | _ -> None) in
+  let bin name f = word name (function Obj.List [ Obj.Float a; Obj.Float b ] -> fl (f a b) | _ -> None) in
+  let cmp name f = word name (function Obj.List [ Obj.Float a; Obj.Float b ] as o -> if f a b then Some o else None | _ -> None) in
+  let to_int name f =
+    word name (function
+      | Obj.Float x when Fl.finite x ->
+          let z = Z.of_float (f x) in
+          if Z.leq Build.default_lo z && Z.leq z Build.default_hi then Some (Obj.Num z) else None
+      | _ -> None)
+  in
+  let const name x = word name (fun _ -> fl x) in
+  [
+    bin "sub" ( -. ); bin "div" ( /. ); bin "pow" ( ** ); bin "atan2" Float.atan2; bin "rem" Float.rem;
+    un "neg" (fun x -> -.x); un "abs" Float.abs; un "sqrt" sqrt; un "exp" exp; un "log" log;
+    un "sin" sin; un "cos" cos; un "tan" tan; un "asin" asin; un "acos" acos; un "atan" atan;
+    cmp "lt" ( < ); cmp "le" ( <= ); cmp "eq" ( = ); cmp "ne" ( <> );
+    to_int "floor" floor; to_int "ceil" ceil; to_int "trunc" Float.trunc; to_int "round" Float.round;
+    const "pi" (4.0 *. atan 1.0); const "e" (exp 1.0);
+    word "from-int" (function Obj.Num z -> fl (Fl.round Fl.f64 (Q.of_bigint z)) | _ -> None);
+    word "is-nan" (function Obj.Float x as o -> if Fl.is_nan x then Some o else None | _ -> None);
+    word "is-finite" (function Obj.Float x as o -> if Fl.finite x then Some o else None | _ -> None);
+    word "parse" (function
+      | Obj.Str v -> (
+          let t = Obj.utf8_encode v in
+          let ok = t <> "" && String.for_all (fun c -> (c >= '0' && c <= '9') || c = '.' || c = '-' || c = '+' || c = 'e' || c = 'E') t in
+          if t = "inf" || t = "-inf" || t = "nan" then Option.bind (Fl.of_literal Fl.f64 t) fl
+          else if ok then (try Option.bind (Fl.of_literal Fl.f64 t) fl with _ -> None)
+          else None)
+      | _ -> None);
+    word "show" (function Obj.Float x -> Some (text (Fl.to_string x)) | _ -> None);
+    word "bits" (function
+      | Obj.Float x -> Some (Obj.Num (Z.logand (Z.of_int64 (Int64.bits_of_float x)) (Z.pred (Z.shift_left Z.one 64))))
+      | _ -> None);
+    word "from-bits" (function
+      | Obj.Num z when Z.sign z >= 0 && Z.numbits z <= 64 -> fl (Int64.float_of_bits (Z.to_int64_unsigned z))
+      | _ -> None);
+  ]
+
+let all = all @ vec_words @ float_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

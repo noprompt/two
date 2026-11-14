@@ -60,6 +60,7 @@ and prim s =
   let b = base s in
   match (peek s).tok with
   | TYPE (signed, bits) when not (peek s).ws -> advance s; PWidth (b, { signed; bits })
+  | FTYPE f when not (peek s).ws -> advance s; PFWidth (b, f)
   | _ -> b
 
 and base s =
@@ -71,6 +72,9 @@ and base s =
   | SYM r -> advance s; PSym r
   | TYPE (signed, bits) -> advance s; PType { signed; bits }
   | SETREF r -> advance s; PSetRef r
+  | FTYPE f -> advance s; PFType f
+  | FLT t -> advance s; PFlt t
+  | IDENT (("inf" | "nan") as t) -> advance s; PFlt t
   | LBRACK ->
       advance s;
       let ps = items s RBRACK in

@@ -104,6 +104,23 @@ req std/unicode
   .vec-matrix     { get <<1 2> <3 4>> + <<10 20> <30 40>> }
   .vec-points     { get {<1 2> <1 3>} }
 
+  .flt-get        { get [1.5 1e-3 -0.0 inf nan] }
+  .flt-sum        { get 0.1 + 0.2 }
+  .flt-width      { get 0.1^f32 }
+  .flt-sum32      { get (0.1 + 0.2)^f32 }
+  .flt-absorb     { get 1e16 + 1.0 }
+  .flt-mixed      { get 1 + 1.5 }
+  .flt-nan        { get nan  set nan }
+  .flt-zeros      { get 0.0  set -0.0 }
+  .flt-check      { get 0.1  set ?/x^f32 }
+  .flt-order      { get {2.5 -1.0 nan -0.0 0.0 inf} }
+  .flt-minus      { get 3.0  set ?/a + 1.0  get ?/a }
+  .flt-divide     { get 1.0  set 3.0 * ?/a  get ?/a }
+  .flt-linear     { get 7.0  set 2.0 * ?/a + 1.0  get ?/a }
+  .flt-saturate   { get (448.0 + 448.0)^f8 }
+  .flt-type       { get 1.5  set in(^f32) }
+  .flt-vec        { get 2.0 * <1.5 2.5> + <0.5 0.25> }
+
   .mut            { get [1 2]  set [@mut/x @mut/x]  get @mut/x }
   .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
   .read-unset     { get @mut/x }

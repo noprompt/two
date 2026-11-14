@@ -10,6 +10,8 @@ type tok =
   | KIND of string                 (* @kind   (declaration) *)
   | TYPE of bool * int             (* ^uN, ^iN: signed?, bits *)
   | SETREF of name_ref             (* ^name, mod^name: a declared set *)
+  | FTYPE of string                (* ^f8, ^f16, ^f32, ^f64, ^f8e4m3, ^f8e5m2 *)
+  | FLT of string                  (* 1.5, 1e-3, -0.25: a float literal *)
   | NUM of Z.t
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
@@ -83,6 +85,20 @@ let tokenize src =
     if s = "" then err ("expected a name after " ^ what);
     s
   in
+  (* digits, then for a float a fraction (.digits) and/or an exponent (e±digits) *)
+  let number () =
+    let d = read_while is_digit in
+    let frac = if peek 0 = '.' && is_digit (peek 1) then (incr i; "." ^ read_while is_digit) else "" in
+    let exp =
+      if (peek 0 = 'e' || peek 0 = 'E') && (is_digit (peek 1) || ((peek 1 = '-' || peek 1 = '+') && is_digit (peek 2))) then (
+        incr i;
+        let sign = if peek 0 = '-' then (incr i; "-") else if peek 0 = '+' then (incr i; "") else "" in
+        "e" ^ sign ^ read_while is_digit)
+      else ""
+    in
+    if !i < n && is_ident src.[!i] then err ("malformed number " ^ d ^ frac ^ exp);
+    if frac = "" && exp = "" then `Int d else `Flt (d ^ frac ^ exp)
+  in
   while !i < n do
     let c = src.[!i] in
     if c = '\n' then (incr line; incr i; ws := true)
@@ -108,10 +124,10 @@ let tokenize src =
           push (COMMENT (String.trim text))
       | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))
       | '!' when is_ident (peek 1) -> incr i; push (BANGNAME (name "!"))
-      | '-' when is_digit (peek 1) ->
+      | '-' when is_digit (peek 1) -> (
           incr i;
-          let d = read_while is_digit in
-          push (NUM (Z.neg (Z.of_string d)))
+          match number () with `Int d -> push (NUM (Z.neg (Z.of_string d))) | `Flt t -> push (FLT ("-" ^ t)))
+      | '-' when peek 1 = 'i' && peek 2 = 'n' && peek 3 = 'f' && not (is_ident (peek 4)) -> i := !i + 4; push (FLT "-inf")
       | '.' -> incr i; push CAT
       | '?' when peek 1 = '/' -> i := !i + 2; push (QVAR (name "?/"))
       | '@' ->
@@ -126,7 +142,8 @@ let tokenize src =
       | '^' when peek 1 = '(' -> i := !i + 2; push (FUNC "^")
       | '^' when peek 1 >= 'a' && peek 1 <= 'z' && not ((peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2)) ->
           incr i;
-          push (SETREF { absolute = false; path = []; name = read_while is_ident })
+          let name = read_while is_ident in
+          if Fl.find name <> None then push (FTYPE name) else push (SETREF { absolute = false; path = []; name })
       | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
           let signed = peek 1 = 'i' in
           i := !i + 2;
@@ -156,10 +173,7 @@ let tokenize src =
           go ();
           push (STR (Buffer.contents b))
       | ':' -> incr i; push (SYM { absolute = false; path = []; name = name ":" })
-      | c when is_digit c ->
-          let d = read_while is_digit in
-          if !i < n && is_ident src.[!i] then err ("malformed number " ^ d);
-          push (NUM (Z.of_string d))
+      | c when is_digit c -> ( match number () with `Int d -> push (NUM (Z.of_string d)) | `Flt t -> push (FLT t))
       | c when is_ident c || c = '/' ->
           let s =
             read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!' || c = '^')

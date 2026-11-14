@@ -33,6 +33,7 @@ let abstract p =
     | PVec ps -> PVec (List.map go ps)
     | POp (o, qs) -> POp (o, List.map go qs)
     | PWidth (q, w) -> PWidth (go q, w)
+    | PFWidth (q, f) -> PFWidth (go q, f)
     | _ -> p
   in
   let p' = go p in
@@ -41,7 +42,7 @@ let abstract p =
 (* in(S) occurrences inside a pattern used with get. *)
 let rec has_in = function
   | PIn _ -> true
-  | PList1 q | PSet1 q | PChar q | PWidth (q, _) -> has_in q
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PFWidth (q, _) -> has_in q
   | PEntry (k, v) -> has_in k || has_in v
   | PVec ps -> List.exists has_in ps
   | POp (_, qs) -> List.exists has_in qs
@@ -60,6 +61,7 @@ let abstract_in p =
     | PSet1 q -> PSet1 (go q)
     | PChar q -> PChar (go q)
     | PWidth (q, w) -> PWidth (go q, w)
+    | PFWidth (q, f) -> PFWidth (go q, f)
     | PEntry (k, v) -> PEntry (go k, go v)
     | PVec ps -> PVec (List.map go ps)
     | POp (o, qs) -> POp (o, List.map go qs)

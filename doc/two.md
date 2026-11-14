@@ -10,8 +10,8 @@ bias**:
 
 This document fixes the core: objects, patterns, `get`/`set`, control
 (`|`, `;`, blocks, `exe`), custom variables, declarations (modules, words,
-symbols) and builtins. Weights, random committed choice, collecting answers and
-floats are deferred, and the open questions are collected in §11.
+symbols) and builtins. Weights, random committed choice and collecting
+answers are deferred, and the open questions are collected in §11.
 
 For every pattern used with `get` and `set`, with answers produced by the
 interpreter, see `doc/patterns.md`.
@@ -59,7 +59,7 @@ provisional; where it is undecided, the abstract syntax is used. Items marked
 ## 2. Objects
 
 ```
-a ∈ Atom  =  Sym ∪ Num                       symbols and numbers
+a ∈ Atom  =  Sym ∪ Num ∪ Float               symbols, integers and floats
 c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
@@ -80,8 +80,8 @@ w ∈ Obj  ::=  a
   enclosing width, and against **64 bits** (the host's word size) when none
   is written (`−2⁶³` up to `2⁶⁴ − 1`, so both `^u64` and `^i64` fit), so
   `get 18446744073709551615 . 1` fails but
-  `get (18446744073709551615 . 1)^u65` succeeds. Floats, when added, would
-  default to `f64` the same way. Where the width lives is open (§11); the
+  `get (18446744073709551615 . 1)^u65` succeeds. Floats default to `f64`
+  the same way (below). Where the width lives is open (§11); the
   interpreter puts it in the pattern.
 - **Strings are their own kind.** A string is a sequence of Unicode code
   points, written `"…"`, and is never equal to a list: `"ab"` is not
@@ -91,8 +91,58 @@ w ∈ Obj  ::=  a
   `set char(?/c) . ?/rest` takes the first character's code point, and
   `get char(65)` builds `"A"`. Reading and writing (`std/io!read`, `std/io!write`)
   use UTF-8.
-- **Floats** are deferred: `f64` is a finite set, but float addition is not
-  associative and NaN ≠ NaN, so it cannot be `.`.
+- **Floats are values with a width, like integers.** `1.5`, `1e-3`, `inf`,
+  `-inf` and `nan` are floats: their own kind, never equal to an integer
+  (`1` is not `1.0`, and `1 + 1.5` is a mix of kinds). A format is the
+  finite set of values that many bits can hold: `^f16`, `^f32`, `^f64` (the
+  default) and the two 8-bit formats of machine-learning hardware, `^f8`
+  (E4M3, also written `^f8e4m3`) and `^f8e5m2`. As with integers the
+  object is the value and the width is a check: `1.5^f32` and `1.5` are
+  the same object, `0.1^f32` is the float32 nearest to 0.1, and
+  `set ?/x^f32` fails on 0.1, which float32 cannot hold.
+  - **Equality is by bits, and the order is totalOrder:**
+    `-inf < … < -0.0 < 0.0 < … < inf < nan`. So `nan` equals `nan` (there
+    is one NaN) and `-0.0` is not `0.0`. Matching needs equality to be
+    reflexive, which IEEE's comparison is not; that comparison, where
+    `-0.0` equals `0.0` and `nan` compares with nothing, is the word
+    `std/float.lt` and its relatives.
+  - **`get` computes as IEEE 754 says:** `+` and `*` round to nearest (ties
+    to even) in the format in force, the innermost enclosing `^f…`, and
+    they go left to right, since float addition is not associative: the
+    order written is the order computed. `^f8` has no infinities, so it
+    saturates. `max` and `min` follow totalOrder.
+  - **`set` shows the rounding.** With one unknown operand the computation
+    is monotone in it, so the values that give the target form one run of
+    the format, found by binary search; each is an answer. With two
+    unknowns the first is tried at every value of its format, which must
+    be small (`^f8`).
+
+  ```
+  get 0.1 + 0.2                        0.30000000000000004
+  get (0.1 + 0.2)^f32                  0.30000001192092896
+  get 1e16 + 1.0                       1e+16
+  get (448.0 + 448.0)^f8               448.0     (saturates)
+  get 3.0  set ?/a + 1.0               ?/a = 2.0 and 1.9999999999999998: both round to 3.0
+  get 1.0  set 3.0 * ?/a               ?/a = 0.3333333333333333 and 0.33333333333333337
+  get 7.0  set 2.0 * ?/a + 1.0         ?/a = 3.0
+  get 2.0  set (?/a + ?/b)^f8          331 pairs
+  get in(^f8)                          all 255 values (E4M3's 256 bit patterns, with one NaN)
+  get 2.0 * <1.5 2.5> + <0.5 0.25>     <3.5 5.25>
+  ```
+
+  Vectors of floats work as vectors of integers do, and `std/vec` takes
+  both. What is not an operator is a pure word of `std/float`, on `f64`:
+  `sub`, `div`, `rem`, `pow`, `neg`, `abs`, `sqrt`, `exp`, `log`, `sin`,
+  `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` (binary words take
+  `[a b]`); the comparisons `lt`, `le`, `eq`, `ne`, which pass `[a b]`
+  through when it holds; `floor`, `ceil`, `trunc`, `round` to an integer;
+  `from-int`; `is-nan`, `is-finite`; `parse` and `show` for text; `bits`
+  and `from-bits`; and the constants `pi` and `e`.
+
+  Not yet: matching `max(…)`/`min(…)` of floats with an unknown operand,
+  matching against known operands that are `inf` or `nan` (outside `^f8`),
+  listing a format larger than 8 bits (`get in(^f16)`), and rounding modes
+  other than nearest-even.
 - **Maps are sets of entries.** There is no separate map kind. An entry
   `(u v)` binds a key to a value, and the one rule is that **no set contains
   two entries with the same key**. A "map" is a set whose elements are
@@ -1731,7 +1781,6 @@ giving 8. The total is 56.
   Efraimidis–Spirakis. This affects only the order, never the answers.
 - **Collecting answers into a set** (Hehner's packaging). Like `;`, it has
   to wait for exhaustion.
-- **Floats** (§2).
 - **Dynamic calls** (`exe ?/f`): ruled out for now, possibly for good.
 - **Privacy and loading.** Fresh or private symbols (the old `&name` idea),
   and `req` for loading a file as a module.
