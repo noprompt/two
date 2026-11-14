@@ -23,6 +23,7 @@ cd interp && dune build
 |---|---|
 | `--main m.word` | the word to run: `.word` or `!word` in the first file named, or `mod/path.word` in any module of the project, loaded on demand |
 | `--root DIR` | the project root (default: the directory of the first file named); a file's module is its path from here |
+| `-- ARG…` | everything after `--` is the program's arguments, read with `std/os!args` |
 | `--input PATTERN` | the input object, written as a pattern without variables (default `[]`) |
 | `--input-file FILE` | the same, read from a file (for large inputs) |
 | `--seed TEXT` | the seed, any string (default `0`); all of it counts, and it changes the order of answers, never the answers |
@@ -67,7 +68,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/load.ml` | loading a project: one module per file, following `req` |
 | `src/effects.ml` | effect inference (`--effects`): abstract interpretation over symbolic terms, fixpoint over words |
 | `src/fl.ml` | floats: formats, exact rounding to nearest-even, totalOrder, and the ordered index `set` searches |
-| `src/builtins.ml` | the native modules: `std/io` (handles, encodings and effect words, §5.6), `std/vec` (vector and matrix words) and `std/float` (float words, §2) |
+| `src/builtins.ml` | the native modules: `std/io` (handles, encodings and effect words, §5.6), `std/os` and `std/proc` (arguments, environment, exit status, running programs), `std/vec` and `std/float` (pure words, §2) |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across

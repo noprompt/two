@@ -1,13 +1,13 @@
 (* two: run a word of a Two program and print its answers.
 
-   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats]
+   two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]
    two --fmt FILE...      print the files in the standard layout
    two --check FILE...    report likely mistakes (doc/two.md §5.7)
    two --effects FILE...  print each word's inferred effect *)
 open Twolib
 
 let usage =
-  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
+  "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
 
 let read_file f =
   let ic = open_in_bin f in
@@ -32,6 +32,7 @@ let () =
     | "--effects" :: rest -> effects := true; args rest
     | "--cover" :: f :: rest -> cover := Some f; args rest
     | "--root" :: d :: rest -> root := Some d; args rest
+    | "--" :: rest -> Builtins.program_args := rest
     | f :: rest when String.length f > 0 && f.[0] <> '-' -> files := f :: !files; args rest
     | [] -> ()
     | a :: _ -> prerr_endline ("unknown argument " ^ a); prerr_endline usage; exit 2
@@ -156,6 +157,7 @@ let () =
   | Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "%s: %s\n" (at l) m; exit 1
   | Load.Error m | Resolve.Error m -> Printf.eprintf "error: %s\n" m; exit 1
   | Eval.Died m -> flush stdout; Printf.eprintf "die: %s\n" m; exit 1
+  | Builtins.Exit_program n -> Builtins.flush_all (); exit n
   | Eval.Runtime m -> Printf.eprintf "runtime error: %s\n" m; exit 1
   | Matcher.Flounder m -> Printf.eprintf "error: %s\n" m; exit 1
   | Obj.Unsupported m -> Printf.eprintf "unsupported: %s\n" m; exit 1

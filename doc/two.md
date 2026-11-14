@@ -1239,6 +1239,39 @@ such as `set [std/io:ok]` after each call asserts success: an error answer
 doesn't match, so it becomes a failure, and an unhandled failure is an
 error.
 
+**The program's surroundings: `std/os` and `std/proc`.** These are effect
+words too, used with `req std/os` and `req std/proc`:
+
+| Word | Object in | Answers |
+|---|---|---|
+| `std/os!args` | anything | the program's arguments, a list of strings: everything after `--` on the command line |
+| `std/os!env` | a name | `[std/os:ok value]`, or `[std/os:none]` when the variable is not set |
+| `std/os!cwd` | anything | the current directory |
+| `std/os!exit` | a status, 0 to 255 | none: output is flushed and the program ends with that status |
+| `std/proc!run` | `[program [arguments] input]`, all strings | `[std/proc:ok status output errors]`, or `[std/proc:error why]` when the program could not be run |
+
+`std/proc!run` runs the program to completion, with `input` as its standard
+input, and gives back its exit status and everything it wrote to standard
+output and standard error, as text. A status other than 0 is still
+`std/proc:ok`: the program ran, and what its status means is the caller's
+business. `std/os!exit` is how a program reports failure to its caller;
+without it a program ends with status 0, or 1 if it stops with an error.
+
+```
+two cli.two --main !main -- greet ada
+
+!main
+{  exe std/os!args
+   (  (  set ["greet" ?/name]
+         … )
+   ;  (  get "usage: cli (greet NAME | home | upper TEXT)\n"
+         exe !err
+         get 2
+         exe std/os!exit ) ) }
+```
+
+`examples/cli.two` is the whole program.
+
 ```
 cat
 {  !main

@@ -1,3 +1,3 @@
 (library
  (name twolib)
- (libraries zarith))
+ (libraries zarith unix))

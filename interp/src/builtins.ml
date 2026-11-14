@@ -345,6 +345,81 @@ let float_words =
       | _ -> None);
   ]
 
-let all = all @ vec_words @ float_words
+(* The std/os module (doc/two.md §5.6): the program's surroundings. *)
+
+(* The arguments after -- on the command line, set by the runner. *)
+let program_args : string list ref = ref []
+
+(* std/os!exit: the program ends here with this status. *)
+exception Exit_program of int
+
+let flush_all () =
+  Hashtbl.iter (fun _ s -> match s.output with Some oc -> (try flush oc with Sys_error _ -> ()) | None -> ()) handles;
+  (try flush stdout with Sys_error _ -> ());
+  try flush stderr with Sys_error _ -> ()
+
+let os_words =
+  let word name run = { path = [ "std"; "os" ]; name; run } in
+  [
+    word "!args" (fun _ -> [ Obj.List (List.map text !program_args) ]);
+    word "!env" (function
+      | Obj.Str v -> (
+          match Sys.getenv_opt (Obj.utf8_encode v) with
+          | Some x -> [ Obj.List [ sym "std/os:ok"; text x ] ]
+          | None -> [ Obj.List [ sym "std/os:none" ] ])
+      | _ -> [ Obj.List [ sym "std/os:none" ] ]);
+    word "!cwd" (fun _ -> [ text (Sys.getcwd ()) ]);
+    word "!exit" (function
+      | Obj.Num n when Z.sign n >= 0 && Z.leq n (Z.of_int 255) -> raise (Exit_program (Z.to_int n))
+      | o -> failwith ("std/os!exit takes a status from 0 to 255, not " ^ Obj.to_string o));
+  ]
+
+(* The std/proc module: running another program to completion. Its input
+   and output go through temporary files, so a large output never blocks
+   the program writing it. *)
+let proc_words =
+  let err why = [ Obj.List [ sym "std/proc:error"; text why ] ] in
+  let read_all f =
+    let ic = open_in_bin f in
+    let s = really_input_string ic (in_channel_length ic) in
+    close_in ic;
+    s
+  in
+  let run prog args input =
+    let tmp tag = Filename.temp_file "two" tag in
+    let fin = tmp ".in" and fout = tmp ".out" and ferr = tmp ".err" in
+    let cleanup () = List.iter (fun f -> try Sys.remove f with Sys_error _ -> ()) [ fin; fout; ferr ] in
+    Fun.protect ~finally:cleanup (fun () ->
+        let oc = open_out_bin fin in
+        output_string oc input;
+        close_out oc;
+        flush_all ();
+        let i = Unix.openfile fin [ Unix.O_RDONLY ] 0 in
+        let o = Unix.openfile fout [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600 in
+        let e = Unix.openfile ferr [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600 in
+        let close () = List.iter Unix.close [ i; o; e ] in
+        match Unix.create_process prog (Array.of_list (prog :: args)) i o e with
+        | exception Unix.Unix_error (c, _, _) -> close (); err (Unix.error_message c)
+        | pid -> (
+            close ();
+            match snd (Unix.waitpid [] pid) with
+            | Unix.WEXITED 127 when read_all fout = "" && read_all ferr = "" -> err (prog ^ ": command not found")
+            | Unix.WEXITED n -> [ Obj.List [ sym "std/proc:ok"; Obj.Num (Z.of_int n); text (read_all fout); text (read_all ferr) ] ]
+            | Unix.WSIGNALED n | Unix.WSTOPPED n -> err (Printf.sprintf "%s: stopped by signal %d" prog n)))
+  in
+  [
+    {
+      path = [ "std"; "proc" ];
+      name = "!run";
+      run =
+        (function
+        | Obj.List [ Obj.Str prog; Obj.List args; Obj.Str input ] when List.for_all (function Obj.Str _ -> true | _ -> false) args -> (
+            try run (Obj.utf8_encode prog) (List.map (function Obj.Str a -> Obj.utf8_encode a | _ -> "") args) (Obj.utf8_encode input)
+            with Unix.Unix_error (c, _, _) -> err (Unix.error_message c) | Sys_error m -> err m)
+        | _ -> err "!run expects [program [arguments] input], all strings");
+    };
+  ]
+
+let all = all @ vec_words @ float_words @ os_words @ proc_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

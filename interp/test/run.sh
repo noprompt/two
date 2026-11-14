@@ -463,6 +463,26 @@ check flt-dot        '4.0'                                    --main floats.dot 
 check flt-rotate     '<-4.0 3.0>'                             --main floats.rotate --input '<3.0 4.0>'
 if $TWO --fmt test/floats.two | cmp -s - test/floats.two; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL floats.two is not formatted"; fi
 
+# std/os and std/proc: arguments, environment, exit status, running programs
+os_check() {   # os_check NAME EXPECTED-OUTPUT EXPECTED-STATUS COMMAND...
+  local name="$1" want="$2" status="$3"; shift 3
+  local got; got=$("$@" 2>&1); local st=$?
+  if [ "$got" == "$want" ] && [ "$st" == "$status" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name (status $st)"; echo "  want: $want"; echo "  got:  $got"; fi
+}
+os_check proc-run    '[std/proc:ok 3 "from stdin\n" "err\n"]' 0 $TWO test/os.two --main '!run' --input '["sh" ["-c" "cat; echo err >&2; exit 3"] "from stdin\n"]'
+os_check proc-args   '[std/proc:ok 0 "a b c\n" ""]' 0 $TWO test/os.two --main '!run' --input '["echo" ["a b" "c"] ""]'
+os_check proc-missing '[std/proc:error "No such file or directory"]' 0 $TWO test/os.two --main '!run' --input '["two-no-such-program" [] ""]'
+os_check proc-shape  '[std/proc:error "!run expects [program [arguments] input], all strings"]' 0 $TWO test/os.two --main '!run' --input '["echo" [1] ""]'
+os_check os-args     $'["one" "two words" "-x" "--main"]\n[std/os:ok "yes"]\n[std/os:none]' 0 env TWO_TEST_VAR=yes $TWO test/os.two --main '!show' -- one "two words" -x --main
+os_check os-exit     'bye' 7 $TWO test/os.two --main '!leave' --input 7
+os_check os-exit-bad $'bye\nerror: std/os!exit takes a status from 0 to 255, not 300' 1 $TWO test/os.two --main '!leave' --input 300
+C=../examples/cli.two
+os_check cli-greet   'hello, ada' 0 $TWO $C --main '!main' -- greet ada
+os_check cli-home    '/somewhere' 0 env HOME=/somewhere $TWO $C --main '!main' -- home
+os_check cli-upper   'HELLO WORLD' 0 $TWO $C --main '!main' -- upper "hello world"
+os_check cli-usage   'usage: cli (greet NAME | home | upper TEXT)' 2 $TWO $C --main '!main' -- nonsense
+os_check cli-no-home 'HOME is not set' 1 env -u HOME $TWO $C --main '!main' -- home
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"

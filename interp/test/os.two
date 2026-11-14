@@ -1,0 +1,35 @@
+req std/io
+req std/os
+req std/proc
+
+/// [program [arguments] input] → prints what std/proc!run answers
+!run
+{  exe std/proc!run
+   exe std/io!print }
+
+/// prints the arguments, the working directory's kind, and one variable
+!show
+{  exe std/os!args
+   exe std/io!print
+   get "TWO_TEST_VAR"
+   exe std/os!env
+   exe std/io!print
+   get "TWO_SURELY_UNSET"
+   exe std/os!env
+   exe std/io!print }
+
+/// writes before exiting: the output must not be lost
+!leave
+{  set ?/status
+   exe std/io!stdout
+   set [std/io:ok ?/h]
+   get [?/h "bye\n"]
+   exe std/io!write
+   get ?/status
+   exe std/os!exit
+   get "not reached"
+   exe std/io!print }
+
+!cwd
+{  exe std/os!cwd
+   exe std/io!print }

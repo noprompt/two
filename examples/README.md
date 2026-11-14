@@ -60,6 +60,7 @@ not inside any module.
 | `nl.two` | `"some-file"` → `nl.two --main !main` | writes the file's lines numbered, or `nl: …` on stderr |
 | `trace.two` | `trace.two --main !main` | prints the 6 permutations of `{1 2 3}` (`every`) |
 | `mcp.two` | JSON-RPC lines on stdin → `mcp.two --main !main` | answers `initialize`, `tools/list` and `tools/call` (`add`); notifications get no reply |
+| `cli.two` | `cli.two --main !main -- greet ada` | a command-line program: reads its arguments (`std/os!args`), an environment variable (`home`), runs `tr` (`upper TEXT`, with `std/proc!run`), and exits with status 2 and a usage line for anything else |
 | `lines.two` | (a library) | `/lines!read` reads a line from a handle; `/lines!write` writes text |
 
 ## Effect words

@@ -1,0 +1,58 @@
+req std/io
+req std/os
+req std/proc
+
+/// A small command-line program:
+/// two cli.two --main !main -- greet NAME     says hello, exit status 0
+/// two cli.two --main !main -- home           prints $HOME
+/// two cli.two --main !main -- upper TEXT     runs tr to upper-case TEXT
+/// anything else                              usage on stderr, exit status 2
+!main
+{  exe std/os!args
+   (  (  set ["greet" ?/name]
+         get "hello, " . ?/name . "\n"
+         exe !out
+      |  set ["home"]
+         get "HOME"
+         exe std/os!env
+         (  set [std/os:ok ?/dir]
+            get ?/dir . "\n"
+            exe !out
+         |  set [std/os:none]
+            get "HOME is not set\n"
+            exe !err
+            get 1
+            exe std/os!exit )
+      |  set ["upper" ?/text]
+         get ["tr" ["a-z" "A-Z"] (?/text . "\n")]
+         exe std/proc!run
+         (  set [std/proc:ok 0 ?/result ?/errors]
+            get ?/result
+            exe !out
+         |  set [std/proc:error ?/why]
+            get ?/why . "\n"
+            exe !err
+            get 1
+            exe std/os!exit ) )
+   ;  (  get "usage: cli (greet NAME | home | upper TEXT)\n"
+         exe !err
+         get 2
+         exe std/os!exit ) ) }
+
+/// text → written to stdout
+!out
+{  set ?/text
+   exe std/io!stdout
+   set [std/io:ok ?/h]
+   get [?/h ?/text]
+   exe std/io!write
+   set [std/io:ok] }
+
+/// text → written to stderr
+!err
+{  set ?/text
+   exe std/io!stderr
+   set [std/io:ok ?/h]
+   get [?/h ?/text]
+   exe std/io!write
+   set [std/io:ok] }

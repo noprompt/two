@@ -1193,6 +1193,18 @@ let native_entries key =
       Some (mk [ (h, ok [ Seq (KStr, [ A c ]) ]); (h0, lst [ Sym "std/io:end" ]); err h0 ])
   | "std/io.!unread" | "std/io.!write" | "std/io.!flush" | "std/io.!close" -> Some (mk [ ok0; err h0 ])
   | "std/io.!print" -> Some (mk [ (h0, inp) ])
+  | "std/os.!exit" -> Some [] (* never returns *)
+  | "std/os.!args" -> let h, l = new_var h0 { none with list = true; elem = Some { none with str = true } } in Some (mk [ (h, l) ])
+  | "std/os.!cwd" -> let h, t = new_var h0 { none with str = true } in Some (mk [ (h, t) ])
+  | "std/os.!env" ->
+      let h, t = new_var h0 { none with str = true } in
+      Some (mk [ (h, lst [ Sym "std/os:ok"; t ]); (h0, lst [ Sym "std/os:none" ]) ])
+  | "std/proc.!run" ->
+      let h, n = new_var h0 (only_num Z.zero (Z.of_int 255)) in
+      let h, o = new_var h { none with str = true } in
+      let h, e = new_var h { none with str = true } in
+      let h', w = new_var h0 { none with str = true } in
+      Some (mk [ (h, lst [ Sym "std/proc:ok"; n; o; e ]); (h', lst [ Sym "std/proc:error"; w ]) ])
   | k when String.length k > 10 && String.sub k 0 10 = "std/float." -> let h, x = new_var h0 top in Some (mk [ (h, x) ])
   | "std/vec.size" -> let h, n = new_var h0 (only_num Z.zero Build.default_hi) in Some (mk [ (h, n) ])
   | "std/vec.dot" -> let h, n = new_var h0 { any_num with flt = true } in Some (mk [ (h, n) ])
