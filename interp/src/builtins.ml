@@ -420,6 +420,158 @@ let proc_words =
     };
   ]
 
-let all = all @ vec_words @ float_words @ os_words @ proc_words
+(* The std/text module: everyday text words. They are pure, count in
+   characters (code points), and give no answer for input of the wrong
+   shape. All of them can be written with patterns; these give the usual
+   single answer, quickly. *)
+let text_words =
+  let word name f = { path = [ "std"; "text" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let arr = Obj.str_to_array in
+  let str a = Obj.Str (Obj.str_of_array a) in
+  let small z = Z.fits_int z && Z.sign z >= 0 && Z.leq z (Z.of_int 100_000_000) in
+  let space =
+    let ivs = List.assoc "space" Unicode_tables.sets in
+    fun c -> Obj.chars_mem c ivs
+  in
+  (* the first index at or after i where needle occurs in a *)
+  let find_from a needle i =
+    let n = Array.length a and m = Array.length needle in
+    let rec at j k = k = m || (a.(j + k) = needle.(k) && at j (k + 1)) in
+    let rec go j = if j + m > n then None else if at j 0 then Some j else go (j + 1) in
+    go i
+  in
+  let split a sep =
+    let m = Array.length sep in
+    let rec go i acc =
+      match find_from a sep i with
+      | Some j -> go (j + m) (Array.sub a i (j - i) :: acc)
+      | None -> List.rev (Array.sub a i (Array.length a - i) :: acc)
+    in
+    go 0 []
+  in
+  let trim_start a = let n = Array.length a in let i = ref 0 in while !i < n && space a.(!i) do incr i done; Array.sub a !i (n - !i) in
+  let trim_end a = let j = ref (Array.length a) in while !j > 0 && space a.(!j - 1) do decr j done; Array.sub a 0 !j in
+  let mapping table =
+    fun c ->
+      let lo = ref 0 and hi = ref (Array.length table - 1) and out = ref c in
+      while !lo <= !hi do
+        let mid = (!lo + !hi) / 2 in
+        let k, v = table.(mid) in
+        if c < k then hi := mid - 1 else if c > k then lo := mid + 1 else (out := v; lo := !hi + 1)
+      done;
+      !out
+  in
+  let upper = mapping Unicode_tables.to_upper and lower = mapping Unicode_tables.to_lower in
+  let strs l = if List.for_all (function Obj.Str _ -> true | _ -> false) l then Some (List.map (function Obj.Str v -> arr v | _ -> [||]) l) else None in
+  let test name f = word name (function Obj.List [ Obj.Str a; Obj.Str b ] as o -> if f (arr a) (arr b) then Some o else None | _ -> None) in
+  let pad name left =
+    word name (function
+      | Obj.List [ Obj.Str v; Obj.Num w; Obj.Str fill ] when small w && fill.len = 1 ->
+          let a = arr v in
+          let extra = Array.make (max 0 (Z.to_int w - Array.length a)) (Obj.str_get fill 0) in
+          Some (str (if left then Array.append extra a else Array.append a extra))
+      | _ -> None)
+  in
+  [
+    word "length" (function Obj.Str v -> Some (Obj.Num (Z.of_int v.len)) | _ -> None);
+    word "chars" (function Obj.Str v -> Some (Obj.List (Array.to_list (Array.map (fun c -> str [| c |]) (arr v)))) | _ -> None);
+    word "split" (function
+      | Obj.List [ Obj.Str v; Obj.Str sep ] when sep.len > 0 -> Some (Obj.List (List.map str (split (arr v) (arr sep))))
+      | _ -> None);
+    word "join" (function
+      | Obj.List [ Obj.List parts; Obj.Str sep ] ->
+          Option.map
+            (fun parts ->
+              let sep = arr sep in
+              str (Array.concat (List.concat (List.mapi (fun i p -> if i = 0 then [ p ] else [ sep; p ]) parts))))
+            (strs parts)
+      | _ -> None);
+    word "lines" (function
+      | Obj.Str v ->
+          let ls = split (arr v) [| 10 |] in
+          let ls = match List.rev ls with [||] :: rest -> List.rev rest | _ -> ls in
+          let chop l = let n = Array.length l in if n > 0 && l.(n - 1) = 13 then Array.sub l 0 (n - 1) else l in
+          Some (Obj.List (List.map (fun l -> str (chop l)) ls))
+      | _ -> None);
+    word "words" (function
+      | Obj.Str v ->
+          let a = arr v in
+          let n = Array.length a in
+          let rec go i acc =
+            if i >= n then List.rev acc
+            else if space a.(i) then go (i + 1) acc
+            else
+              let j = ref i in
+              while !j < n && not (space a.(!j)) do incr j done;
+              go !j (Array.sub a i (!j - i) :: acc)
+          in
+          Some (Obj.List (List.map str (go 0 [])))
+      | _ -> None);
+    word "trim" (function Obj.Str v -> Some (str (trim_end (trim_start (arr v)))) | _ -> None);
+    word "trim-start" (function Obj.Str v -> Some (str (trim_start (arr v))) | _ -> None);
+    word "trim-end" (function Obj.Str v -> Some (str (trim_end (arr v))) | _ -> None);
+    word "find" (function
+      | Obj.List [ Obj.Str v; Obj.Str needle ] -> Option.map (fun i -> Obj.Num (Z.of_int i)) (find_from (arr v) (arr needle) 0)
+      | _ -> None);
+    test "contains" (fun a b -> find_from a b 0 <> None);
+    test "starts" (fun a b -> Array.length b <= Array.length a && Array.sub a 0 (Array.length b) = b);
+    test "ends" (fun a b ->
+        let n = Array.length a and m = Array.length b in
+        m <= n && Array.sub a (n - m) m = b);
+    word "replace" (function
+      | Obj.List [ Obj.Str v; Obj.Str from; Obj.Str into ] when from.len > 0 ->
+          let into = arr into in
+          Some (str (Array.concat (List.concat (List.mapi (fun i p -> if i = 0 then [ p ] else [ into; p ]) (split (arr v) (arr from))))))
+      | _ -> None);
+    word "upper" (function Obj.Str v -> Some (str (Array.map upper (arr v))) | _ -> None);
+    word "lower" (function Obj.Str v -> Some (str (Array.map lower (arr v))) | _ -> None);
+    word "repeat" (function
+      | Obj.List [ Obj.Str v; Obj.Num n ] when small n && small (Z.mul n (Z.of_int (max 1 v.len))) ->
+          Some (str (Array.concat (List.init (Z.to_int n) (fun _ -> arr v))))
+      | _ -> None);
+    word "reverse" (function
+      | Obj.Str v -> let a = arr v in let n = Array.length a in Some (str (Array.init n (fun i -> a.(n - 1 - i))))
+      | _ -> None);
+    word "at" (function
+      | Obj.List [ Obj.Str v; Obj.Num i ] when small i && Z.to_int i < v.len -> Some (str [| Obj.str_get v (Z.to_int i) |])
+      | _ -> None);
+    word "slice" (function
+      | Obj.List [ Obj.Str v; Obj.Num i; Obj.Num j ] when small i && small j && Z.leq i j && Z.to_int j <= v.len ->
+          Some (Obj.Str (Obj.str_sub v (Z.to_int i) (Z.to_int j - Z.to_int i)))
+      | _ -> None);
+    pad "pad-start" true;
+    pad "pad-end" false;
+  ]
+
+(* The std/int module: integers to and from text, in base 10 or any base
+   from 2 to 36. *)
+let int_words =
+  let word name f = { path = [ "std"; "int" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let digit c = if c >= 48 && c <= 57 then c - 48 else if c >= 97 && c <= 122 then c - 87 else if c >= 65 && c <= 90 then c - 55 else 99 in
+  let parse base (v : Obj.str) =
+    let a = Obj.str_to_array v in
+    let neg = Array.length a > 0 && a.(0) = 45 in
+    let ds = if neg then Array.sub a 1 (Array.length a - 1) else a in
+    if Array.length ds = 0 || Array.exists (fun c -> digit c >= base) ds then None
+    else
+      let z = Array.fold_left (fun z c -> Z.add (Z.mul z (Z.of_int base)) (Z.of_int (digit c))) Z.zero ds in
+      let z = if neg then Z.neg z else z in
+      if Z.leq Build.default_lo z && Z.leq z Build.default_hi then Some (Obj.Num z) else None
+  in
+  let base_ok b = Z.geq b (Z.of_int 2) && Z.leq b (Z.of_int 36) in
+  [
+    word "parse" (function Obj.Str v -> parse 10 v | _ -> None);
+    word "show" (function Obj.Num z -> Some (text (Z.to_string z)) | _ -> None);
+    word "parse-base" (function Obj.List [ Obj.Str v; Obj.Num b ] when base_ok b -> parse (Z.to_int b) v | _ -> None);
+    word "show-base" (function
+      | Obj.List [ Obj.Num z; Obj.Num b ] when base_ok b ->
+          let digits = "0123456789abcdefghijklmnopqrstuvwxyz" in
+          let rec go z acc = if Z.sign z = 0 then acc else go (Z.div z b) (String.make 1 digits.[Z.to_int (Z.rem z b)] ^ acc) in
+          let body = if Z.sign z = 0 then "0" else go (Z.abs z) "" in
+          Some (text (if Z.sign z < 0 then "-" ^ body else body))
+      | _ -> None);
+  ]
+
+let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

@@ -483,6 +483,50 @@ os_check cli-upper   'HELLO WORLD' 0 $TWO $C --main '!main' -- upper "hello worl
 os_check cli-usage   'usage: cli (greet NAME | home | upper TEXT)' 2 $TWO $C --main '!main' -- nonsense
 os_check cli-no-home 'HOME is not set' 1 env -u HOME $TWO $C --main '!main' -- home
 
+# std/text and std/int
+tw() { $TWO test/text.two --main ".$1" --input "$2" 2>&1 | tr '\n' ' ' | sed 's/ $//'; }
+while IFS='|' read -r w i want; do
+  [ -z "$w" ] && continue
+  got=$(tw "$w" "$i")
+  if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL std/text $w $i: want '$want' got '$got'"; fi
+done <<'CASES'
+length|"héllo"|5
+chars|"λx"|["λ" "x"]
+split|["a,b,,c" ","]|["a" "b" "" "c"]
+split|["abc" ""]|
+join|[["a" "b" "c"] ", "]|"a, b, c"
+lines|"one\r\ntwo\n\nthree\n"|["one" "two" "" "three"]
+words|"  the quick\tbrown\n fox "|["the" "quick" "brown" "fox"]
+trim|"  hi there \n"|"hi there"
+trim-start|"  hi "|"hi "
+trim-end|"  hi "|"  hi"
+find|["hello" "ll"]|2
+find|["hello" "z"]|
+contains|["hello" "ell"]|["hello" "ell"]
+starts|["hello" "he"]|["hello" "he"]
+ends|["hello" "he"]|
+replace|["a-b-c" "-" " + "]|"a + b + c"
+upper|"héllo ω ß"|"HÉLLO Ω ß"
+lower|"HÉLLO Ω"|"héllo ω"
+repeat|["ab" 3]|"ababab"
+reverse|"abc"|"cba"
+at|["héllo" 1]|"é"
+at|["hi" 5]|
+slice|["hello" 1 3]|"el"
+pad-start|["7" 3 "0"]|"007"
+pad-end|["ab" 5 "."]|"ab..."
+parse|"-42"|-42
+parse|"4x"|
+parse|""|
+show|-42|"-42"
+parse-base|["ff" 16]|255
+parse-base|["102" 2]|
+show-base|[255 16]|"ff"
+show-base|[-5 2]|"-101"
+show-base|[35 36]|"z"
+config|"width = 80, depth=3 ,  name = 7"|{("depth" 3) ("name" 7) ("width" 80)}
+CASES
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"

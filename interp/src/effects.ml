@@ -1205,7 +1205,13 @@ let native_entries key =
       let h, e = new_var h { none with str = true } in
       let h', w = new_var h0 { none with str = true } in
       Some (mk [ (h, lst [ Sym "std/proc:ok"; n; o; e ]); (h', lst [ Sym "std/proc:error"; w ]) ])
-  | k when String.length k > 10 && String.sub k 0 10 = "std/float." -> let h, x = new_var h0 top in Some (mk [ (h, x) ])
+  | k
+    when List.exists
+           (fun pre -> String.length k > String.length pre && String.sub k 0 (String.length pre) = pre)
+           [ "std/float."; "std/text."; "std/int." ] ->
+      (* pure library words: some object out *)
+      let h, x = new_var h0 top in
+      Some (mk [ (h, x) ])
   | "std/vec.size" -> let h, n = new_var h0 (only_num Z.zero Build.default_hi) in Some (mk [ (h, n) ])
   | "std/vec.dot" -> let h, n = new_var h0 { any_num with flt = true } in Some (mk [ (h, n) ])
   | "std/vec.at" -> let h, x = new_var h0 top in Some (mk [ (h, x) ])

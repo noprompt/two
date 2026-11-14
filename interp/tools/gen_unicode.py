@@ -43,3 +43,14 @@ for name, doc, pred in sets:
     body = "; ".join("(%d, %d)" % iv for iv in ivs)
     print('  ("%s", (* %s *) [| %s |]);' % (name, doc, body))
 print("]")
+
+# Simple case mappings: characters whose upper or lower case is one other character.
+def case_map(f):
+    out = []
+    for c in range(MAX + 1):
+        if 0xD800 <= c <= 0xDFFF: continue
+        t = f(chr(c))
+        if len(t) == 1 and ord(t) != c: out.append((c, ord(t)))
+    return out
+for name, f in (("upper", str.upper), ("lower", str.lower)):
+    print("let to_%s = [| %s |]" % (name, "; ".join("(%d, %d)" % p for p in case_map(f))))

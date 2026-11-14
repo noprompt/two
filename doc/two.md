@@ -1272,6 +1272,34 @@ two cli.two --main !main -- greet ada
 
 `examples/cli.two` is the whole program.
 
+**Text and integers: `std/text` and `std/int`.** These are pure words, not
+effects. Everything in them can be written with patterns
+(`set ?/a . "," . ?/b` is every way to cut at a comma); the words give the
+usual single answer, quickly. They count in characters, and give no answer
+for input of the wrong shape.
+
+| Word | Object in | Answer |
+|---|---|---|
+| `std/text.length` | text | its number of characters |
+| `std/text.chars` | text | the list of its characters |
+| `std/text.split` | `[text separator]` | the list of fields; the separator is not empty |
+| `std/text.join` | `[[text …] separator]` | the texts joined |
+| `std/text.lines` | text | its lines, without their `\n` or `\r\n` |
+| `std/text.words` | text | its words: the runs between white space |
+| `std/text.trim`, `.trim-start`, `.trim-end` | text | without white space (Unicode White_Space) at the ends |
+| `std/text.find` | `[text needle]` | the index of the first occurrence, from 0 |
+| `std/text.contains`, `.starts`, `.ends` | `[text part]` | the input itself, when it holds |
+| `std/text.replace` | `[text from to]` | every occurrence replaced |
+| `std/text.upper`, `.lower` | text | case mapped, by Unicode's one-to-one mappings (so `ß` stays `ß`) |
+| `std/text.repeat` | `[text n]` | n copies |
+| `std/text.reverse` | text | its characters reversed |
+| `std/text.at` | `[text i]` | character i |
+| `std/text.slice` | `[text i j]` | characters i up to, not including, j |
+| `std/text.pad-start`, `.pad-end` | `[text width fill]` | padded to the width with the fill character |
+| `std/int.parse` | text | the integer written in decimal, with an optional `-` |
+| `std/int.show` | an integer | its decimal text |
+| `std/int.parse-base`, `.show-base` | `[text base]`, `[n base]` | the same in a base from 2 to 36 |
+
 ```
 cat
 {  !main

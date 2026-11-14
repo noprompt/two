@@ -1,0 +1,106 @@
+req std/int
+req std/text
+
+.length
+{ exe std/text.length }
+
+.chars
+{ exe std/text.chars }
+
+.split
+{ exe std/text.split }
+
+.join
+{ exe std/text.join }
+
+.lines
+{ exe std/text.lines }
+
+.words
+{ exe std/text.words }
+
+.trim
+{ exe std/text.trim }
+
+.trim-start
+{ exe std/text.trim-start }
+
+.trim-end
+{ exe std/text.trim-end }
+
+.find
+{ exe std/text.find }
+
+.contains
+{ exe std/text.contains }
+
+.starts
+{ exe std/text.starts }
+
+.ends
+{ exe std/text.ends }
+
+.replace
+{ exe std/text.replace }
+
+.upper
+{ exe std/text.upper }
+
+.lower
+{ exe std/text.lower }
+
+.repeat
+{ exe std/text.repeat }
+
+.reverse
+{ exe std/text.reverse }
+
+.at
+{ exe std/text.at }
+
+.slice
+{ exe std/text.slice }
+
+.pad-start
+{ exe std/text.pad-start }
+
+.pad-end
+{ exe std/text.pad-end }
+
+.parse
+{ exe std/int.parse }
+
+.show
+{ exe std/int.show }
+
+.parse-base
+{ exe std/int.parse-base }
+
+.show-base
+{ exe std/int.show-base }
+
+/// "k=v, k=v" → a map of trimmed keys to integer values
+.config
+{  set ?/text
+   get [?/text ","]
+   exe std/text.split
+   exe .pairs }
+
+.pairs
+{  set []
+   get {}
+|  set [?/item] . ?/rest
+   get [?/item "="]
+   exe std/text.split
+   set [?/k ?/v]
+   get ?/k
+   exe std/text.trim
+   set ?/key
+   get ?/v
+   exe std/text.trim
+   exe std/int.parse
+   set ?/n
+   get ?/rest
+   exe .pairs
+   set ?/more
+   get {(?/key ?/n)} \. ?/more }
