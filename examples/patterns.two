@@ -1,4 +1,5 @@
 req std/ascii
+req std/bytes
 req std/unicode
 
 ^color in({:red :green :blue})
@@ -120,6 +121,26 @@ req std/unicode
   .flt-saturate   { get (448.0 + 448.0)^f8 }
   .flt-type       { get 1.5  set in(^f32) }
   .flt-vec        { get 2.0 * <1.5 2.5> + <0.5 0.25> }
+
+  .by-hex         { get x"89504e47" }
+  .by-ascii       { get b"PNG\r\n" }
+  .by-cat         { get x"8950" . x"4e47" }
+  .by-prefix      { get x"89504e47"  set x"8950" . ?/rest  get ?/rest }
+  .by-byte        { get x"a7"  set byte(?/n)  get ?/n }
+  .by-set         { get x"41"  set in(std/bytes^byte) }
+  .by-not-text    { get x"6162"  set "ab" }
+  .pk-get         { get [u32be(1) u32le(1) i16le(-2)] }
+  .pk-set         { get x"00000001"  set u32be(?/n)  get ?/n }
+  .pk-range       { get u8(300) }
+  .pk-record      { get x"444154410300aabb"  set b"DATA" . u16le(?/count) . ?/rest  get [?/count ?/rest] }
+  .pk-nibbles     { get x"a7"  set u8(16 * ?/hi^u4 + ?/lo^u4)  get [?/hi ?/lo] }
+  .pk-utf8        { get utf8("héllo") }
+  .pk-utf8-set    { get x"68c3a96c6c6f"  set utf8(?/t)  get ?/t }
+  .pk-utf8-bad    { get x"ff"  set utf8(?/t) }
+  .pk-float       { get x"0000c03f"  set f32le(?/x)  get ?/x }
+  .sz-prefix      { get x"0003616263ffff"  set u16be(?/n) . sized(?/n ?/body) . ?/rest  get [?/body ?/rest] }
+  .sz-count       { get "hello"  set sized(?/n ?/s)  get ?/n }
+  .sz-check       { get [1 2 3]  set sized(2 ?/l) }
 
   .mut            { get [1 2]  set [@mut/x @mut/x]  get @mut/x }
   .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }

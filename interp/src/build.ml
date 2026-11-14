@@ -87,6 +87,19 @@ and build_ width fw p (s : Obj.t SMap.t) =
   | PWidth (q, w) -> (
       match build_ (Some w) fw q s with Some (Num v) when in_width w v -> Some (Num v) | _ -> None)
   | PFlt t -> Option.map (fun x -> Float x) (Fl.of_literal fw t)
+  | PBytes b -> Some (bytes_of_string b)
+  | PByte q -> (
+      match build q s with
+      | Some (Num z) when Z.sign z >= 0 && Z.leq z (Z.of_int 255) -> Some (bytes_of_string (String.make 1 (Char.chr (Z.to_int z))))
+      | _ -> None)
+  | PPack (f, q) -> Option.bind (build q s) (fun v -> Option.map bytes_of_string (Pack.encode f v))
+  | PSized (n, q) -> (
+      (* the count must already be known, and right *)
+      match (build n s, build q s) with
+      | Some (Num k), Some v ->
+          let len = match v with Str t -> Some t.len | List l -> Some (List.length l) | Bytes b -> Some b.blen | _ -> None in
+          if len = Some (try Z.to_int k with Z.Overflow -> -1) then Some v else None
+      | _ -> None)
   | PFType f -> Some (float_set f)
   | PFWidth (q, f) -> (
       (* floats inside are rounded in the format; a vector's components are checked too *)
@@ -103,6 +116,8 @@ and build_ width fw p (s : Obj.t SMap.t) =
         else if op = Add && not (List.for_all (function Num _ -> true | _ -> false) vs) then None
         else
         match vs with
+        | Bytes _ :: _ when List.for_all (function Bytes _ -> true | _ -> false) vs && (op = Cat || op = Disj) ->
+            Some (bytes_of_string (String.concat "" (List.map (function Bytes b -> bytes_to_string b | _ -> "") vs)))
         | Str _ :: _ when List.for_all (function Str _ -> true | _ -> false) vs ->
             Some (Str (str_concat (List.filter_map (function Str v -> Some v | _ -> None) vs)))
         | List _ :: _ when List.for_all (function List _ -> true | _ -> false) vs ->

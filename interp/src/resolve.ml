@@ -113,6 +113,10 @@ let rec res_pat ?(inside = false) t m p =
   | PFWidth (q, f) -> PFWidth (res_pat t m q, f)
   | PFlt _ | PFType _ -> p
   | PChar q -> PChar (res_pat t m q)
+  | PByte q -> PByte (res_pat t m q)
+  | PPack (f, q) -> PPack (f, res_pat t m q)
+  | PSized (n, q) -> PSized (res_pat t m n, res_pat t m q)
+  | PBytes _ -> p
   | PIn q -> PIn (res_pat t m q)
   | PNum _ | PStr _ | PVar _ | PType _ | PNil | PEmpty -> p
 
@@ -125,6 +129,9 @@ let rec unpack p =
   | PList1 q -> PList1 (unpack q)
   | PSet1 q -> PSet1 (unpack q)
   | PChar q -> PChar (unpack q)
+  | PByte q -> PByte (unpack q)
+  | PPack (f, q) -> PPack (f, unpack q)
+  | PSized (n, q) -> PSized (unpack n, unpack q)
   | PWidth (q, w) -> PWidth (unpack q, w)
   | PFWidth (q, f) -> PFWidth (unpack q, f)
   | PEntry (k, v) -> PEntry (unpack k, unpack v)
@@ -194,7 +201,8 @@ let resolve_sets t =
   let rec vars = function
     | PVar x -> [ "?/" ^ x ]
     | PCustom (_, x) -> [ x ]
-    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) -> vars q
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) | PByte q | PPack (_, q) -> vars q
+    | PSized (a, b) -> vars a @ vars b
     | PEntry (a, b) -> vars a @ vars b
     | PRep (a, b, c) -> vars a @ vars b @ vars c
     | POp (_, qs) -> List.concat_map vars qs

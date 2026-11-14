@@ -57,6 +57,8 @@ let rec kind_of = function
   | PNum _ | PWidth _ -> Some 0
   | PSym _ -> Some 1
   | PStr _ | PChar _ -> Some 2
+  | PBytes _ | PByte _ | PPack _ -> Some 9
+  | PSized (_, q) -> kind_of q
   | PNil | PList1 _ -> Some 3
   | PEntry _ -> Some 4
   | PEmpty | PSet1 _ | PType _ | PLang _ | PSetRef _ -> Some 5
@@ -153,12 +155,18 @@ let rec zcompositions r f =
 
 let rec fixed_len s = function
   | PNil -> Some 0
-  | PList1 _ | PChar _ -> Some 1
+  | PList1 _ | PChar _ | PByte _ -> Some 1
   | PStr a -> Some (Array.length a)
+  | PBytes b -> Some (String.length b)
+  | PPack (f, _) -> Pack.size f
+  | PSized (n, _) -> (
+      (* a known count fixes the length *)
+      match Build.build n s with Some (Obj.Num k) when Z.sign k >= 0 && Z.fits_int k -> Some (Z.to_int k) | _ -> None)
   | PVar x -> (
       match SMap.find_opt (var_key x) s with
       | Some (Obj.List l) -> Some (List.length l)
       | Some (Obj.Str v) -> Some v.len
+      | Some (Obj.Bytes b) -> Some b.blen
       | _ -> None)
   | POp ((Cat | Disj), ps) ->
       List.fold_left
@@ -340,7 +348,15 @@ let rec m key p w s : sub Seq.t =
       | None -> Seq.return (SMap.add (var_key x) w s))
   | PType t, _ -> guard (Obj.equal (Obj.range (width_lo t) (width_hi t) []) w) s
   | (PLang _ | PSetRef _), _ -> ( match Build.build p s with Some v -> guard (Obj.equal v w) s | None -> Seq.empty)
-  | PRep _, (Obj.Str _ | Obj.List _) -> m_rep key p w s
+  | PRep _, (Obj.Str _ | Obj.List _ | Obj.Bytes _) -> m_rep key p w s
+  | PBytes b, Obj.Bytes v -> guard (Obj.bytes_to_string v = b) s
+  | PByte q, Obj.Bytes v when v.blen = 1 -> m key q (Obj.Num (Z.of_int (Char.code v.buf.[v.boff]))) s
+  | PPack (f, q), Obj.Bytes v -> ( match Pack.decode f (Obj.bytes_to_string v) with Some x -> m key q x s | None -> Seq.empty)
+  | PSized (n, q), (Obj.Str _ | Obj.List _ | Obj.Bytes _) ->
+      (* the count is the number of elements; then p matches as usual *)
+      let len = match w with Obj.Str v -> v.len | Obj.List l -> List.length l | Obj.Bytes b -> b.blen | _ -> 0 in
+      let* s' = m key n (Obj.Num (Z.of_int len)) s in
+      m key q w s'
   | PRep (q, lo, hi), Obj.Set xs -> m_rep_set key q lo hi xs s
   | PRep _, (Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) ->
       raise (Obj.Unsupported "many(…) against a large set would look at every element")
@@ -386,6 +402,7 @@ let rec m key p w s : sub Seq.t =
       Seq.empty
   | POp (_, ps), Obj.List xs -> m_list key ps (Array.of_list xs) s
   | POp (_, ps), Obj.Str v -> m_str key ps v s
+  | POp ((Cat | Disj), ps), Obj.Bytes v -> m_bytes key ps v s
   | POp (_, ps), Obj.Num v -> m_num key ps v s
   | POp (op, ps), (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) -> m_set key op ps w s
   | PCustom _, _ -> invalid_arg "Matcher: custom variable not abstracted"
@@ -438,6 +455,37 @@ and m_str key ps v s =
       | _ -> assert false
     in
     go ps fixed comp 0 s
+
+(* Bytes split left to right. An operand whose length is known takes
+   exactly that many bytes, and lengths are worked out as the match goes,
+   so a count bound by an earlier operand (u16be(?/n) . sized(?/n ?/body))
+   fixes a later one. Other operands take every length that leaves room for
+   what follows. *)
+and m_bytes key ps v s =
+  let n = v.Obj.blen in
+  let rec go ps pos s =
+    match ps with
+    | [] -> guard (pos = n) s
+    | p :: rest -> (
+        let later = List.map (fixed_len s) rest in
+        let need = List.fold_left (fun a f -> a + Option.value f ~default:0) 0 later in
+        let room = n - pos - need in
+        if room < 0 then Seq.empty
+        else
+          let take len =
+            let* s' = m key p (Obj.bytes_sub v pos len) s in
+            go rest (pos + len) s'
+          in
+          match fixed_len s p with
+          | Some l -> if l <= room then take l else Seq.empty
+          | None ->
+              (* if everything after has a known length, there is one choice *)
+              if List.for_all Option.is_some later then take room
+              else
+                let* len = Seq.init (room + 1) Fun.id in
+                take len)
+  in
+  go ps 0 s
 
 (* Numbers: a number n is a list of n identical items, so . is +. A sum in
    which the same unbound variable appears more than once is a linear
@@ -752,6 +800,7 @@ and m_rep key p w s =
         let len, piece =
           match w with
           | Obj.Str v -> (v.len, fun a b -> Obj.Str (Obj.str_sub v a (b - a)))
+          | Obj.Bytes v -> (v.blen, fun a b -> Obj.bytes_sub v a (b - a))
           | Obj.List xs ->
               let arr = Array.of_list xs in
               (Array.length arr, fun a b -> Obj.List (Array.to_list (Array.sub arr a (b - a))))
@@ -943,7 +992,8 @@ and m_vec ?(wrap = fun c -> c) key op ps xs s =
 and free q s =
   let rec go = function
     | PVar x -> if SMap.mem (var_key x) s then [] else [ x ]
-    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) -> go q
+    | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) | PByte q | PPack (_, q) -> go q
+    | PSized (a, b) -> go a @ go b
     | PEntry (a, b) -> go a @ go b
     | PRep (a, b, c) -> go a @ go b @ go c
     | POp (_, qs) -> List.concat_map go qs

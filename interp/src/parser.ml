@@ -74,6 +74,7 @@ and base s =
   | SETREF r -> advance s; PSetRef r
   | FTYPE f -> advance s; PFType f
   | FLT t -> advance s; PFlt t
+  | BYTES b -> advance s; PBytes b
   | IDENT (("inf" | "nan") as t) -> advance s; PFlt t
   | LBRACK ->
       advance s;
@@ -91,6 +92,21 @@ and base s =
       advance s;
       if ps = [] then fail s (f ^ "( needs at least one pattern")
       else mk_op (if f = "max" then Max else Min) ps
+  | FUNC "byte" -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with [ p ] -> PByte p | _ -> fail s "byte( takes exactly one pattern")
+  | FUNC "sized" -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with [ n; p ] -> PSized (n, p) | _ -> fail s "sized( takes a count and a pattern: sized(n p)")
+  | FUNC f when Pack.find f <> None -> (
+      advance s;
+      let ps = items s RPAREN in
+      advance s;
+      match ps with [ p ] -> PPack (f, p) | _ -> fail s (f ^ "( takes exactly one pattern"))
   | FUNC "char" -> (
       advance s;
       let ps = items s RPAREN in

@@ -64,6 +64,7 @@ c ∈ Const                                    named objects, e.g. ^u2
 w ∈ Obj  ::=  a
            |  [w₁ … wₙ]                       list,  n ≥ 0
            |  "c₁ … cₙ"                        string of n ≥ 0 code points
+           |  x"b₁ … bₙ"                       bytes, n ≥ 0
            |  {w₁ … wₙ}                       set,   n ≥ 0, no duplicates, unordered
            |  (u v)                           entry: the key u bound to the value v
            |  <w₁ … wₙ>                       vector, n ≥ 0: a fixed size, never equal to a list
@@ -91,6 +92,48 @@ w ∈ Obj  ::=  a
   `set char(?/c) . ?/rest` takes the first character's code point, and
   `get char(65)` builds `"A"`. Reading and writing (`std/io!read`, `std/io!write`)
   use UTF-8.
+- **Bytes are their own kind.** A bytes object is a sequence of bytes,
+  written in hex, `x"89504e47"` (two digits a byte, spaces allowed), or in
+  ASCII with escapes, `b"PNG\r\n\x00"`; it prints in hex. It is never equal
+  to a string or a list, and a slice shares storage. `.` joins bytes and
+  `set` splits them, as for strings; `byte(p)` is one byte whose value is
+  the number `p`, as `char(p)` is one character; and `std/bytes^byte` is
+  the set of the 256 one-byte values.
+  - **Binary encodings are two-way patterns.** `u32le(p)` is the number
+    `p` as four bytes, least significant first: `get` encodes and `set`
+    decodes. The integers are `u8`, `i8`, and `u16`, `u32`, `u64`, `i16`,
+    `i32`, `i64` followed by `le` or `be`; the floats are `f32le`, `f32be`,
+    `f64le`, `f64be`; text is `utf8`, `latin1`, `utf16le`, `utf16be`. Each
+    is a bijection between its values and their bytes, so the law of §4
+    holds exactly, with one exception: Two has one NaN, so every NaN bit
+    pattern reads as `nan`, and `nan` writes back as one of them. A number
+    that does not fit, or bytes that do not decode, fail.
+  - **One pattern parses a format and writes it.**
+    `b"DATA" . u16le(?/count) . u32le(?/offset) . ?/rest` reads a header
+    with `set` and builds one with `get`. Bit fields need nothing more than
+    arithmetic: `set u8(16 * ?/hi^u4 + ?/lo^u4)` takes a byte's two halves
+    apart.
+  - **`sized(n p)`** is `p` with exactly `n` elements (bytes, characters
+    or list items). With `n` known it takes exactly that many, so
+    length-prefixed data is `u16be(?/n) . sized(?/n ?/body) . ?/rest`; with
+    `n` unknown it binds the length. Bytes are split left to right, and a
+    count bound by an earlier part fixes the length of a later one, so this
+    takes one slice, not a search.
+
+  ```
+  get u32be(1)                                   x"00000001"
+  get x"feff"  set i16le(?/n)                    ?/n = -2
+  get x"68c3a96c6c6f"  set utf8(?/t)             ?/t = "héllo"
+  get x"0003616263ffff"  set u16be(?/n) . sized(?/n utf8(?/text)) . ?/rest
+                                                 ?/text = "abc", ?/rest = x"ffff"
+  get x"a7"  set u8(16 * ?/hi^u4 + ?/lo^u4)      ?/hi = 10, ?/lo = 7
+  ```
+
+  The pure words of `std/bytes` are `length`, `at` (`[bytes i]`, a number),
+  `slice` (`[bytes i j]`), `list` and `from-list` (to and from a list of
+  numbers), and `hex` and `from-hex` (to and from text). `std/bits` has the
+  bit operations on integers: `and`, `or`, `xor` (`[a b]`), `shl`, `shr`
+  (`[a n]`), `not` (`[a width]`) and `count` (the number of one bits).
 - **Floats are values with a width, like integers.** `1.5`, `1e-3`, `inf`,
   `-inf` and `nan` are floats: their own kind, never equal to an integer
   (`1` is not `1.0`, and `1 + 1.5` is a mix of kinds). A format is the
@@ -1223,6 +1266,12 @@ pattern can construct, so code can only use streams it was given. Every
 The unit is the character; lines and the like are ordinary library words
 over handles (`examples/lines.two`).
 
+**Bytes.** A handle opened with `std/io:bytes` in place of an encoding,
+`[std/io:read name std/io:bytes]`, reads and writes bytes: `!read` gives
+one byte, `std/io!read-bytes` takes `[handle n]` and gives up to `n` bytes
+(`[std/io:end]` when none are left), and `!write` takes bytes. Text and
+bytes do not mix on one handle; writing the wrong kind is an error.
+
 **Encodings.** A handle turns bytes into characters with its encoding,
 named by one of `std/io`'s symbols: `std/io:utf8` (the default),
 `std/io:latin1`, `std/io:ascii`, `std/io:utf16le` and `std/io:utf16be`. The
@@ -1284,6 +1333,8 @@ as data, `[std/fs:ok …]` or `[std/fs:error why]`:
 | `std/fs!mkdir` | a directory | `[std/fs:ok]`; missing parents are made, and an existing directory is fine |
 | `std/fs!remove` | a name | `[std/fs:ok]`; a directory must be empty |
 | `std/fs!rename` | `[from to]` | `[std/fs:ok]` |
+| `std/fs!read-bytes` | a name | `[std/fs:ok bytes]`: the whole file |
+| `std/fs!write-bytes` | `[name bytes]` | `[std/fs:ok]` |
 | `std/fs!temp-dir` | anything | `[std/fs:ok name]`: a new, empty, private directory |
 
 `std/path` has pure words on names: `join` (a list of parts), `dir`, `base`,

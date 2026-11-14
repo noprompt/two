@@ -88,6 +88,10 @@ and atom p =
   | PNum n -> Z.to_string n
   | PStr a -> quote a
   | PChar q -> "char(" ^ pat q ^ ")"
+  | PBytes b -> Obj.to_string (Obj.bytes_of_string b)
+  | PByte q -> "byte(" ^ pat q ^ ")"
+  | PPack (f, q) -> f ^ "(" ^ pat q ^ ")"
+  | PSized (n, q) -> "sized(" ^ items [ n; q ] ^ ")"
   | PIn q -> "in(" ^ pat q ^ ")"
   | PLang q -> "^(" ^ pat q ^ ")"
   | PRep (q, lo, hi) -> "many(" ^ items (q :: rep_counts lo hi) ^ ")"

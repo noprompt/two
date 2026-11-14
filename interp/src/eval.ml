@@ -27,6 +27,9 @@ let abstract p =
     | PList1 q -> PList1 (go q)
     | PSet1 q -> PSet1 (go q)
     | PChar q -> PChar (go q)
+    | PByte q -> PByte (go q)
+    | PPack (f, q) -> PPack (f, go q)
+    | PSized (a, b) -> PSized (go a, go b)
     | PIn q -> PIn (go q)
     | PRep (q, lo, hi) -> PRep (go q, go lo, go hi)
     | PEntry (k, v) -> PEntry (go k, go v)
@@ -42,7 +45,8 @@ let abstract p =
 (* in(S) occurrences inside a pattern used with get. *)
 let rec has_in = function
   | PIn _ -> true
-  | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PFWidth (q, _) -> has_in q
+  | PList1 q | PSet1 q | PChar q | PWidth (q, _) | PFWidth (q, _) | PByte q | PPack (_, q) -> has_in q
+  | PSized (a, b) -> has_in a || has_in b
   | PEntry (k, v) -> has_in k || has_in v
   | PVec ps -> List.exists has_in ps
   | POp (_, qs) -> List.exists has_in qs
@@ -60,6 +64,9 @@ let abstract_in p =
     | PList1 q -> PList1 (go q)
     | PSet1 q -> PSet1 (go q)
     | PChar q -> PChar (go q)
+    | PByte q -> PByte (go q)
+    | PPack (f, q) -> PPack (f, go q)
+    | PSized (a, b) -> PSized (go a, go b)
     | PWidth (q, w) -> PWidth (go q, w)
     | PFWidth (q, f) -> PFWidth (go q, f)
     | PEntry (k, v) -> PEntry (go k, go v)

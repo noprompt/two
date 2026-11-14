@@ -541,6 +541,47 @@ check time-parse-ms  '1794648600250'                          --main files.parse
 check time-parse-bad ''                                       --main files.parse-iso --input '"yesterday"'
 check time-before-1970 '[1969 12 31 23 59 59 999]'            --main files.date --input -1
 
+# bytes, std/bytes and std/bits
+bw() { $TWO test/bytes.two --main ".$1" --input "$2" 2>&1 | sort | tr '\n' ' ' | sed 's/ $//'; }
+while IFS='|' read -r w i want; do
+  [ -z "$w" ] && continue
+  got=$(bw "$w" "$i")
+  if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL bytes $w $i: want '$want' got '$got'"; fi
+done <<'CASES'
+header|x"44415441 0300 00100000 aabb"|[3 4096 x"aabb"]
+header|x"4441544b 0300 00100000"|
+write-header|[3 4096 x"aabb"]|x"44415441030000100000aabb"
+strings|x"0002 6869 0000 0003 cebb21"|["hi" "" "λ!"]
+strings|x"0005 6869"|
+nibbles|x"a7"|[10 7]
+cuts|x"0102"|[x"" x"0102"] [x"01" x"02"] [x"0102" x""]
+same-bytes|x"070707"|[7 3]
+is-byte|x"41"|x"41"
+is-byte|x"4142"|
+float|x"0000c03f"|[1.5 x"3ff8000000000000"]
+text|x"68c3a9"|["hé" x"68e9" x"6800e900"]
+text|x"ff"|
+length|x"010203"|3
+at|[x"0a0b0c" 1]|11
+at|[x"0a" 1]|
+slice|[x"0a0b0c0d" 1 3]|x"0b0c"
+list|x"00ff"|[0 255]
+from-list|[0 255 16]|x"00ff10"
+from-list|[256]|
+hex|x"00ff"|"00ff"
+from-hex|"00FF"|x"00ff"
+from-hex|"0g"|
+and|[12 10]|8
+or|[12 10]|14
+xor|[12 10]|6
+shl|[1 40]|1099511627776
+shr|[256 4]|16
+not|[5 8]|250
+count|255|8
+shl|[1 70]|
+CASES
+os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $TWO test/bytes.two --main '!tour'
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
@@ -554,8 +595,8 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"

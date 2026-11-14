@@ -12,6 +12,7 @@ type tok =
   | SETREF of name_ref             (* ^name, mod^name: a declared set *)
   | FTYPE of string                (* ^f8, ^f16, ^f32, ^f64, ^f8e4m3, ^f8e5m2 *)
   | FLT of string                  (* 1.5, 1e-3, -0.25: a float literal *)
+  | BYTES of string                (* x"89504e47", b"PNG\r\n": bytes *)
   | NUM of Z.t
   | STR of string
   | SYM of name_ref                (* :x  a/b:x *)
@@ -148,6 +149,56 @@ let tokenize src =
           let signed = peek 1 = 'i' in
           i := !i + 2;
           push (TYPE (signed, int_of_string (read_while is_digit)))
+      | 'x' when peek 1 = '"' ->
+          (* hex bytes: two digits per byte, spaces allowed *)
+          i := !i + 2;
+          let b = Buffer.create 16 and half = ref (-1) in
+          let hex c = match c with '0' .. '9' -> Char.code c - 48 | 'a' .. 'f' -> Char.code c - 87 | 'A' .. 'F' -> Char.code c - 55 | _ -> -1 in
+          let rec go () =
+            if !i >= n then err "unterminated bytes"
+            else
+              match src.[!i] with
+              | '"' -> incr i
+              | ' ' -> incr i; go ()
+              | c when hex c >= 0 ->
+                  if !half < 0 then half := hex c else (Buffer.add_char b (Char.chr ((!half * 16) + hex c)); half := -1);
+                  incr i;
+                  go ()
+              | c -> err (Printf.sprintf "x\"…\" holds hex digits, not %C" c)
+          in
+          go ();
+          if !half >= 0 then err "x\"…\" needs two hex digits for every byte";
+          push (BYTES (Buffer.contents b))
+      | 'b' when peek 1 = '"' ->
+          (* ASCII bytes, with escapes *)
+          i := !i + 2;
+          let b = Buffer.create 16 in
+          let hex c = match c with '0' .. '9' -> Char.code c - 48 | 'a' .. 'f' -> Char.code c - 87 | 'A' .. 'F' -> Char.code c - 55 | _ -> -1 in
+          let rec go () =
+            if !i >= n then err "unterminated bytes"
+            else
+              match src.[!i] with
+              | '"' -> incr i
+              | '\\' when !i + 1 < n ->
+                  (match src.[!i + 1] with
+                   | 'n' -> Buffer.add_char b '\n'; i := !i + 2
+                   | 't' -> Buffer.add_char b '\t'; i := !i + 2
+                   | 'r' -> Buffer.add_char b '\r'; i := !i + 2
+                   | '0' -> Buffer.add_char b '\000'; i := !i + 2
+                   | 'x' when !i + 3 < n && hex src.[!i + 2] >= 0 && hex src.[!i + 3] >= 0 ->
+                       Buffer.add_char b (Char.chr ((hex src.[!i + 2] * 16) + hex src.[!i + 3]));
+                       i := !i + 4
+                   | ch -> Buffer.add_char b ch; i := !i + 2);
+                  go ()
+              | ch when Char.code ch > 127 -> err "b\"…\" holds ASCII; write other bytes as \\xHH, or use utf8(\"…\")"
+              | ch ->
+                  if ch = '\n' then incr line;
+                  Buffer.add_char b ch;
+                  incr i;
+                  go ()
+          in
+          go ();
+          push (BYTES (Buffer.contents b))
       | '"' ->
           incr i;
           let b = Buffer.create 16 in

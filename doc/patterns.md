@@ -208,6 +208,46 @@ Floats are their own kind of number, with a width: `^f16`, `^f32`, `^f64` (the d
 | `get 1.5 set in(^f32)` | `1.5` |
 | `get 2.0 * <1.5 2.5> + <0.5 0.25>` | `<3.5 5.25>` |
 
+## Bytes `x"…"` and `b"…"`
+
+Bytes are their own kind: a sequence of bytes, never equal to a string or a list. `x"…"` is written in hex, two digits a byte, and `b"…"` in ASCII with escapes; bytes print in hex. `.` joins and splits them as it does strings, `byte(p)` is one byte whose value is the number p, and `std/bytes^byte` is the set of all 256 one-byte values.
+
+| Program | Answers |
+|---|---|
+| `get x"89504e47"` | `x"89504e47"` |
+| `get b"PNG\r\n"` | `x"504e470d0a"` |
+| `get x"8950" . x"4e47"` | `x"89504e47"` |
+| `get x"89504e47" set x"8950" . ?/rest get ?/rest` | `x"4e47"` |
+| `get x"a7" set byte(?/n) get ?/n` | `167` |
+| `get x"41" set in(std/bytes^byte)` | `x"41"` |
+| `get x"6162" set "ab"` | none |
+
+## Binary encodings `u32le(…)`, `utf8(…)`, …
+
+A value encoded as bytes, both ways: `get` encodes and `set` decodes. Integers are `u8`, `i8`, and `u16`, `u32`, `u64`, `i16`, `i32`, `i64` with `le` or `be` for the byte order; floats are `f32le`, `f32be`, `f64le`, `f64be`; text is `utf8`, `latin1`, `utf16le`, `utf16be`. A value that does not fit, or bytes that do not decode, fail. So one pattern both parses a binary format and writes it, and arithmetic patterns take bit fields apart.
+
+| Program | Answers |
+|---|---|
+| `get [u32be(1) u32le(1) i16le(-2)]` | `[x"00000001" x"01000000" x"feff"]` |
+| `get x"00000001" set u32be(?/n) get ?/n` | `1` |
+| `get u8(300)` | none |
+| `get x"444154410300aabb" set b"DATA" . u16le(?/count) . ?/rest get [?/count ?/rest]` | `[3 x"aabb"]` |
+| `get x"a7" set u8(16 * ?/hi^u4 + ?/lo^u4) get [?/hi ?/lo]` | `[10 7]` |
+| `get utf8("héllo")` | `x"68c3a96c6c6f"` |
+| `get x"68c3a96c6c6f" set utf8(?/t) get ?/t` | `"héllo"` |
+| `get x"ff" set utf8(?/t)` | none |
+| `get x"0000c03f" set f32le(?/x) get ?/x` | `1.5` |
+
+## Sizes `sized(n p)`
+
+`sized(n p)` is `p` with exactly `n` elements: bytes, characters or list items. With `n` known it takes exactly that many, which is how length-prefixed data is read; with `n` unknown it binds the length.
+
+| Program | Answers |
+|---|---|
+| `get x"0003616263ffff" set u16be(?/n) . sized(?/n ?/body) . ?/rest get [?/body ?/rest]` | `[x"616263" x"ffff"]` |
+| `get "hello" set sized(?/n ?/s) get ?/n` | `5` |
+| `get [1 2 3] set sized(2 ?/l)` | none |
+
 ## Custom variables `@kind/name`
 
 Writing and reading run the kind's `new`, `set` and `get` rules, left to right. `@mut` is built in; `@fifo` is declared at the top of `examples/patterns.two`.

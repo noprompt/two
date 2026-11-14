@@ -22,10 +22,10 @@ let text s =
 let error why = Obj.List [ sym "std/io:error"; text why ]
 
 (* The encodings a handle can read and write (doc/two.md §5.6). *)
-type encoding = Utf8 | Latin1 | Ascii | Utf16le | Utf16be
+type encoding = Utf8 | Latin1 | Ascii | Utf16le | Utf16be | Raw (* bytes, not characters *)
 
 let encodings =
-  [ ("std/io:utf8", Utf8); ("std/io:latin1", Latin1); ("std/io:ascii", Ascii); ("std/io:utf16le", Utf16le); ("std/io:utf16be", Utf16be) ]
+  [ ("std/io:bytes", Raw); ("std/io:utf8", Utf8); ("std/io:latin1", Latin1); ("std/io:ascii", Ascii); ("std/io:utf16le", Utf16le); ("std/io:utf16be", Utf16be) ]
 
 let enc_name e = fst (List.find (fun (_, e') -> e = e') encodings)
 
@@ -80,7 +80,7 @@ let read_char ic =
 let decode enc ic =
   match enc with
   | Utf8 -> ( try read_char ic with Obj.Bad_utf8 -> raise (Bad_input "the input is not valid UTF-8"))
-  | Latin1 -> Char.code (input_char ic)
+  | Latin1 | Raw -> Char.code (input_char ic)
   | Ascii ->
       let b = Char.code (input_char ic) in
       if b > 127 then raise (Bad_input "the input is not ASCII") else b
@@ -101,13 +101,13 @@ let decode enc ic =
 (* A string in the stream's encoding, or the first character it cannot hold. *)
 let encode enc (v : Obj.str) =
   let cs = Obj.str_to_array v in
-  let fits c = match enc with Utf8 | Utf16le | Utf16be -> true | Latin1 -> c <= 255 | Ascii -> c <= 127 in
+  let fits c = match enc with Utf8 | Utf16le | Utf16be -> true | Latin1 | Raw -> c <= 255 | Ascii -> c <= 127 in
   match Array.find_opt (fun c -> not (fits c)) cs with
   | Some c -> Error c
   | None -> (
       match enc with
       | Utf8 -> Ok (Obj.utf8_encode v)
-      | Latin1 | Ascii -> Ok (String.init (Array.length cs) (fun i -> Char.chr cs.(i)))
+      | Latin1 | Ascii | Raw -> Ok (String.init (Array.length cs) (fun i -> Char.chr cs.(i)))
       | Utf16le | Utf16be ->
           let b = Buffer.create (2 * Array.length cs) in
           let unit u =
@@ -125,6 +125,9 @@ let encode enc (v : Obj.str) =
           Ok (Buffer.contents b))
 
 let char_obj c = Obj.Str (Obj.str_of_array [| c |])
+
+(* what !read gives: a character, or on a std/io:bytes handle a byte *)
+let unit_obj enc c = if enc = Raw then Obj.bytes_of_string (String.make 1 (Char.chr c)) else char_obj c
 
 let guard f = try f () with Sys_error m -> [ error m ]
 
@@ -158,9 +161,9 @@ let all =
     native "!stderr" (fun _ -> open_ (sym "std/io:write") (sym "std/io:stderr"));
     native "!read" (fun h ->
         match stream_of h with
-        | Some ({ back = { contents = c :: rest }; _ } as s) -> s.back := rest; [ ok (char_obj c) ]
+        | Some ({ back = { contents = c :: rest }; enc; _ } as s) -> s.back := rest; [ ok (unit_obj enc c) ]
         | Some { input = Some ic; enc; _ } -> (
-            try [ ok (char_obj (decode enc ic)) ] with
+            try [ ok (unit_obj enc (decode enc ic)) ] with
             | End_of_file -> [ at_end ]
             | Bad_input why -> [ error why ]
             | Sys_error m -> [ error m ])
@@ -169,12 +172,22 @@ let all =
     native "!unread" (function
       | Obj.List [ h; Obj.Str v ] when v.len = 1 -> (
           match stream_of h with
-          | Some ({ input = Some _; _ } as s) -> s.back := Obj.str_get v 0 :: !(s.back); [ ok0 ]
-          | _ -> [ error "!unread expects a handle open for reading" ])
+          | Some ({ input = Some _; enc; _ } as s) when enc <> Raw -> s.back := Obj.str_get v 0 :: !(s.back); [ ok0 ]
+          | _ -> [ error "!unread expects a handle open for reading text, and a character" ])
+      | Obj.List [ h; Obj.Bytes v ] when v.blen = 1 -> (
+          match stream_of h with
+          | Some ({ input = Some _; enc = Raw; _ } as s) -> s.back := Char.code v.buf.[v.boff] :: !(s.back); [ ok0 ]
+          | _ -> [ error "!unread expects a handle open for reading bytes, and a byte" ])
       | _ -> [ error "!unread expects [handle character]" ]);
     native "!write" (function
+      | Obj.List [ h; Obj.Bytes v ] -> (
+          match stream_of h with
+          | Some { output = Some oc; enc = Raw; _ } -> guard (fun () -> output_string oc (Obj.bytes_to_string v); [ ok0 ])
+          | Some { output = Some _; _ } -> [ error "bytes are written to a handle opened with std/io:bytes" ]
+          | _ -> [ error "!write expects a handle open for writing" ])
       | Obj.List [ h; Obj.Str v ] -> (
           match stream_of h with
+          | Some { output = Some _; enc = Raw; _ } -> ignore v; [ error "text is written to a handle with a text encoding; this one was opened with std/io:bytes" ]
           | Some { output = Some oc; enc; _ } -> (
               match encode enc v with
               | Ok bytes -> guard (fun () -> output_string oc bytes; [ ok0 ])
@@ -182,6 +195,24 @@ let all =
                   [ error (Printf.sprintf "%s cannot be written in %s" (Obj.quote (Obj.str_of_array [| c |])) (enc_name enc)) ])
           | _ -> [ error "!write expects a handle open for writing" ])
       | _ -> [ error "!write expects [handle string]" ]);
+    native "!read-bytes" (function
+      | Obj.List [ h; Obj.Num k ] when Z.sign k > 0 && Z.fits_int k && Z.to_int k <= 0x3FFFFFFF -> (
+          match stream_of h with
+          | Some ({ input = Some ic; enc = Raw; _ } as s) -> (
+              let want = Z.to_int k in
+              let b = Buffer.create (min want 65536) in
+              (* pushed-back bytes come first *)
+              while Buffer.length b < want && !(s.back) <> [] do
+                Buffer.add_char b (Char.chr (List.hd !(s.back)));
+                s.back := List.tl !(s.back)
+              done;
+              try
+                (try Buffer.add_channel b ic (want - Buffer.length b) with End_of_file -> ());
+                if Buffer.length b = 0 then [ at_end ] else [ ok (Obj.bytes_of_string (Buffer.contents b)) ]
+              with Sys_error m -> [ error m ])
+          | Some _ -> [ error "!read-bytes expects a handle opened for reading with std/io:bytes" ]
+          | None -> [ error "!read-bytes expects [handle count]" ])
+      | _ -> [ error "!read-bytes expects [handle count], with a count of at least 1" ]);
     native "!flush" (fun h ->
         match stream_of h with
         | Some { output = Some oc; _ } -> guard (fun () -> flush oc; [ ok0 ])
@@ -623,6 +654,13 @@ let fs_words =
       | Obj.List [ Obj.Str f; Obj.Str v ] ->
           guard (fun () -> write [ Open_wronly; Open_creat; Open_append; Open_binary ] (path f) (Obj.utf8_encode v); ok [])
       | _ -> err "!append-file expects [name text]");
+    word "!read-bytes" (function
+      | Obj.Str f -> guard (fun () -> ok [ Obj.bytes_of_string (read_all (path f)) ])
+      | _ -> err "!read-bytes expects a name");
+    word "!write-bytes" (function
+      | Obj.List [ Obj.Str f; Obj.Bytes v ] ->
+          guard (fun () -> write [ Open_wronly; Open_creat; Open_trunc; Open_binary ] (path f) (Obj.bytes_to_string v); ok [])
+      | _ -> err "!write-bytes expects [name bytes]");
     word "!mkdir" (function Obj.Str d -> guard (fun () -> mkdirs (path d); ok []) | _ -> err "!mkdir expects a directory name");
     word "!remove" (function
       | Obj.Str f ->
@@ -742,6 +780,64 @@ let time_words =
       | _ -> None);
   ]
 
-let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words
+(* The std/bytes module: pure words on bytes. Splitting, joining and
+   decoding are patterns (x"…" . ?/rest, u32le(?/n), utf8(?/text)); these
+   are the rest. Its set ^byte, every one-byte value, is built into Obj. *)
+let bytes_words =
+  let word name f = { path = [ "std"; "bytes" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let idx z len = if Z.sign z >= 0 && Z.fits_int z && Z.to_int z <= len then Some (Z.to_int z) else None in
+  let hexval c = match c with '0' .. '9' -> Char.code c - 48 | 'a' .. 'f' -> Char.code c - 87 | 'A' .. 'F' -> Char.code c - 55 | _ -> -1 in
+  [
+    word "length" (function Obj.Bytes b -> Some (Obj.Num (Z.of_int b.blen)) | _ -> None);
+    word "at" (function
+      | Obj.List [ Obj.Bytes b; Obj.Num i ] -> (
+          match idx i (b.blen - 1) with Some i -> Some (Obj.Num (Z.of_int (Char.code b.buf.[b.boff + i]))) | None -> None)
+      | _ -> None);
+    word "slice" (function
+      | Obj.List [ Obj.Bytes b; Obj.Num i; Obj.Num j ] -> (
+          match (idx i b.blen, idx j b.blen) with Some i, Some j when i <= j -> Some (Obj.bytes_sub b i (j - i)) | _ -> None)
+      | _ -> None);
+    word "list" (function
+      | Obj.Bytes b -> Some (Obj.List (List.init b.blen (fun i -> Obj.Num (Z.of_int (Char.code b.buf.[b.boff + i])))))
+      | _ -> None);
+    word "from-list" (function
+      | Obj.List xs when List.for_all (function Obj.Num z -> Z.sign z >= 0 && Z.leq z (Z.of_int 255) | _ -> false) xs ->
+          Some (Obj.bytes_of_string (String.concat "" (List.map (function Obj.Num z -> String.make 1 (Char.chr (Z.to_int z)) | _ -> "") xs)))
+      | _ -> None);
+    word "hex" (function
+      | Obj.Bytes b -> Some (text (String.concat "" (List.init b.blen (fun i -> Printf.sprintf "%02x" (Char.code b.buf.[b.boff + i])))))
+      | _ -> None);
+    word "from-hex" (function
+      | Obj.Str v ->
+          let t = Obj.utf8_encode v in
+          let n = String.length t in
+          if n mod 2 <> 0 || not (String.for_all (fun c -> hexval c >= 0) t) then None
+          else Some (Obj.bytes_of_string (String.init (n / 2) (fun i -> Char.chr ((hexval t.[2 * i] * 16) + hexval t.[(2 * i) + 1]))))
+      | _ -> None);
+  ]
+
+(* The std/bits module: bit operations on integers, as pure words. A
+   result outside the default 64-bit range is no answer. *)
+let bits_words =
+  let word name f = { path = [ "std"; "bits" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in
+  let num z = if Z.leq Build.default_lo z && Z.leq z Build.default_hi then Some (Obj.Num z) else None in
+  let bin name f = word name (function Obj.List [ Obj.Num a; Obj.Num b ] -> num (f a b) | _ -> None) in
+  let shift name f =
+    word name (function
+      | Obj.List [ Obj.Num a; Obj.Num k ] when Z.sign k >= 0 && Z.leq k (Z.of_int 128) -> num (f a (Z.to_int k))
+      | _ -> None)
+  in
+  [
+    bin "and" Z.logand; bin "or" Z.logor; bin "xor" Z.logxor;
+    shift "shl" Z.shift_left; shift "shr" Z.shift_right;
+    (* not, within a width: [a bits] *)
+    word "not" (function
+      | Obj.List [ Obj.Num a; Obj.Num w ] when Z.sign a >= 0 && Z.sign w > 0 && Z.leq w (Z.of_int 64) && Z.numbits a <= Z.to_int w ->
+          num (Z.logxor a (Z.pred (Z.shift_left Z.one (Z.to_int w))))
+      | _ -> None);
+    word "count" (function Obj.Num a when Z.sign a >= 0 -> Some (Obj.Num (Z.of_int (Z.popcount a))) | _ -> None);
+  ]
+
+let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words @ bytes_words @ bits_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all
