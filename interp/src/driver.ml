@@ -18,7 +18,7 @@ let read_file f =
    it takes no files on the command line. *)
 let main ?embedded () =
   let files = ref [] and main = ref None and input = ref "[]" in
-  let compile = ref false in
+  let compile = ref false and report = ref false in
   let preset = match embedded with
     | Some (mods, entry) ->
         List.iter (fun (path, text) -> Hashtbl.replace Load.embedded (Syntax.path_key path) text) mods;
@@ -39,6 +39,7 @@ let main ?embedded () =
     | "--check" :: rest -> check := true; args rest
     | "--effects" :: rest -> effects := true; args rest
     | "--compile" :: rest when embedded = None -> compile := true; args rest
+    | "--compile-report" :: rest when embedded = None -> compile := true; report := true; args rest
     | "--cover" :: f :: rest -> cover := Some f; args rest
     | "--root" :: d :: rest -> root := Some d; args rest
     | "--" :: rest -> Builtins.program_args := rest
@@ -137,7 +138,15 @@ let main ?embedded () =
                | [] -> Some w in
        let prog, _, sources = load (match !main with Some w -> let r = Parser.parse_word w in if r.path <> [] then [ r.path ] else [] | None -> []) in
        let texts = List.map (fun (src : Resolve.source) -> (src.spath, read_file (Load.file_of ~root src.spath))) sources in
-       print_string (fst (Compile.program prog texts entry))
+       let code, kinds = Compile.program prog texts entry in
+       if !report then
+         List.iter
+           (fun (k, st, why) ->
+             Printf.printf "%-28s %s%s\n" k
+               (match st with Compile.S -> "function" | M -> "stream" | I -> "interpreted")
+               (match why with Some w -> "   " ^ w | None -> ""))
+           kinds
+       else print_string code
      with
      | Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "%s: %s\n" (at l) m; exit 2
      | Load.Error m | Resolve.Error m -> Printf.eprintf "error: %s\n" m; exit 2);

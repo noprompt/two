@@ -681,6 +681,12 @@ if [ -n "$got" ] && [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((f
 # words with one answer per step are compiled to plain functions
 ml=$($TWO --compile --root ../examples ../examples/lists.two ../examples/json.two)
 if echo "$ml" | grep -q 'Eval.register "lists.length" (fun' && echo "$ml" | grep -q 'Eval.register "json.ws" (fun'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lists.length or json.ws was not compiled to a function"; fi
+# the whole of json.decode's path is plain functions: its catch-all arms
+# are shown not to overlap the others, and its sums are solved
+rep=$($TWO --compile-report ../examples/json.two)
+ok=yes; for w in decode value string number digit negate ws object members array elements escape quote; do
+  echo "$rep" | grep -q "^json\.$w  *function" || { ok=no; echo "FAIL json.$w is not a function"; }; done
+if [ $ok = yes ] && echo "$rep" | grep -q '^json\.encode  *stream  *arms that can both match'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compile report"; fi
 rm -f "$CEX" "$CT"
 effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }

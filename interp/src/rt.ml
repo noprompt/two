@@ -99,3 +99,33 @@ let alts key fs =
     | i :: rest -> Stream.mplus ((List.nth fs i) (Key.child key 3 i)) (lazy (go rest))
   in
   go order
+
+(* The number an operand of a sum is, or failure. *)
+let num = function Obj.Num z -> z | _ -> raise Fail
+
+(* The entry with this key in a set, and the set without it. No set has
+   two entries with one key, so there is at most one. *)
+let lookup w k =
+  match w with
+  | Obj.Set xs ->
+      let n = Array.length xs in
+      let rec go i =
+        if i = n then raise Fail
+        else match xs.(i) with Obj.Entry (k', v) when Obj.equal k' k -> (v, xs.(i)) | _ -> go (i + 1)
+      in
+      let v, e = go 0 in
+      (v, lazy (Obj.remove e w))
+  | _ -> raise Fail
+
+(* Answers of a stream, forcing at most [fuel] suspensions: `Many when
+   there are two or more, `Unknown when the fuel runs out. *)
+let bounded fuel st =
+  let rec go fuel acc st =
+    if fuel = 0 then `Unknown
+    else
+      match st with
+      | Stream.Nil -> ( match acc with None -> `None | Some x -> `One x)
+      | Stream.Cons (x, r) -> if acc <> None then `Many else go (fuel - 1) (Some x) (Lazy.force r)
+      | Stream.Delay r -> go (fuel - 1) acc (Lazy.force r)
+  in
+  go fuel None st

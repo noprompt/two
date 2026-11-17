@@ -48,7 +48,9 @@ above but no files, and `--main` defaults to the one given to `twoc`:
 ./json --main json.decode --input '"[1, 2, {\"a\": null}]"'
 ```
 
-Pure words become OCaml (`two --compile FILE…` prints it); effect words
+Pure words become OCaml (`two --compile FILE…` prints it, and
+`two --compile-report FILE…` says which words became plain functions and
+why the others did not); effect words
 are interpreted inside the executable. The answers are the interpreter's,
 each as many times, in an order of the executable's own.
 

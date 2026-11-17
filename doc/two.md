@@ -1588,11 +1588,28 @@ The compiler sorts words by how many answers a step can have:
 - **At most one answer.** A word whose every step has at most one answer
   becomes a plain function: variables are local variables, `set` is a
   destructuring match, `get` is a constructor, failure is a jump. `a ; b`
-  and `one` keep this; so does `a | b` when the arms' leading `set`
-  patterns cannot both match (different symbols, lists of different
-  lengths, text that starts differently), since then the arms share one
-  answer between them. This is where the speed is: a decision tree, as in
-  any pattern-match compiler, but only where the meaning allows it.
+  and `one` keep this. So does `a | b` when no two arms can both have an
+  answer, since then the arms share one answer between them. This is
+  where the speed is: a decision tree, as in any pattern-match compiler,
+  but only where the meaning allows it. Two arms are known not to overlap
+  when
+  - their leading `set` patterns cannot both match (different symbols,
+    lists of different lengths, text that starts differently), or
+  - one arm fails whenever the other's pattern matches. The compiler
+    finds this by running the arm's first steps at compile time on what
+    the other pattern says: beside an arm for `"null" . ?/r`, the arm
+    `set char(?/ch) . ?/r  get ?/ch  exe .digit` is run with `?/ch` as the
+    letter n, and fails. A catch-all arm with a test after it is therefore
+    as cheap as an `else`, with no ordering among the arms.
+- **Steps with one answer by arithmetic or by key.** `set ?/n + 1`, with
+  `?/n` not yet known, is a subtraction and a range check. A `set`
+  `{(k ?/v)} \. ?/rest` with `k` known is a lookup: no set has two entries
+  with one key (§2).
+- **Lists that are never made.** After `get [?/l ?/c ?/r]` the compiler
+  knows the object is a list of those three, so a `set [?/a ?/b ?/c]` that
+  follows binds them directly, and a call passes them as three arguments
+  to a version of the word made for three. State threaded through a
+  parser this way costs no allocation.
 - **Several answers.** Any other word becomes a function to a lazy stream
   with the interpreter's fair interleaving. Its one-answer stretches are
   still plain code, and arms that cannot both match are grouped, so `|`
@@ -1603,10 +1620,16 @@ The compiler sorts words by how many answers a step can have:
   needs; so nothing is compiled approximately. Effect words, jobs and
   words that use kinds are interpreted as before and call compiled words.
 
-On the examples, recursive list words run about 50 to 100 times faster and
-`json.decode` about 30 times; a word that is all search (`sets.permutations`) only about
-1.5 times, since taking a set apart is still the interpreter's work. Open: solving arithmetic and set patterns directly when the
-known variables decide the answer, numbers and floats without boxes where
+`two --compile-report FILE…` lists each word as a function, a stream or
+interpreted, with the step that decided it.
+
+On the examples, recursive list words run about 50 to 150 times faster.
+Every word on `json.decode`'s path is a function: 60 records take 1.2 s
+interpreted and 0.01 s compiled, and a 620 KB document about a second. A
+word that is all search (`sets.permutations`) gains only about 2 times,
+since taking a set apart in every way is still the interpreter's work.
+Open: taking sets apart directly, arithmetic with several unknowns,
+numbers and floats without boxes where
 a width is known (§5.7 has the shapes), compiling effect words, and deep
 recursion (a compiled word uses the machine stack, and a step that runs
 forever inside straight code cannot be interleaved with its siblings as
