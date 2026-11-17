@@ -972,7 +972,7 @@ to the control directly after it:
 
 | Form | Answers |
 |---|---|
-| `all ( a \| b \| c )` | every answer of every arm: the default, so `all` is optional |
+| `all ( a \| b \| c )` | every answer of every arm. In a pure word that is what a control gives anyway, so `all` is optional there; in an effect word it is what lets a step have several answers (§5.6) |
 | `any ( a \| b \| c )` | the answers of one arm, chosen by the seed; if it has none, another arm is tried |
 | `one ( o )` | the first answer of `o` in seeded order, and no other |
 
@@ -1232,7 +1232,7 @@ it is called. A module may have both `.name` and `!name`.
 - **A step without effects** (a `get`, a `set`, a call to a pure word) is
   ordinary search, and must have **exactly one answer**. A step with several
   answers is an error that names the step, unless it is wrapped in
-  **`one ( … )`** (the first answer, in seeded order) or **`every ( … )`**
+  **`one ( … )`** (the first answer, in seeded order) or **`all ( … )`**
   (the rest of the effect word runs once for each answer, in order, as in
   Icon). So effects never depend on search order and never happen on a
   branch that later fails.
@@ -1470,7 +1470,7 @@ cat
 Handles travel in the object, so a read loop is an ordinary `{ }` word
 with fresh `?` variables on every iteration. `examples/` has `hello`,
 `cat`, `grep` (where `one ( … )` collapses a search with several answers
-before writing), `nl`, `trace` (`every`) and a JSON-RPC (MCP-style) server.
+before writing), `nl`, `trace` (`all`) and a JSON-RPC (MCP-style) server.
 
 ### 5.7 The analyzer
 
@@ -1491,7 +1491,7 @@ constrained first, dispatch on arms):
 | `exe std/io.read` followed by a match on `std/io:ok` only | the error answer is silently dropped |
 | operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
 | `get in(^(…))` of a set with an unbounded repetition | listing its members never finishes; the run stops with an error |
-| a `set` that can match in several ways inside an effect word, outside `one`/`every` | when it does, the run stops with an error |
+| a `set` that can match in several ways inside an effect word, outside `one`/`all` | when it does, the run stops with an error |
 | `die p` where `p` uses an unbound variable | the message cannot be built |
 
 Words written with `( )` run in their caller's scope, so the checks that

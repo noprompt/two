@@ -18,8 +18,8 @@ req std/os
          get ?/arg
          exe std/int.parse
          set ?/amount
-         (  every (  get ?/amount
-                     exe .three-coins )
+         (  all (  get ?/amount
+                   exe .three-coins )
             exe .show
             exe !say
          ;  get "no three coins make that\n"

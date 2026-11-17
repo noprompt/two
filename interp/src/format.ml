@@ -167,7 +167,7 @@ and ctl c =
   | Block a -> body "{" "}" a
   | One a -> prefix "one " (ctl a)
   | Any a -> prefix "any " (ctl a)
-  | Every a -> prefix "every " (ctl a)
+  | All a -> prefix "all " (ctl a)
   | Job a -> prefix "job " (ctl a)
   | Seq _ | Alt _ | Soft _ -> body "(" ")" c
 

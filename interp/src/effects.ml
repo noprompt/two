@@ -1460,7 +1460,7 @@ let analyze (prog : Resolve.program) =
     match c with
     | Set p -> pvars p
     | Syntax.Seq (a, b) | Alt (a, b) | Soft (a, b) -> writes seen a @ writes seen b
-    | Group c | One c | Any c | Every c -> writes seen c
+    | Group c | One c | Any c | All c -> writes seen c
     | Exe r when not (List.mem (word_key r) seen) -> (
         match SMap.find_opt (word_key r) prog.words with
         | Some (BInline c) -> writes (word_key r :: seen) c
@@ -1478,7 +1478,7 @@ let analyze (prog : Resolve.program) =
     | Die _ -> [] (* the run stops: no answers come out of here *)
     | Syntax.Seq (a, b) -> exec b (exec a sts)
     | Alt (a, b) | Soft (a, b) -> exec a sts @ exec b sts
-    | Group c | One c | Any c | Every c -> exec c sts
+    | Group c | One c | Any c | All c -> exec c sts
     | Job c ->
         (* the job runs apart; here the object becomes its handle *)
         ignore (exec c sts);

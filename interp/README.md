@@ -103,7 +103,7 @@ of threads (the steps each still has to do), so a loop that recurses once
 per character runs in constant stack; `cat` copies a million characters in
 about 20 seconds. A step without effects is ordinary search and must
 have exactly one answer (otherwise an error names the step), unless it is
-wrapped in `one` or `every`. `|` runs every arm, one after another in
+wrapped in `one` or `all`. `|` runs every arm, one after another in
 seeded order, and a failing arm contributes nothing. An unhandled failure
 ends the program with an error naming the last step that failed. The
 resolver rejects pure words that call effect words and effect words that

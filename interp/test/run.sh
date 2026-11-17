@@ -300,7 +300,7 @@ if [ "$(echo "$got" | wc -l)" -eq 2 ] && echo "$got" | grep -q '"code": -32700' 
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp errors: $got"; fi
 n=$(timeout 20 $TWOP --main trace!main | sort -u | wc -l)
 if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
-effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or every ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
+effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or all ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
 effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [std/io:ok]' '' --main effects!fails
 effect any-arm    $'b' '' --main effects!case
 got=$(timeout 20 $TWO test/pure-calls-effect.two --main pure-calls-effect.x 2>&1)

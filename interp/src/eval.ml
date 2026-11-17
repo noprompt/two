@@ -190,7 +190,7 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   | New _ -> raise (Runtime "new is not implemented yet (doc/two.md §11)")
   | Exe r when Resolve.is_effect r.name ->
       raise (Runtime ("a pure computation reached the effect word " ^ word_key r))
-  | Every a -> eval prog a w s key
+  | All a -> eval prog a w s key
   | Exe r ->
       Stream.delay (fun () ->
           match Resolve.SMap.find_opt (word_key r) prog.words with
@@ -235,17 +235,17 @@ and writes prog occs s key =
 (* Effect words (doc/two.md §5.6) run once, committed, one step after
    another, so each step's answers are a plain list. A step without effects
    is ordinary search, and must have exactly one answer unless it is wrapped
-   in one or every. | runs every arm (one after another, in seeded order); a
+   in one or all. | runs every arm (one after another, in seeded order); a
    failing arm contributes nothing. An empty list is failure, and the last
    step that failed is remembered for the error message. *)
 
 let last_failed : ctl option ref = ref None
 
 (* Whether a control must run step by step: it calls an effect word, or it
-   uses every, which hands each answer to the rest of the effect word. *)
+   uses all, which hands each answer to the rest of the effect word. *)
 let rec effectful = function
   | Exe r -> Resolve.is_effect r.name
-  | Every _ | Job _ -> true
+  | All _ | Job _ -> true
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> effectful a || effectful b
   | Group a | Block a | One a | Any a -> effectful a
   | _ -> false
@@ -309,7 +309,7 @@ let run prog c w s key =
                 (List.mapi (fun j (w', s') -> { t with frames = rest; w = w'; s = s'; key = child key 18 j }) answers)
             in
             match c with
-            | Every a when not (effectful a) ->
+            | All a when not (effectful a) ->
                 let out = ref [] in
                 Stream.iter (fun x -> out := x :: !out) (eval prog a t.w t.s key);
                 if !out = [] then fail c else continue_with (List.rev !out)
@@ -322,10 +322,10 @@ let run prog c w s key =
                 | _ ->
                     raise
                       (Runtime
-                         ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
+                         ("this step has several answers inside an effect word; choose with one ( … ) or all ( … ): "
                         ^ show c)))
             | Seq (a, b) -> step { t with frames = Do a :: Do b :: rest }
-            | Group a | Every a -> step { t with frames = Do a :: rest }
+            | Group a | All a -> step { t with frames = Do a :: rest }
             | Job a ->
                 (* the new job starts with this one's object and variables *)
                 let j = spawn a t.w t.s (child key 20 0) in

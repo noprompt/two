@@ -63,7 +63,7 @@ type ctl =
   | One of ctl                      (* one o: the first answer, by the seed *)
   | Any of ctl                      (* any ( a | b ): the answers of one arm *)
   | Job of ctl                      (* job o: run o as a new job; the object becomes its handle *)
-  | Every of ctl                    (* every o: all answers; in an effect word, the rest runs once per answer *)
+  | All of ctl                    (* all o: all answers; in an effect word, the rest runs once per answer *)
   | Comment of string               (* /// text: does nothing *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)

@@ -71,7 +71,7 @@ let rec syms = function
 let rec ctl_syms = function
   | Set p | Get p -> syms p
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> ctl_syms a @ ctl_syms b
-  | Group a | Block a | One a | Any a | Every a | Job a -> ctl_syms a
+  | Group a | Block a | One a | Any a | All a | Job a -> ctl_syms a
   | _ -> []
 
 (* Variables a control reads before binding them itself (in get, and in
@@ -82,7 +82,7 @@ let rec reads bound c =
   | Set p -> S.diff (needs p) (S.union bound (binds p))
   | Seq (a, b) -> S.union (reads bound a) (reads (S.union bound (after bound a)) b)
   | Alt (a, b) | Soft (a, b) -> S.union (reads bound a) (reads bound b)
-  | Group a | One a | Any a | Every a | Job a -> reads bound a
+  | Group a | One a | Any a | All a | Job a -> reads bound a
   | _ -> S.empty
 
 (* Variables definitely bound after a control (no warnings). *)
@@ -91,7 +91,7 @@ and after bound c =
   | Set p -> S.union bound (binds p)
   | Seq (a, b) -> after (after bound a) b
   | Alt (a, b) | Soft (a, b) -> S.inter (after bound a) (after bound b)
-  | Group a | One a | Any a | Every a -> after bound a
+  | Group a | One a | Any a | All a -> after bound a
   | _ -> bound
 
 let compound = function PVar _ | PNum _ | PSym _ | PStr _ | PType _ | PNil | PEmpty -> false | _ -> true
@@ -104,7 +104,7 @@ type ctx = {
   where : string;
   open_scope : bool;
   stack : string list;
-  effect : bool;  (* in an effect word, outside one/any/every: a step must have one answer *)
+  effect : bool;  (* in an effect word, outside one/any/all: a step must have one answer *)
 }
 
 (* Can matching p give several answers, given the bound variables? A
@@ -208,7 +208,7 @@ let rec ctl ctx bound c =
       pick_union ctx c p;
       if ctx.effect && several bound p then
         warn ctx c
-          "this set can match in several ways inside an effect word, which stops the program when it does: choose with one ( … ) or every ( … )";
+          "this set can match in several ways inside an effect word, which stops the program when it does: choose with one ( … ) or all ( … )";
       let b = binds p in
       let again = S.inter b bound in
       if compound p && S.cardinal again >= 2 then
@@ -244,7 +244,7 @@ let rec ctl ctx bound c =
   | Alt _ ->
       let results = List.map (ctl ctx bound) (arms c) in
       List.fold_left S.inter (List.hd results) (List.tl results)
-  | Any a | One a | Every a -> ctl { ctx with effect = false } bound a
+  | Any a | One a | All a -> ctl { ctx with effect = false } bound a
   | Job a ->
       (* a job has its own copy of the variables: what it binds stays there *)
       ignore (ctl ctx bound a);
@@ -266,13 +266,13 @@ let rec ctl ctx bound c =
 let rec calls k = function
   | Exe r -> word_key r = k
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> calls k a || calls k b
-  | Group a | One a | Any a | Every a -> calls k a
+  | Group a | One a | Any a | All a -> calls k a
   | _ -> false
 
 let rec sets = function
   | Set p -> binds p
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> S.union (sets a) (sets b)
-  | Group a | One a | Any a | Every a -> sets a
+  | Group a | One a | Any a | All a -> sets a
   | _ -> S.empty
 
 let word_name k = match String.rindex_opt k '.' with Some i -> String.sub k (i + 1) (String.length k - i - 1) | None -> k

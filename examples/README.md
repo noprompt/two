@@ -58,7 +58,7 @@ not inside any module.
 | `cat.two` | stdin → `cat.two --main !main` | copies stdin to stdout, character by character |
 | `grep.two` | stdin, `"apple"` → `grep.two --main !main` | writes the lines containing `apple`; a line containing it twice is written once (`one`) |
 | `nl.two` | `"some-file"` → `nl.two --main !main` | writes the file's lines numbered, or `nl: …` on stderr |
-| `trace.two` | `trace.two --main !main` | prints the 6 permutations of `{1 2 3}` (`every`) |
+| `trace.two` | `trace.two --main !main` | prints the 6 permutations of `{1 2 3}` (`all`) |
 | `mcp.two` | JSON-RPC lines on stdin → `mcp.two --main !main` | answers `initialize`, `tools/list` and `tools/call` (`add`); notifications get no reply |
 | `cli.two` | `cli.two --main !main -- greet ada` | a command-line program: reads its arguments (`std/os!args`), an environment variable (`home`), runs `tr` (`upper TEXT`, with `std/proc!run`), and exits with status 2 and a usage line for anything else |
 | `change.two` | `change.two --main !main -- 31` | a small tour: a declared set of coins, a search (`+` run backwards finds every three coins that make the amount), and an effect word that prints each answer |
