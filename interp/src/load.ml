@@ -7,6 +7,9 @@ open Syntax
 
 exception Error of string
 
+(* A compiled program carries its modules' text: module key -> source. *)
+let embedded : (string, string) Hashtbl.t = Hashtbl.create 8
+
 let read_file f =
   let ic = open_in_bin f in
   let s = really_input_string ic (in_channel_length ic) in
@@ -53,9 +56,15 @@ let project ~root ~files ~modules ~where : Resolve.source list =
   let rec load path file =
     let key = path_key path in
     if not (Hashtbl.mem loaded key) && not (builtin path) then begin
-      if not (Sys.file_exists file) then raise (Error ("no module " ^ key ^ ": " ^ file ^ " does not exist"));
+      let text =
+        match Hashtbl.find_opt embedded key with
+        | Some t -> t
+        | None ->
+            if not (Sys.file_exists file) then raise (Error ("no module " ^ key ^ ": " ^ file ^ " does not exist"));
+            read_file file
+      in
       where := file;
-      let decls = Parser.parse_program (read_file file) in
+      let decls = Parser.parse_program text in
       let reqs = List.filter_map (function DReq r -> Some r | _ -> None) decls in
       Hashtbl.add loaded key ();
       order := { Resolve.spath = path; reqs; decls } :: !order;

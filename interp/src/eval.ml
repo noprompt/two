@@ -116,8 +116,16 @@ let rule kind name = function
   | Some c -> c
   | None -> raise (Runtime ("kind " ^ kind ^ " has no " ^ name ^ " rule"))
 
+(* Pure words compiled to OCaml (Compile), by word key: a compiled program
+   registers them before it starts, and exe uses them instead of the
+   word's text. *)
+let compiled : (string, Obj.t -> Key.t -> Obj.t Stream.t) Hashtbl.t = Hashtbl.create 16
+let register k f = Hashtbl.replace compiled k f
+
 let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
+  | Exe r when Hashtbl.mem compiled (word_key r) ->
+      Stream.map (fun o -> (o, s)) ((Hashtbl.find compiled (word_key r)) w (child key 5 0))
   | Nop _ | Comment _ -> Stream.single (w, s)
   | Die p -> raise (Died (die_message p s))
   | Job _ -> raise (Runtime "job ( … ) starts a job, which only an effect word can do")

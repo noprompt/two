@@ -1,0 +1,101 @@
+(* What compiled words (Compile) call at run time. A word with at most
+   one answer is an OCaml function that returns it or raises [Fail]; a
+   word with several returns a stream. Anything the compiler does not
+   translate itself goes through the interpreter's own build and match,
+   so the meaning cannot drift. *)
+open Syntax
+
+module SMap = Build.SMap
+
+exception Fail
+
+let prog : Resolve.program ref = ref { Resolve.words = Resolve.SMap.empty; kinds = Resolve.SMap.empty }
+
+let pat (m : string) : pat = Marshal.from_string m 0
+let ctl (m : string) : ctl = Marshal.from_string m 0
+let name (m : string) : name_ref = Marshal.from_string m 0
+let obj (m : string) : Obj.t = Marshal.from_string m 0
+
+(* A pattern without variables, built once. *)
+let ground p = lazy (Build.build p SMap.empty)
+let const c = match Lazy.force c with Some v -> v | None -> raise Fail
+
+let sub l = List.fold_left (fun s (k, v) -> SMap.add k v s) SMap.empty l
+let build p l = match Build.build p (sub l) with Some v -> v | None -> raise Fail
+
+let var s k =
+  match SMap.find_opt k s with
+  | Some v -> v
+  | None -> raise (Eval.Runtime ("compiled code: a match left " ^ k ^ " without a value"))
+
+(* A get or set the compiler left to the interpreter. *)
+let leaf c w l key = Eval.eval !prog c w (sub l) key
+
+(* A word the compiler left to the interpreter. *)
+let interp r w key = Stream.map fst (Eval.eval !prog (Exe r) w SMap.empty key)
+
+let native k = (Builtins.find k).run
+
+let native1 run w =
+  match run w with [ x ] -> x | [] -> raise Fail | _ -> failwith "compiled code: a native word gave several answers"
+
+let die p l = raise (Eval.Died (Eval.die_message p (sub l)))
+
+let member set w = Obj.is_set set && Matcher.member set w
+
+let alt key fa fb =
+  let ka = Key.child key 3 0 and kb = Key.child key 3 1 in
+  if not (Key.bit key) then Stream.mplus (fa ka) (lazy (fb kb)) else Stream.mplus (fb kb) (lazy (fa ka))
+
+let fits v = if Build.fits_default v then Obj.Num v else raise Fail
+
+let op_pats : (op * int, pat) Hashtbl.t = Hashtbl.create 16
+
+(* An operator applied to objects: the common cases directly, the rest
+   through Build. *)
+let op o vs =
+  match (o, vs) with
+  | (Add | Cat), [ Obj.Num a; Obj.Num b ] -> fits (Z.add a b)
+  | Mul, [ Obj.Num a; Obj.Num b ] -> fits (Z.mul a b)
+  | Cat, [ Obj.List a; Obj.List b ] -> Obj.List (a @ b)
+  | _ ->
+      let n = List.length vs in
+      let p =
+        match Hashtbl.find_opt op_pats (o, n) with
+        | Some p -> p
+        | None ->
+            let p = POp (o, List.init n (fun i -> PVar ("#" ^ string_of_int i))) in
+            Hashtbl.replace op_pats (o, n) p;
+            p
+      in
+      build p (List.mapi (fun i v -> ("?#" ^ string_of_int i, v)) vs)
+
+(* The last n elements of a list, and what comes before them. *)
+let split_end n l =
+  let len = List.length l in
+  if len < n then raise Fail
+  else
+    let rec go i l acc = if i = 0 then (List.rev acc, l) else match l with x :: r -> go (i - 1) r (x :: acc) | [] -> raise Fail in
+    go (len - n) l []
+
+(* Does the text start with these characters at this position? The caller
+   has checked the length. *)
+let lit (s : Obj.str) off (a : int array) =
+  let n = Array.length a in
+  let rec go i = i = n || (Obj.str_get s (off + i) = a.(i) && go (i + 1)) in
+  go 0
+
+(* Is the character at this position in the set? *)
+let cls (s : Obj.str) off set = Obj.mem (Obj.char_obj (Obj.str_get s off)) set
+
+(* Every arm's answers, starting from an arm the seed picks. *)
+let alts key fs =
+  let n = List.length fs in
+  let start = Int64.to_int (Int64.shift_right_logical (Key.child key 6 n).Key.v0 8) mod n in
+  let order = List.init n (fun i -> (start + i) mod n) in
+  let rec go = function
+    | [] -> Stream.Nil
+    | [ i ] -> (List.nth fs i) (Key.child key 3 i)
+    | i :: rest -> Stream.mplus ((List.nth fs i) (Key.child key 3 i)) (lazy (go rest))
+  in
+  go order

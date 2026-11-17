@@ -1,0 +1,22 @@
+#!/bin/sh
+# twoc: compile a Two program to an executable.
+#
+#   twoc -o EXE FILE... [--main MODULE.WORD] [--root DIR]
+#
+# The executable takes the interpreter's options (--main, --input, --seed,
+# --first, -- ARG...) but no files: the program is inside it.
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+out=
+case "$1" in -o) out=$2; shift 2 ;; *) echo "usage: twoc -o EXE FILE... [--main MODULE.WORD] [--root DIR]" >&2; exit 2 ;; esac
+name=$(basename "$out" | tr -c 'a-zA-Z0-9_\n' '_')
+dir="$here/compiled/$name"
+mkdir -p "$dir"
+rm -rf "$dir"; mkdir -p "$dir"; (cd "$here" && dune build ./bin/main.exe 2>&1)
+"$here/_build/default/bin/main.exe" --compile "$@" > "$dir/main.ml"
+printf '(executable\n (name main)\n (libraries twolib))\n' > "$dir/dune"
+(cd "$here" && dune build "./compiled/$name/main.exe" 2>&1)
+cp "$here/_build/default/compiled/$name/main.exe" "$out"
+chmod u+w "$out"
+# a stale copy would break a later build of the interpreter
+rm -rf "$dir"

@@ -1569,6 +1569,49 @@ The effects already find real things: `.digits` accepts numbers down to −48
 (`?/a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;
 only `.encode`'s `set ?/n + 0` keeps negatives away from it.
 
+### 5.8 Compilation
+
+`twoc -o EXE FILE…` compiles a program to an executable (by way of OCaml).
+The promise is about answers, not their order:
+
+> A compiled program gives the answers the interpreter gives, each as many
+> times. For a given seed its own runs repeat exactly, but the order of
+> its answers is not the interpreter's.
+
+Committing to the order would tie every implementation to one evaluation
+strategy for nothing: a program that depends on the order is already wrong
+(§7.5). Duplicates are part of the meaning and are never merged; what the
+compiler shares is the work of finding them.
+
+The compiler sorts words by how many answers a step can have:
+
+- **At most one answer.** A word whose every step has at most one answer
+  becomes a plain function: variables are local variables, `set` is a
+  destructuring match, `get` is a constructor, failure is a jump. `a ; b`
+  and `one` keep this; so does `a | b` when the arms' leading `set`
+  patterns cannot both match (different symbols, lists of different
+  lengths, text that starts differently), since then the arms share one
+  answer between them. This is where the speed is: a decision tree, as in
+  any pattern-match compiler, but only where the meaning allows it.
+- **Several answers.** Any other word becomes a function to a lazy stream
+  with the interpreter's fair interleaving. Its one-answer stretches are
+  still plain code, and arms that cannot both match are grouped, so `|`
+  costs a choice only between groups that really overlap.
+- **Left to the interpreter.** A `get` or `set` the compiler does not
+  translate (arithmetic to be solved, sets taken apart, `many`, bytes) is
+  handed to the interpreter's own build and match, with the variables it
+  needs; so nothing is compiled approximately. Effect words, jobs and
+  words that use kinds are interpreted as before and call compiled words.
+
+On the examples, recursive list words run about 50 to 100 times faster and
+`json.decode` about 30 times; a word that is all search (`sets.permutations`) only about
+1.5 times, since taking a set apart is still the interpreter's work. Open: solving arithmetic and set patterns directly when the
+known variables decide the answer, numbers and floats without boxes where
+a width is known (§5.7 has the shapes), compiling effect words, and deep
+recursion (a compiled word uses the machine stack, and a step that runs
+forever inside straight code cannot be interleaved with its siblings as
+§7.2 asks).
+
 ---
 
 ## 6. Reference semantics: answers

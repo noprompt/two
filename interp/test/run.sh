@@ -649,14 +649,22 @@ rm -f "$COVER"
 # any are left out: choosing by the seed is their point (tested above).
 grep -o '^  \.[a-z0-9-]*' ../examples/patterns.two | sed 's/^  \./patterns./; s/$/ []/' >> "$SEEDS"
 cat test/cover.txt >> "$SEEDS"
-diffs=""
+# compiled programs (doc/two.md §5.8) give the same multiset too
+CEX=$(mktemp -u); CT=$(mktemp -u)
+./twoc -o "$CEX" --root ../examples ../examples/*.two > /dev/null 2>&1
+./twoc -o "$CT" --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two > /dev/null 2>&1
+diffs=""; cdiffs=""
 while IFS= read -r line; do
   w=${line%% *}; i=${line#* }
   case "$w" in patterns.one|patterns.one-pick|patterns.any|patterns.any-fallback) continue;; esac
+  mod=${w%%[.!]*}; if [ -f "test/$mod.two" ]; then cbin=$CT; else cbin=$CEX; fi
+  cgot=$(o=$(timeout 10 "$cbin" --main "$w" --input "$i" 2>/dev/null) && echo "$o" | sort | md5sum || echo error)
   # a run that stops with an error means "error" (doc/two.md §6): which
   # answers came out before it, and which error, may depend on the seed
   outcome() { local o; o=$(timeout 10 $TWOP --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
   base=$(outcome)
+  [ "$cgot" != "$base" ] && cdiffs="$cdiffs
+  $w $i"
   for opt in "--seed 1" "--seed 2" "--seed 3" "--seed 12345" "--no-index"; do
     got=$(outcome $opt)
     [ "$got" != "$base" ] && diffs="$diffs
@@ -665,6 +673,15 @@ while IFS= read -r line; do
 done < "$SEEDS"
 rm -f "$SEEDS"
 if [ -z "$diffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL the seed changed the answers of:$diffs"; fi
+if [ -x "$CEX" ] && [ -x "$CT" ] && [ -z "$cdiffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled and interpreted answers differ for:$cdiffs"; fi
+# a compiled program runs its effect words, and takes its arguments
+got=$("$CEX" --main 'change!main' -- 31 | sort | tr '\n' ' ')
+want=$($TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
+if [ -n "$got" ] && [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled change: $got"; fi
+# words with one answer per step are compiled to plain functions
+ml=$($TWO --compile --root ../examples ../examples/lists.two ../examples/json.two)
+if echo "$ml" | grep -q 'Eval.register "lists.length" (fun' && echo "$ml" | grep -q 'Eval.register "json.ws" (fun'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lists.length or json.ws was not compiled to a function"; fi
+rm -f "$CEX" "$CT"
 effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED
