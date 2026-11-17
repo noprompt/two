@@ -168,6 +168,7 @@ and ctl c =
   | One a -> prefix "one " (ctl a)
   | Any a -> prefix "any " (ctl a)
   | Every a -> prefix "every " (ctl a)
+  | Job a -> prefix "job " (ctl a)
   | Seq _ | Alt _ | Soft _ -> body "(" ")" c
 
 and word n = if String.length n > 0 && n.[0] = '!' then n else "." ^ n

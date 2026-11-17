@@ -597,16 +597,32 @@ os_check net-echo    'HÉLLO OVER TCP' 0 $TWO $E --main '!send' -- "$PORT" "hél
 os_check net-again   'SECOND CONNECTION' 0 $TWO $E --main '!send' -- "$PORT" "second connection"
 got=$(python3 -c "
 import socket, sys
-s = socket.create_connection(('127.0.0.1', int(sys.argv[1])))
-f = s.makefile('rw', encoding='utf-8')
-for line in ['from python', 'two lines']:
-    f.write(line + '\n'); f.flush(); print(f.readline().strip())
+port = int(sys.argv[1])
+# three connections open at once, used out of order: each is its own job
+conns = [socket.create_connection(('127.0.0.1', port)) for _ in range(3)]
+files = [c.makefile('rw', encoding='utf-8') for c in conns]
+for i in (2, 0, 1, 0, 2):
+    files[i].write('from %d\n' % i); files[i].flush(); print(files[i].readline().strip())
 " "$PORT" 2>&1 | tr '\n' ' ')
-if [ "$got" == "FROM PYTHON TWO LINES " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL net python client: $got"; fi
+if [ "$got" == "FROM 2 FROM 0 FROM 1 FROM 0 FROM 2 " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL net concurrent connections: $got"; fi
 os_check net-quit    'QUIT' 0 $TWO $E --main '!send' -- "$PORT" quit
 wait
 os_check net-refused 'cannot connect: Connection refused' 1 $TWO $E --main '!send' -- "$PORT" "nobody home"
 rm -f "$srv"
+
+# jobs: mailboxes, endings, overlapping waits, deadlock, and the seeded scheduler
+J=test/jobs.two
+os_check job-mail    $'[jobs:result 144]\n[jobs:result 25]\n[std/job:ok jobs:stopped]\njobs:noise' 0 $TWO $J --main '!main'
+os_check job-endings $'[std/job:died "out of ideas"]\n[std/job:failed "get 1  set 2"]\n[1 2]\n[std/job:ok [1 2]]' 0 $TWO $J --main '!endings'
+os_check job-naps    'jobs:overlapped' 0 $TWO $J --main '!naps'
+os_check job-stuck   'runtime error: every job is waiting for a message or for another job, so none can go on (a deadlock)' 1 $TWO $J --main '!stuck'
+os_check job-copies  $'2\n[std/job:ok 2]\n1' 0 $TWO $J --main '!copies'
+orders=$(for sd in 0 1 2 3 4 5 6 7 8 9 10 11; do $TWO $J --main '!race' --seed $sd | tr '\n' ' '; echo; done | sort -u | wc -l)
+if [ "$orders" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job schedules: only $orders distinct orders in 12 seeds"; fi
+a=$($TWO $J --main '!race' --seed 3 | tr '\n' ' '); b=$($TWO $J --main '!race' --seed 3 | tr '\n' ' ')
+if [ "$a" == "$b" ] && [ "$(echo $a | tr ' ' '\n' | sort | tr '\n' ' ')" == "1> 2> 3> <job <job <job jobs:done " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job schedule not reproducible: $a / $b"; fi
+got=$($TWO test/job-in-pure.two --main .x 2>&1)
+if [ "$got" == "error: the pure word job-in-pure.x calls the effect word job (starting a job is an effect); make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job in a pure word: $got"; fi
 
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"

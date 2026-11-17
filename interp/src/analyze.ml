@@ -71,7 +71,7 @@ let rec syms = function
 let rec ctl_syms = function
   | Set p | Get p -> syms p
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> ctl_syms a @ ctl_syms b
-  | Group a | Block a | One a | Any a | Every a -> ctl_syms a
+  | Group a | Block a | One a | Any a | Every a | Job a -> ctl_syms a
   | _ -> []
 
 (* Variables a control reads before binding them itself (in get, and in
@@ -82,7 +82,7 @@ let rec reads bound c =
   | Set p -> S.diff (needs p) (S.union bound (binds p))
   | Seq (a, b) -> S.union (reads bound a) (reads (S.union bound (after bound a)) b)
   | Alt (a, b) | Soft (a, b) -> S.union (reads bound a) (reads bound b)
-  | Group a | One a | Any a | Every a -> reads bound a
+  | Group a | One a | Any a | Every a | Job a -> reads bound a
   | _ -> S.empty
 
 (* Variables definitely bound after a control (no warnings). *)
@@ -245,6 +245,10 @@ let rec ctl ctx bound c =
       let results = List.map (ctl ctx bound) (arms c) in
       List.fold_left S.inter (List.hd results) (List.tl results)
   | Any a | One a | Every a -> ctl { ctx with effect = false } bound a
+  | Job a ->
+      (* a job has its own copy of the variables: what it binds stays there *)
+      ignore (ctl ctx bound a);
+      bound
   | Group a -> ctl ctx bound a
   | Block a -> ignore (ctl ctx S.empty a); bound
   | New p -> S.union bound (binds p)

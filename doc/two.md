@@ -940,6 +940,7 @@ o ∈ Op  ::=  get p          replace the object with σ(p)
           |  { o }          block: o runs in a fresh scope (§5.2)
           |  exe f          call the word f, which must be a literal name (§5.4)
           |  all o | any o | one o     quantifiers (below)
+          |  job o          run o as a new job; the object becomes its handle (§5.6)
 ```
 
 `|` and `;` are associative, and so is sequencing. `;` is deterministic: the
@@ -1358,9 +1359,61 @@ are `[std/net:error why]`:
 | `std/net!accept` | a listener, or `[listener encoding]` | `[std/net:ok handle peer]`: waits for the next connection; `peer` is its address as text |
 
 `std/io!close` closes connections and listeners. Output to a connection is
-buffered, so `std/io!flush` it before waiting for a reply. A program
-handles one connection at a time; serving several at once needs concurrent
-effects, which are open (§11). `examples/echo.two` is a server and client.
+buffered, so `std/io!flush` it before waiting for a reply.
+`examples/echo.two` is a server, with a job for each connection, and its
+client.
+
+**Jobs.** `job o` runs the control `o` as a new job and goes on at once; the
+object becomes the new job's handle. `job ( exe !worker )` is the usual
+form. A job starts with a copy of the current object and variables, and
+shares nothing afterwards: objects are immutable and variables belong to
+their job, so jobs affect each other only through messages and the world.
+`job` is an effect, so only effect words use it.
+
+Every job has a mailbox. The words of `std/job`:
+
+| Word | Object in | Answers |
+|---|---|---|
+| `std/job!self` | anything | this job's handle |
+| `std/job!send` | `[job message]` | the same, at once; the message joins the job's mailbox (and is dropped if the job has finished) |
+| `std/job!take` | a set | the oldest message in this job's mailbox that belongs to the set, waiting for one if need be; other messages stay |
+| `std/job!wait` | a job | waits for it to finish: `[std/job:ok object]` with its final object, `[std/job:died message]` if it stopped with an error, or `[std/job:failed step]` if it failed |
+
+`std/job^job` is the set of all job handles. Because `!take` takes a set, a
+protocol is a declared set, and receiving is selective by membership:
+
+```
+^request [in({:square :stop}) in(^u64) in(std/job^job)]
+^reply   [:result in(^u64)]
+
+!worker
+{  get ^request
+   exe std/job!take
+   (  set [:square ?/x ?/from]
+      get [?/from [:result ?/x * ?/x]]
+      exe std/job!send
+      exe !worker
+   |  set [:stop ?/x ?/from] ) }
+```
+
+- **Errors stay in their job.** `die`, and the interpreter's own errors,
+  end the job they happen in; whoever waits for it gets
+  `[std/job:died message]` as data, so a supervisor is a word that waits
+  and starts the job again. In the first job they end the program, as
+  before.
+- **Jobs take turns.** One job runs until a word would wait
+  (`std/job!take`, `!wait`, `std/io!read`, `!read-bytes`, `std/net!accept`,
+  `std/time!sleep`) or it finishes; pure matching is never interrupted.
+  Writing, connecting and `std/proc!run` still hold everything up while
+  they wait.
+- **The seed picks whose turn it is**, among the jobs that can go on. The
+  same seed and the same input from the world give the same interleaving,
+  so a run can be repeated, and different seeds try different
+  interleavings. What the seed cannot fix is the world's timing: which
+  connection has data first.
+- **The program ends when its first job does**; jobs still running stop
+  there. If every job is waiting for a message or for another job, none
+  can ever go on, and that is an error (a deadlock).
 
 **Text and integers: `std/text` and `std/int`.** These are pure words, not
 effects. Everything in them can be written with patterns
@@ -2004,10 +2057,13 @@ giving 8. The total is 56.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, `^iₙ` and `^(…)`.
-- **Concurrent effects.** Effect words run one after another, so a server
-  (`std/net`) handles one connection at a time and nothing can wait on two
-  things at once. Timeouts on reads and connections are missing for the
-  same reason. TLS and HTTP are not there yet either.
+- **More concurrency.** Jobs (§5.6) take turns on one core. Open: waiting
+  with a time limit (a `!take` or a read that gives up), which also gives
+  timeouts on connections; waiting on several things at once other than
+  through messages; a block that waits for the jobs it started; and using
+  several cores, which pure search could do without changing what a
+  program means, since answers have no order to keep. TLS and HTTP are not
+  there yet either.
 - **Effects, still open** (effect words and `std/io` are in §5.6):
   - **Concurrency.** `|` in an effect word should run its arms
     concurrently, with the seed as the scheduler, so a given seed always

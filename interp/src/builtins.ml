@@ -29,17 +29,47 @@ let encodings =
 
 let enc_name e = fst (List.find (fun (_, e') -> e = e') encodings)
 
+(* Input is buffered here, not by an OCaml channel, so that a job can ask
+   whether a read would wait (ready) before it reads. *)
+type reader = { rfd : Unix.file_descr; rbuf : Bytes.t; mutable rpos : int; mutable rlen : int }
+
+let reader fd = { rfd = fd; rbuf = Bytes.create 65536; rpos = 0; rlen = 0 }
+
+(* The next byte, as a character; End_of_file at the end. *)
+let rchar r =
+  if r.rpos >= r.rlen then begin
+    let rec read () =
+      try Unix.read r.rfd r.rbuf 0 (Bytes.length r.rbuf) with
+      | Unix.Unix_error (Unix.EINTR, _, _) -> read ()
+      | Unix.Unix_error (c, _, _) -> raise (Sys_error (Unix.error_message c))
+    in
+    let n = read () in
+    if n = 0 then raise End_of_file;
+    r.rpos <- 0;
+    r.rlen <- n
+  end;
+  let c = Bytes.get r.rbuf r.rpos in
+  r.rpos <- r.rpos + 1;
+  c
+
+(* Can a byte (or the end) be read without waiting? *)
+let ready r = r.rpos < r.rlen || (match Unix.select [ r.rfd ] [] [] 0.0 with [], _, _ -> false | _ -> true)
+
+let open_reader path =
+  try reader (Unix.openfile path [ Unix.O_RDONLY ] 0)
+  with Unix.Unix_error (c, _, _) -> raise (Sys_error (path ^ ": " ^ Unix.error_message c))
+
 (* A stream behind one or more handles. Push back belongs to the stream, so
    every handle to it sees the same characters. *)
 type stream = {
-  input : in_channel option;
+  input : reader option;
   output : out_channel option;
   process : bool;          (* a process stream: closing a handle never closes it *)
   back : int list ref;     (* pushed-back code points *)
   enc : encoding;
 }
 
-let stdin_stream = { input = Some stdin; output = None; process = true; back = ref []; enc = Utf8 }
+let stdin_stream = { input = Some (reader Unix.stdin); output = None; process = true; back = ref []; enc = Utf8 }
 let stdout_stream = { input = None; output = Some stdout; process = true; back = ref []; enc = Utf8 }
 let stderr_stream = { input = None; output = Some stderr; process = true; back = ref []; enc = Utf8 }
 
@@ -62,9 +92,9 @@ let stream_of = function
   | _ -> None
 
 let read_char ic =
-  let b0 = Char.code (input_char ic) in
+  let b0 = Char.code (rchar ic) in
   let cont () =
-    let b = Char.code (input_char ic) in
+    let b = Char.code (rchar ic) in
     if b land 0xC0 <> 0x80 then raise Obj.Bad_utf8 else b land 0x3F
   in
   if b0 < 0x80 then b0
@@ -84,15 +114,15 @@ let read_char ic =
 let decode enc ic =
   match enc with
   | Utf8 -> ( try read_char ic with Obj.Bad_utf8 -> raise (Bad_input "the input is not valid UTF-8"))
-  | Latin1 | Raw -> Char.code (input_char ic)
+  | Latin1 | Raw -> Char.code (rchar ic)
   | Ascii ->
-      let b = Char.code (input_char ic) in
+      let b = Char.code (rchar ic) in
       if b > 127 then raise (Bad_input "the input is not ASCII") else b
   | Utf16le | Utf16be ->
       let bad () = raise (Bad_input "the input is not valid UTF-16") in
       let unit first =
-        let a = try Char.code (input_char ic) with End_of_file when not first -> bad () in
-        let b = try Char.code (input_char ic) with End_of_file -> bad () in
+        let a = try Char.code (rchar ic) with End_of_file when not first -> bad () in
+        let b = try Char.code (rchar ic) with End_of_file -> bad () in
         if enc = Utf16le then a lor (b lsl 8) else (a lsl 8) lor b
       in
       let u = unit true in
@@ -142,13 +172,31 @@ let open_ ?(enc = Utf8) mode name =
       | Obj.Sym "std/io:write", Obj.Sym "std/io:stdout" -> [ ok (make { stdout_stream with enc }) ]
       | Obj.Sym "std/io:write", Obj.Sym "std/io:stderr" -> [ ok (make { stderr_stream with enc }) ]
       | Obj.Sym "std/io:read", Obj.Str path ->
-          [ ok (make { input = Some (open_in_bin (Obj.utf8_encode path)); output = None; process = false; back = ref []; enc }) ]
+          [ ok (make { input = Some (open_reader (Obj.utf8_encode path)); output = None; process = false; back = ref []; enc }) ]
       | Obj.Sym "std/io:write", Obj.Str path ->
           [ ok (make { input = None; output = Some (open_out_bin (Obj.utf8_encode path)); process = false; back = ref []; enc }) ]
       | Obj.Sym "std/io:append", Obj.Str path ->
           let oc = open_out_gen [ Open_wronly; Open_creat; Open_append; Open_binary ] 0o644 (Obj.utf8_encode path) in
           [ ok (make { input = None; output = Some oc; process = false; back = ref []; enc }) ]
       | _ -> [ error "!open expects [mode name] or [mode name encoding], with mode std/io:read, std/io:write or std/io:append" ])
+
+(* ---- jobs (doc/two.md §5.6) ----
+
+   A word that would wait raises Wait, having done nothing; the scheduler
+   in Eval runs other jobs and calls the word again when it can go on. With
+   one job there is nobody to run meanwhile, so words simply wait. *)
+type wait = Until_readable of Unix.file_descr | Until_time of float | Until_message | Until_job of int
+
+exception Wait of wait
+
+let current_job = ref 0
+let many_jobs = ref false
+let mailboxes : (int, Obj.t list ref) Hashtbl.t = Hashtbl.create 8   (* oldest message first *)
+let mail_version = ref 0
+let finished : (int, Obj.t) Hashtbl.t = Hashtbl.create 8             (* what std/job!wait answers *)
+let sleeping : (int, float) Hashtbl.t = Hashtbl.create 8
+
+let wait_readable (r : reader) = if !many_jobs && not (ready r) then raise (Wait (Until_readable r.rfd))
 
 let native name run = { path = [ "std"; "io" ]; name; run }
 
@@ -167,6 +215,7 @@ let all =
         match stream_of h with
         | Some ({ back = { contents = c :: rest }; enc; _ } as s) -> s.back := rest; [ ok (unit_obj enc c) ]
         | Some { input = Some ic; enc; _ } -> (
+            wait_readable ic;
             try [ ok (unit_obj enc (decode enc ic)) ] with
             | End_of_file -> [ at_end ]
             | Bad_input why -> [ error why ]
@@ -204,6 +253,7 @@ let all =
           match stream_of h with
           | Some ({ input = Some ic; enc = Raw; _ } as s) -> (
               let want = Z.to_int k in
+              if !(s.back) = [] then wait_readable ic;
               let b = Buffer.create (min want 65536) in
               (* pushed-back bytes come first *)
               while Buffer.length b < want && !(s.back) <> [] do
@@ -211,7 +261,11 @@ let all =
                 s.back := List.tl !(s.back)
               done;
               try
-                (try Buffer.add_channel b ic (want - Buffer.length b) with End_of_file -> ());
+                (try
+                   while Buffer.length b < want do
+                     Buffer.add_char b (rchar ic)
+                   done
+                 with End_of_file -> ());
                 if Buffer.length b = 0 then [ at_end ] else [ ok (Obj.bytes_of_string (Buffer.contents b)) ]
               with Sys_error m -> [ error m ])
           | Some _ -> [ error "!read-bytes expects a handle opened for reading with std/io:bytes" ]
@@ -230,7 +284,7 @@ let all =
                 if not s.process then (
                   (* a socket's two channels share a descriptor: the second close is harmless *)
                   (match s.output with Some oc -> close_out oc | None -> ());
-                  match s.input with Some ic -> close_in_noerr ic | None -> ());
+                  match s.input with Some ic -> (try Unix.close ic.rfd with Unix.Unix_error _ -> ()) | None -> ());
                 Hashtbl.remove handles n;
                 [ ok0 ])
         | Obj.Handle n, None when Hashtbl.mem listeners n ->
@@ -753,7 +807,21 @@ let time_words =
     {
       path = [ "std"; "time" ];
       name = "!sleep";
-      run = (function Obj.Num z as o when Z.sign z >= 0 && Z.fits_int z -> Unix.sleepf (float_of_int (Z.to_int z) /. 1000.); [ o ] | _ -> []);
+      run =
+        (function
+        | Obj.Num z as o when Z.sign z >= 0 && Z.fits_int z -> (
+            let secs = float_of_int (Z.to_int z) /. 1000. in
+            if not !many_jobs then (Unix.sleepf secs; [ o ])
+            else
+              (* other jobs run meanwhile: wait until the time has come *)
+              match Hashtbl.find_opt sleeping !current_job with
+              | Some t when Unix.gettimeofday () >= t -> Hashtbl.remove sleeping !current_job; [ o ]
+              | Some t -> raise (Wait (Until_time t))
+              | None ->
+                  let t = Unix.gettimeofday () +. secs in
+                  Hashtbl.replace sleeping !current_job t;
+                  raise (Wait (Until_time t)))
+        | _ -> []);
     };
     pure "date" (function
       | Obj.Num z -> Option.map (fun ms -> let y, mo, d, h, mi, s, f = fields ms in Obj.List [ n y; n mo; n d; n h; n mi; n s; n f ]) (int z)
@@ -870,7 +938,7 @@ let net_words =
   in
   let stream fd enc =
     no_sigpipe ();
-    make { input = Some (Unix.in_channel_of_descr fd); output = Some (Unix.out_channel_of_descr fd); process = false; back = ref []; enc }
+    make { input = Some (reader fd); output = Some (Unix.out_channel_of_descr fd); process = false; back = ref []; enc }
   in
   let show_addr = function
     | Unix.ADDR_INET (a, p) -> Unix.string_of_inet_addr a ^ ":" ^ string_of_int p
@@ -920,13 +988,47 @@ let net_words =
         let h, rest = match o with Obj.List (h :: rest) -> (h, rest) | h -> (h, []) in
         match (h, enc_of rest) with
         | Obj.Handle n, Some enc when Hashtbl.mem listeners n ->
+            let lfd = Hashtbl.find listeners n in
+            if !many_jobs && (match Unix.select [ lfd ] [] [] 0.0 with [], _, _ -> true | _ -> false) then raise (Wait (Until_readable lfd));
             guard (fun () ->
                 flush_all ();
-                let fd, peer = Unix.accept (Hashtbl.find listeners n) in
+                let fd, peer = Unix.accept lfd in
                 ok [ stream fd enc; text (show_addr peer) ])
         | _ -> err "!accept expects a listener, or [listener encoding]");
   ]
 
-let all = all @ net_words @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words @ bytes_words @ bits_words
+(* The std/job module: a job's mailbox, and waiting for a job to finish. *)
+let job_words =
+  let word name run = { path = [ "std"; "job" ]; name; run } in
+  [
+    word "!self" (fun _ -> [ Obj.Job !current_job ]);
+    word "!send" (function
+      | Obj.List [ Obj.Job j; msg ] as o ->
+          (* a message to a job that has finished is dropped *)
+          (match Hashtbl.find_opt mailboxes j with
+           | Some box when not (Hashtbl.mem finished j) -> box := !box @ [ msg ]; incr mail_version
+           | _ -> ());
+          [ o ]
+      | _ -> []);
+    word "!take" (fun set ->
+        if not (Obj.is_set set) then []
+        else
+          let box = match Hashtbl.find_opt mailboxes !current_job with Some b -> b | None -> ref [] in
+          let rec first seen = function
+            | [] -> None
+            | m :: rest -> if Obj.mem m set then Some (m, List.rev_append seen rest) else first (m :: seen) rest
+          in
+          match first [] !box with
+          | Some (m, others) -> box := others; [ m ]
+          | None -> raise (Wait Until_message));
+    word "!wait" (function
+      | Obj.Job j -> (
+          match Hashtbl.find_opt finished j with
+          | Some r -> [ r ]
+          | None -> if j = !current_job then [] else raise (Wait (Until_job j)))
+      | _ -> []);
+  ]
+
+let all = all @ net_words @ job_words @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words @ bytes_words @ bits_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

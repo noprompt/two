@@ -13,6 +13,7 @@ type t =
   | Vec of t array       (* <x₁ … xₙ>: a vector of fixed size *)
   | Float of float       (* a float: a value, with one NaN; equal by bits, ordered by totalOrder (Fl) *)
   | Bytes of bstr        (* a sequence of bytes: x"89504e47" *)
+  | Job of int           (* a job's handle: made only by job ( … ) and std/job!self *)
   | Floats of string     (* ^f16, ^f32, ^f64: every value of a format too large to list *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
@@ -53,7 +54,7 @@ exception Conflict
 let small_limit = Z.of_int 4096
 
 let rank = function
-  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _ -> 5 | Handle _ -> 6 | Vec _ -> 7 | Float _ -> 8 | Bytes _ -> 9
+  | Num _ -> 0 | Sym _ -> 1 | Str _ -> 2 | List _ -> 3 | Entry _ -> 4 | Set _ | Range _ | Chars _ | Named _ | Union _ | Lang _ | Floats _ -> 5 | Handle _ -> 6 | Vec _ -> 7 | Float _ -> 8 | Bytes _ -> 9 | Job _ -> 10
 
 let str_of_array a = { cps = a; off = 0; len = Array.length a }
 let str_sub v i n = { v with off = v.off + i; len = n }
@@ -117,6 +118,7 @@ let rec compare a b =
   | List xs, List ys -> compare_list xs ys
   | Vec xs, Vec ys -> compare_array xs ys
   | Float x, Float y -> Fl.compare x y
+  | Job x, Job y -> Stdlib.compare x y
   | Bytes x, Bytes y -> String.compare (String.sub x.buf x.boff x.blen) (String.sub y.buf y.boff y.blen)
   | Floats x, Floats y -> String.compare x y
   | Entry (k1, v1), Entry (k2, v2) ->
@@ -316,6 +318,7 @@ let builtin_set key =
   | None -> (
       match List.assoc_opt key builtin_intervals with
       | Some ivs -> let v = chars ivs in Hashtbl.add builtin_cache key v; Some v
+      | None when key = "std/job^job" -> Some (Named key) (* every job handle *)
       | None when key = "std/bytes^byte" ->
           (* every one-byte bytes object *)
           let v = Set (Array.init 256 (fun i -> bytes_of_string (String.make 1 (Char.chr i)))) in
@@ -323,7 +326,7 @@ let builtin_set key =
           Some v
       | None -> None)
 
-let builtin_set_modules = [ [ "std"; "ascii" ]; [ "std"; "latin1" ]; [ "std"; "unicode" ]; [ "std"; "bytes" ] ]
+let builtin_set_modules = [ [ "std"; "ascii" ]; [ "std"; "latin1" ]; [ "std"; "unicode" ]; [ "std"; "bytes" ]; [ "std"; "job" ] ]
 
 (* Regular languages (doc/two.md §3.4): smart constructors keep terms
    small, and membership is decided by Brzozowski derivatives. *)
@@ -397,6 +400,7 @@ let rec mem x s =
   | Range (lo, hi, ex), Num v ->
       Z.leq lo v && Z.leq v hi && not (List.exists (Z.equal v) ex)
   | Chars ivs, _ -> ( match code_of x with Some c -> chars_mem c ivs | None -> false)
+  | Named "std/job^job", _ -> ( match x with Job _ -> true | _ -> false)
   | Named k, _ -> !named_mem k x
   | Union ps, _ -> List.exists (mem x) ps
   | Floats n, Float v -> Fl.representable (Option.get (Fl.find n)) v
@@ -542,6 +546,7 @@ let rec to_string = function
   | Entry (k, v) -> "(" ^ to_string k ^ " " ^ to_string v ^ ")"
   | Vec xs -> "<" ^ String.concat " " (List.map to_string (Array.to_list xs)) ^ ">"
   | Float x -> Fl.to_string x
+  | Job n -> "<job " ^ string_of_int n ^ ">"
   | Bytes b -> "x\"" ^ String.concat "" (List.init b.blen (fun i -> Printf.sprintf "%02x" (Char.code b.buf.[b.boff + i]))) ^ "\""
   | Floats n -> "^" ^ n
   | Set xs when Array.length xs > 200 && (match xs.(0) with Float _ -> true | _ -> false)

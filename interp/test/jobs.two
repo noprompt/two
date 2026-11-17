@@ -1,0 +1,126 @@
+req std/io
+req std/job
+req std/time
+
+/// what a worker understands, and what it answers
+^request [in({:square :stop}) in(^u64) in(std/job^job)]
+
+^reply [:result in(^u64)]
+
+/// asks a worker for two squares, out of order with other mail
+!main
+{  job ( exe !worker )
+   set ?/worker
+   exe std/job!self
+   set ?/me
+   get [?/me :noise]
+   exe std/job!send
+   get [?/worker [:square 12 ?/me]]
+   exe std/job!send
+   get ^reply
+   exe std/job!take
+   exe std/io!print
+   get [?/worker [:square 5 ?/me]]
+   exe std/job!send
+   get ^reply
+   exe std/job!take
+   exe std/io!print
+   get [?/worker [:stop 0 ?/me]]
+   exe std/job!send
+   get ?/worker
+   exe std/job!wait
+   exe std/io!print
+   get {:noise}
+   exe std/job!take
+   exe std/io!print }
+
+!worker
+{  get ^request
+   exe std/job!take
+   (  set [:square ?/x ?/from]
+      get [?/from [:result (?/x * ?/x)]]
+      exe std/job!send
+      exe !worker
+   |  set [:stop ?/x ?/from]
+      get :stopped ) }
+
+/// a job that dies, one that fails, and one that finishes
+!endings
+{  job ( die "out of ideas" )
+   exe std/job!wait
+   exe std/io!print
+   job (  get 1
+          set 2
+          exe std/io!print )
+   exe std/job!wait
+   exe std/io!print
+   job (  get [1 2]
+          exe std/io!print )
+   exe std/job!wait
+   exe std/io!print }
+
+/// three jobs print; the seed decides the order
+!race
+{  job ( exe !say-after-pause )
+   set ?/a
+   job ( exe !say-after-pause )
+   set ?/b
+   job ( exe !say-after-pause )
+   set ?/c
+   get ?/a
+   exe std/job!wait
+   get ?/b
+   exe std/job!wait
+   get ?/c
+   exe std/job!wait
+   get :done
+   exe std/io!print }
+
+!say-after-pause
+{  exe std/job!self
+   exe std/io!print }
+
+/// sleeping jobs overlap: three 100 ms sleeps take about 100 ms
+!naps
+{  exe std/time!now
+   set ?/start
+   job ( exe !nap )
+   set ?/a
+   job ( exe !nap )
+   set ?/b
+   job ( exe !nap )
+   set ?/c
+   get ?/a
+   exe std/job!wait
+   get ?/b
+   exe std/job!wait
+   get ?/c
+   exe std/job!wait
+   exe std/time!now
+   set ?/start + ?/took
+   get max(?/took 250)
+   set 250
+   get :overlapped
+   exe std/io!print }
+
+!nap
+{  get 100
+   exe std/time!sleep }
+
+/// waiting for mail that can never come
+!stuck
+{  get ^reply
+   exe std/job!take }
+
+/// a job's variables are its own
+!copies
+{  get 1
+   set ?/x
+   job (  get ?/x + 1
+          set ?/y
+          get ?/y
+          exe std/io!print )
+   exe std/job!wait
+   exe std/io!print
+   get ?/x
+   exe std/io!print }

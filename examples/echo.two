@@ -31,12 +31,20 @@ req std/text
       get 1
       exe std/os!exit ) }
 
-/// a listener → serves connections for ever; a line "quit" stops the server
+/// a listener → serves connections for ever, each in its own job
 !accept-all
 {  set ?/listener
    get ?/listener
    exe std/net!accept
    set [std/net:ok ?/conn ?/peer]
+   job (  get ?/conn
+          exe !serve-one )
+   get ?/listener
+   exe !accept-all }
+
+/// a connection → echoes until it closes; a line "quit" stops the whole server
+!serve-one
+{  set ?/conn
    get ?/conn
    exe !echo
    set ?/last
@@ -44,10 +52,9 @@ req std/text
    exe std/io!close
    (  get ?/last
       set "quit\n"
-      get ?/listener
-      exe std/io!close
-   ;  get ?/listener
-      exe !accept-all ) }
+      get 0
+      exe std/os!exit
+   ;  nop "an ordinary connection: the job ends here" ) }
 
 /// a connection → answers each line in upper case; gives the last line read
 !echo

@@ -1231,7 +1231,7 @@ let native_entries key =
   | k
     when List.exists
            (fun pre -> String.length k > String.length pre && String.sub k 0 (String.length pre) = pre)
-           [ "std/float."; "std/text."; "std/int."; "std/fs."; "std/path."; "std/time."; "std/bytes."; "std/bits."; "std/net." ] ->
+           [ "std/float."; "std/text."; "std/int."; "std/fs."; "std/path."; "std/time."; "std/bytes."; "std/bits."; "std/net."; "std/job." ] ->
       (* pure library words: some object out *)
       let h, x = new_var h0 top in
       Some (mk [ (h, x) ])
@@ -1479,6 +1479,10 @@ let analyze (prog : Resolve.program) =
     | Syntax.Seq (a, b) -> exec b (exec a sts)
     | Alt (a, b) | Soft (a, b) -> exec a sts @ exec b sts
     | Group c | One c | Any c | Every c -> exec c sts
+    | Job c ->
+        (* the job runs apart; here the object becomes its handle *)
+        ignore (exec c sts);
+        List.map (fun st -> let st, v = fresh_st st { none with handle = true } in { st with cur = v }) sts
     | Block c -> bind (fun st -> List.map (fun st' -> { st' with env = st.env }) (exec c [ { st with env = SMap.empty } ])) sts
     | Exe r -> (
         let k = word_key r in
@@ -1541,6 +1545,7 @@ let rec of_obj h (o : Obj.t) =
   | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _ -> new_var h { none with set = true }
   | Obj.Float _ -> new_var h { none with flt = true }
   | Obj.Bytes _ -> new_var h { none with byt = true }
+  | Obj.Job _ -> new_var h { none with handle = true }
   | Obj.Vec xs ->
       let h, ts = Array.fold_left (fun (h, acc) o -> let h, t = of_obj h o in (h, acc @ [ t ])) (h, []) xs in
       (h, Vt ts)

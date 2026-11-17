@@ -120,6 +120,7 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
   | Nop _ | Comment _ -> Stream.single (w, s)
   | Die p -> raise (Died (die_message p s))
+  | Job _ -> raise (Runtime "job ( … ) starts a job, which only an effect word can do")
   | Get p when has_in p ->
       (* get in(S₁) … in(Sₖ): every combination of elements, numbered in
          mixed radix (one digit per set, the last varying fastest). Answer
@@ -244,7 +245,7 @@ let last_failed : ctl option ref = ref None
    uses every, which hands each answer to the rest of the effect word. *)
 let rec effectful = function
   | Exe r -> Resolve.is_effect r.name
-  | Every _ -> true
+  | Every _ | Job _ -> true
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> effectful a || effectful b
   | Group a | Block a | One a | Any a -> effectful a
   | _ -> false
@@ -266,92 +267,178 @@ type frame = Do of ctl | Restore of sub | Soft_mark of int | One_mark of int
 type thread = { frames : frame list; w : Obj.t; s : sub; key : Key.t; owners : int list }
 type pending = Go of thread | Else of int * thread
 
+(* A job is an effect word running on its own work list, with its own
+   copy of the variables (doc/two.md §5.6). Jobs take turns: one runs until
+   a word would wait (Builtins.Wait) or it finishes, and then the seed
+   picks the next among those that can go on. *)
+type job = {
+  id : int;
+  advance : unit -> [ `Waiting of Builtins.wait | `Finished ];
+  completed : int ref;
+  result : Obj.t option ref;
+  mutable state : [ `Ready | `Waiting of Builtins.wait * int | `Done ];
+}
+
 let run prog c w s key =
-  let marked = Hashtbl.create 16 and cancelled = Hashtbl.create 16 and next_id = ref 0 in
-  let fresh () = incr next_id; !next_id in
-  let work = ref [ Go { frames = [ Do c ]; w; s; key; owners = [] } ] in
-  let completed = ref 0 in
-  let push t = work := Go t :: !work in
-  let push_all ts = List.iter push (List.rev ts) in
+  let jobs : job list ref = ref [] and counter = ref 0 in
   let fail c = last_failed := Some c in
   let arms c = let rec go = function Alt (x, y) -> go x @ go y | x -> [ x ] in go c in
-  let rec step t =
-    if List.exists (Hashtbl.mem cancelled) t.owners then ()
-    else
-      match t.frames with
-      | [] -> incr completed
-      | Restore s0 :: rest -> step { t with frames = rest; s = s0 }
-      | Soft_mark id :: rest -> Hashtbl.replace marked id (); step { t with frames = rest }
-      | One_mark id :: rest ->
-          Hashtbl.replace cancelled id ();
-          step { t with frames = rest; owners = List.filter (( <> ) id) t.owners }
-      | Do c :: rest -> (
-          let key = child t.key 17 0 in
-          let continue_with answers =
-            push_all
-              (List.mapi (fun j (w', s') -> { t with frames = rest; w = w'; s = s'; key = child key 18 j }) answers)
-          in
-          match c with
-          | Every a when not (effectful a) ->
-              let out = ref [] in
-              Stream.iter (fun x -> out := x :: !out) (eval prog a t.w t.s key);
-              if !out = [] then fail c else continue_with (List.rev !out)
-          | _ when not (effectful c) -> (
-              let out = ref [] in
-              Stream.iter ~limit:2 (fun x -> out := x :: !out) (eval prog c t.w t.s key);
-              match List.rev !out with
-              | [] -> fail c
-              | [ (w', s') ] -> step { t with frames = rest; w = w'; s = s'; key }
-              | _ ->
-                  raise
-                    (Runtime
-                       ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
-                      ^ show c)))
-          | Seq (a, b) -> step { t with frames = Do a :: Do b :: rest }
-          | Group a | Every a -> step { t with frames = Do a :: rest }
-          | Block a ->
-              (* A block in tail position needs no restore of its own: the
-                 enclosing one overwrites it (so loops don't pile them up). *)
-              let rest' = match rest with Restore _ :: _ -> rest | _ -> Restore t.s :: rest in
-              step { t with frames = Do a :: rest'; s = SMap.empty }
-          | Alt _ ->
-              let ordered = Prp.shuffle (child key 13 0) (arms c) in
-              push_all (List.map (fun a -> { t with frames = Do a :: rest; key = child key 14 (Hashtbl.hash a) }) ordered)
-          | Soft (a, b) ->
-              let id = fresh () in
-              work := Else (id, { t with frames = Do b :: rest; key = child key 4 1 }) :: !work;
-              push { t with frames = Do a :: Soft_mark id :: rest; key = child key 4 0 }
-          | One a ->
-              let id = fresh () in
-              step { t with frames = Do a :: One_mark id :: rest; owners = id :: t.owners }
-          | Any a ->
-              let body = match a with Group x -> x | x -> x in
-              let ordered = Prp.shuffle (child key 13 0) (arms body) in
-              let chain = List.fold_right (fun x acc -> match acc with None -> Some x | Some y -> Some (Soft (x, y))) ordered None in
-              (match chain with Some ch -> step { t with frames = Do ch :: rest } | None -> fail c)
-          | Exe r -> (
-              match Resolve.SMap.find_opt (word_key r) prog.Resolve.words with
-              | Some (BBlock a) -> step { t with frames = Do (Block a) :: rest }
-              | Some (BInline a) -> step { t with frames = Do a :: rest }
-              | Some (BNative k) -> (
-                  match (Builtins.find k).run t.w with
-                  | [] -> fail c
-                  | [ o ] -> step { t with frames = rest; w = o; key }
-                  | os -> continue_with (List.map (fun o -> (o, t.s)) os))
-              | None -> raise (Runtime ("unknown word " ^ word_key r)))
-          | _ -> raise (Runtime ("unexpected control in an effect word: " ^ show c)))
+  let rec spawn c w s key =
+    let id = !counter in
+    incr counter;
+    let marked = Hashtbl.create 16 and cancelled = Hashtbl.create 16 and next_id = ref 0 in
+    let fresh () = incr next_id; !next_id in
+    let work = ref [ Go { frames = [ Do c ]; w; s; key; owners = [] } ] in
+    let completed = ref 0 and result = ref None in
+    let push t = work := Go t :: !work in
+    let push_all ts = List.iter push (List.rev ts) in
+    let rec step t =
+      if List.exists (Hashtbl.mem cancelled) t.owners then ()
+      else
+        match t.frames with
+        | [] -> incr completed; if !result = None then result := Some t.w
+        | Restore s0 :: rest -> step { t with frames = rest; s = s0 }
+        | Soft_mark id :: rest -> Hashtbl.replace marked id (); step { t with frames = rest }
+        | One_mark id :: rest ->
+            Hashtbl.replace cancelled id ();
+            step { t with frames = rest; owners = List.filter (( <> ) id) t.owners }
+        | Do c :: rest -> (
+            let key = child t.key 17 0 in
+            let continue_with answers =
+              push_all
+                (List.mapi (fun j (w', s') -> { t with frames = rest; w = w'; s = s'; key = child key 18 j }) answers)
+            in
+            match c with
+            | Every a when not (effectful a) ->
+                let out = ref [] in
+                Stream.iter (fun x -> out := x :: !out) (eval prog a t.w t.s key);
+                if !out = [] then fail c else continue_with (List.rev !out)
+            | _ when not (effectful c) -> (
+                let out = ref [] in
+                Stream.iter ~limit:2 (fun x -> out := x :: !out) (eval prog c t.w t.s key);
+                match List.rev !out with
+                | [] -> fail c
+                | [ (w', s') ] -> step { t with frames = rest; w = w'; s = s'; key }
+                | _ ->
+                    raise
+                      (Runtime
+                         ("this step has several answers inside an effect word; choose with one ( … ) or every ( … ): "
+                        ^ show c)))
+            | Seq (a, b) -> step { t with frames = Do a :: Do b :: rest }
+            | Group a | Every a -> step { t with frames = Do a :: rest }
+            | Job a ->
+                (* the new job starts with this one's object and variables *)
+                let j = spawn a t.w t.s (child key 20 0) in
+                step { t with frames = rest; w = Obj.Job j; key }
+            | Block a ->
+                (* A block in tail position needs no restore of its own: the
+                   enclosing one overwrites it (so loops don't pile them up). *)
+                let rest' = match rest with Restore _ :: _ -> rest | _ -> Restore t.s :: rest in
+                step { t with frames = Do a :: rest'; s = SMap.empty }
+            | Alt _ ->
+                let ordered = Prp.shuffle (child key 13 0) (arms c) in
+                push_all (List.map (fun a -> { t with frames = Do a :: rest; key = child key 14 (Hashtbl.hash a) }) ordered)
+            | Soft (a, b) ->
+                let id = fresh () in
+                work := Else (id, { t with frames = Do b :: rest; key = child key 4 1 }) :: !work;
+                push { t with frames = Do a :: Soft_mark id :: rest; key = child key 4 0 }
+            | One a ->
+                let id = fresh () in
+                step { t with frames = Do a :: One_mark id :: rest; owners = id :: t.owners }
+            | Any a ->
+                let body = match a with Group x -> x | x -> x in
+                let ordered = Prp.shuffle (child key 13 0) (arms body) in
+                let chain = List.fold_right (fun x acc -> match acc with None -> Some x | Some y -> Some (Soft (x, y))) ordered None in
+                (match chain with Some ch -> step { t with frames = Do ch :: rest } | None -> fail c)
+            | Exe r -> (
+                match Resolve.SMap.find_opt (word_key r) prog.Resolve.words with
+                | Some (BBlock a) -> step { t with frames = Do (Block a) :: rest }
+                | Some (BInline a) -> step { t with frames = Do a :: rest }
+                | Some (BNative k) -> (
+                    match (Builtins.find k).run t.w with
+                    | [] -> fail c
+                    | [ o ] -> step { t with frames = rest; w = o; key }
+                    | os -> continue_with (List.map (fun o -> (o, t.s)) os)
+                    | exception Builtins.Wait reason ->
+                        (* the word did nothing yet: put this step back and let others run *)
+                        push t;
+                        raise (Builtins.Wait reason))
+                | None -> raise (Runtime ("unknown word " ^ word_key r)))
+            | _ -> raise (Runtime ("unexpected control in an effect word: " ^ show c)))
+    in
+    let rec loop () =
+      match !work with
+      | [] -> `Finished
+      | Go t :: rest -> work := rest; step t; loop ()
+      | Else (id, t) :: rest ->
+          work := rest;
+          if not (Hashtbl.mem marked id) then step t;
+          loop ()
+    in
+    let advance () = try loop () with Builtins.Wait reason -> `Waiting reason in
+    jobs := !jobs @ [ { id; advance; completed; result; state = `Ready } ];
+    Hashtbl.replace Builtins.mailboxes id (ref []);
+    if id > 0 then Builtins.many_jobs := true;
+    id
   in
-  let rec loop () =
-    match !work with
-    | [] -> ()
-    | Go t :: rest -> work := rest; step t; loop ()
-    | Else (id, t) :: rest ->
-        work := rest;
-        if not (Hashtbl.mem marked id) then step t;
-        loop ()
+  Hashtbl.reset Builtins.mailboxes;
+  Hashtbl.reset Builtins.finished;
+  Hashtbl.reset Builtins.sleeping;
+  Builtins.many_jobs := false;
+  ignore (spawn c w s key);
+  let main = List.hd !jobs in
+  let sym x = Obj.Sym x and text m = Obj.Str (Obj.str_of_array (try Obj.utf8_decode m with Obj.Bad_utf8 -> [||])) in
+  let finish (j : job) answer =
+    j.state <- `Done;
+    Hashtbl.replace Builtins.finished j.id answer;
+    Hashtbl.remove Builtins.mailboxes j.id
   in
-  loop ();
-  !completed
+  let can_go (j : job) =
+    match j.state with
+    | `Ready -> true
+    | `Done -> false
+    | `Waiting (Builtins.Until_message, v) -> !Builtins.mail_version > v
+    | `Waiting (Builtins.Until_job k, _) -> Hashtbl.mem Builtins.finished k
+    | `Waiting (Builtins.Until_time t, _) -> Unix.gettimeofday () >= t
+    | `Waiting (Builtins.Until_readable fd, _) -> ( match Unix.select [ fd ] [] [] 0.0 with [], _, _ -> false | _ -> true)
+  in
+  let tick = ref 0 in
+  let rec schedule () =
+    if main.state <> `Done then begin
+      let live = List.filter (fun (j : job) -> j.state <> `Done) !jobs in
+      Builtins.many_jobs := List.length live > 1;
+      match List.filter can_go live with
+      | [] ->
+          (* nobody can go on: wait for the world, if anyone is waiting for it *)
+          let fds = List.filter_map (fun (j : job) -> match j.state with `Waiting (Builtins.Until_readable fd, _) -> Some fd | _ -> None) live in
+          let times = List.filter_map (fun (j : job) -> match j.state with `Waiting (Builtins.Until_time t, _) -> Some t | _ -> None) live in
+          if fds = [] && times = [] then
+            raise (Runtime "every job is waiting for a message or for another job, so none can go on (a deadlock)");
+          let timeout = match times with [] -> -1.0 | _ -> Float.max 0.0 (List.fold_left Float.min infinity times -. Unix.gettimeofday ()) in
+          (try ignore (Unix.select fds [] [] timeout) with Unix.Unix_error (Unix.EINTR, _, _) -> ());
+          schedule ()
+      | ready ->
+          (* the seed picks whose turn it is *)
+          incr tick;
+          let n = List.length ready in
+          let j = List.nth ready (if n = 1 then 0 else Z.to_int (Z.erem (Key.to_z (Key.child key 21 !tick)) (Z.of_int n))) in
+          Builtins.current_job := j.id;
+          let died m = if j.id = 0 then None else Some (Obj.List [ sym "std/job:died"; text m ]) in
+          (match j.advance () with
+           | `Waiting reason -> j.state <- `Waiting (reason, !Builtins.mail_version)
+           | `Finished ->
+               finish j
+                 (match !(j.result) with
+                  | Some r -> Obj.List [ sym "std/job:ok"; r ]
+                  | None -> Obj.List [ sym "std/job:failed"; text (match !last_failed with Some c -> show c | None -> "") ])
+           | exception (Died m as e) -> ( match died m with Some a -> finish j a | None -> raise e)
+           | exception ((Runtime m | Matcher.Flounder m | Obj.Unsupported m | Failure m) as e) -> (
+               match died m with Some a -> finish j a | None -> raise e));
+          schedule ()
+    end
+  in
+  schedule ();
+  !(main.completed)
 
 (* Formatted only when the program fails. *)
 let last_failure () = match !last_failed with Some c -> show c | None -> ""

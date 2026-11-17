@@ -155,6 +155,7 @@ let rec res_ctl t m c =
   | One a -> One (res_ctl t m a)
   | Any a -> Any (res_ctl t m a)
   | Every a -> Every (res_ctl t m a)
+  | Job a -> Job (res_ctl t m a)
 
 let is_effect name = String.length name > 0 && name.[0] = '!'
 
@@ -162,6 +163,7 @@ let rec effect_calls = function
   | Exe r when is_effect r.name -> [ word_key r ]
   | Seq (a, b) | Alt (a, b) | Soft (a, b) -> effect_calls a @ effect_calls b
   | Group a | Block a | One a | Any a | Every a -> effect_calls a
+  | Job a -> "job (starting a job is an effect)" :: effect_calls a
   | _ -> []
 
 (* ! is honest both ways: a pure word calls no effect word, and an effect

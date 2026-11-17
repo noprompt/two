@@ -14,6 +14,8 @@ runs both ways and search is exhaustive, reproducible and unbiased.
   truth values, expected problems are data, and `die` is the only hard
   stop.
 - **Effects are marked.** Pure words explore; `!` words act on the world.
+- **Jobs share nothing.** `job ( … )` runs an effect word alongside the
+  others; jobs talk through mailboxes, and the seed picks whose turn it is.
 
 ```
 /// the coins there are
