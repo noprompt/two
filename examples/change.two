@@ -1,0 +1,52 @@
+req std/int
+req std/io
+req std/os
+
+/// the coins there are
+^coin in({1 5 10 25})
+
+/// an amount → [a b c], three coins that add up to it
+.three-coins
+{  set ?/a + ?/b + ?/c
+   get [?/a ?/b ?/c]
+   set [in(^coin) in(^coin) in(^coin)] }
+
+/// two change.two --main !main -- 31
+!main
+{  exe std/os!args
+   (  (  set [?/arg]
+         get ?/arg
+         exe std/int.parse
+         set ?/amount
+         (  every (  get ?/amount
+                     exe .three-coins )
+            exe .show
+            exe !say
+         ;  get "no three coins make that\n"
+            exe !say ) )
+   ;  (  get "usage: change AMOUNT\n"
+         exe !say
+         get 2
+         exe std/os!exit ) ) }
+
+/// [a b c] → "a + b + c\n"
+.show
+{  set [?/a ?/b ?/c]
+   get ?/a
+   exe std/int.show
+   set ?/x
+   get ?/b
+   exe std/int.show
+   set ?/y
+   get ?/c
+   exe std/int.show
+   set ?/z
+   get ?/x . " + " . ?/y . " + " . ?/z . "\n" }
+
+!say
+{  set ?/text
+   exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/out ?/text]
+   exe std/io!write
+   set [std/io:ok] }

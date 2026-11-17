@@ -482,6 +482,11 @@ os_check cli-home    '/somewhere' 0 env HOME=/somewhere $TWO $C --main '!main' -
 os_check cli-upper   'HELLO WORLD' 0 $TWO $C --main '!main' -- upper "hello world"
 os_check cli-usage   'usage: cli (greet NAME | home | upper TEXT)' 2 $TWO $C --main '!main' -- nonsense
 os_check cli-no-home 'HOME is not set' 1 env -u HOME $TWO $C --main '!main' -- home
+os_check change-none 'no three coins make that' 0 $TWO ../examples/change.two --main '!main' -- 4
+os_check change-usage 'usage: change AMOUNT' 2 $TWO ../examples/change.two --main '!main' -- x
+got=$($TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
+if [ "$got" == "1 + 25 + 5 1 + 5 + 25 25 + 1 + 5 25 + 5 + 1 5 + 1 + 25 5 + 25 + 1 " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL change 31: $got"; fi
+check change-15      '[5 5 5]'                                --main change.three-coins --input 15
 
 # std/text and std/int
 tw() { $TWO test/text.two --main ".$1" --input "$2" 2>&1 | tr '\n' ' ' | sed 's/ $//'; }
