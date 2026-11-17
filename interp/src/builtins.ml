@@ -855,7 +855,9 @@ let net_words =
   let ok vs = [ Obj.List (sym "std/net:ok" :: vs) ] in
   let err why = [ Obj.List [ sym "std/net:error"; text why ] ] in
   let guard f = try f () with Unix.Unix_error (c, _, _) -> err (Unix.error_message c) | Sys_error m -> err m | Not_found -> err "unknown host" in
-  let () = try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> () in
+  (* once a program uses a socket, writing to a closed one is an error
+     answer, not the end of the program *)
+  let no_sigpipe () = try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> () in
   let enc_of = function
     | [] -> Some Utf8
     | [ Obj.Sym e ] -> List.assoc_opt e encodings
@@ -867,6 +869,7 @@ let net_words =
       (Unix.getaddrinfo host (string_of_int p) [ Unix.AI_SOCKTYPE Unix.SOCK_STREAM; Unix.AI_FAMILY Unix.PF_INET ])
   in
   let stream fd enc =
+    no_sigpipe ();
     make { input = Some (Unix.in_channel_of_descr fd); output = Some (Unix.out_channel_of_descr fd); process = false; back = ref []; enc }
   in
   let show_addr = function
