@@ -1,6 +1,3 @@
 .DS_Store
-.clj-kondo/*
-.cpcache/*
-.lsp/*
-hs/.stack-work/*__pycache__/
 _build/
+__pycache__/
