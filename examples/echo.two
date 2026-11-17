@@ -62,7 +62,6 @@ req std/text
    (  get ?/conn
       exe lines!read
       set ?/line
-      get ?/line
       exe std/text.upper
       set ?/loud
       get [?/conn ?/loud]
