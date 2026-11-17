@@ -1231,7 +1231,7 @@ let native_entries key =
   | k
     when List.exists
            (fun pre -> String.length k > String.length pre && String.sub k 0 (String.length pre) = pre)
-           [ "std/float."; "std/text."; "std/int."; "std/fs."; "std/path."; "std/time."; "std/bytes."; "std/bits." ] ->
+           [ "std/float."; "std/text."; "std/int."; "std/fs."; "std/path."; "std/time."; "std/bytes."; "std/bits."; "std/net." ] ->
       (* pure library words: some object out *)
       let h, x = new_var h0 top in
       Some (mk [ (h, x) ])

@@ -587,6 +587,27 @@ shl|[1 70]|
 CASES
 os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $TWO test/bytes.two --main '!tour'
 
+# std/net: an echo server, and clients in Two and in Python
+E=../examples/echo.two
+srv=$(mktemp)
+$TWO $E --main '!serve' -- 0 > "$srv" 2>&1 &
+for i in $(seq 1 50); do grep -q listening "$srv" && break; sleep 0.1; done
+PORT=$(sed -n 's/listening on //p' "$srv")
+os_check net-echo    'HÉLLO OVER TCP' 0 $TWO $E --main '!send' -- "$PORT" "héllo over tcp"
+os_check net-again   'SECOND CONNECTION' 0 $TWO $E --main '!send' -- "$PORT" "second connection"
+got=$(python3 -c "
+import socket, sys
+s = socket.create_connection(('127.0.0.1', int(sys.argv[1])))
+f = s.makefile('rw', encoding='utf-8')
+for line in ['from python', 'two lines']:
+    f.write(line + '\n'); f.flush(); print(f.readline().strip())
+" "$PORT" 2>&1 | tr '\n' ' ')
+if [ "$got" == "FROM PYTHON TWO LINES " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL net python client: $got"; fi
+os_check net-quit    'QUIT' 0 $TWO $E --main '!send' -- "$PORT" quit
+wait
+os_check net-refused 'cannot connect: Connection refused' 1 $TWO $E --main '!send' -- "$PORT" "nobody home"
+rm -f "$srv"
+
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"

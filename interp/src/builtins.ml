@@ -53,6 +53,10 @@ let make s =
   Hashtbl.replace handles !next s;
   Obj.Handle !next
 
+(* Listening sockets (std/net!listen) are handles too, kept apart from
+   streams: they are accepted from, not read. *)
+let listeners : (int, Unix.file_descr) Hashtbl.t = Hashtbl.create 4
+
 let stream_of = function
   | Obj.Handle n -> Hashtbl.find_opt handles n
   | _ -> None
@@ -224,10 +228,16 @@ let all =
             guard (fun () ->
                 (match s.output with Some oc -> flush oc | None -> ());
                 if not s.process then (
-                  (match s.input with Some ic -> close_in ic | None -> ());
-                  match s.output with Some oc -> close_out oc | None -> ());
+                  (* a socket's two channels share a descriptor: the second close is harmless *)
+                  (match s.output with Some oc -> close_out oc | None -> ());
+                  match s.input with Some ic -> close_in_noerr ic | None -> ());
                 Hashtbl.remove handles n;
                 [ ok0 ])
+        | Obj.Handle n, None when Hashtbl.mem listeners n ->
+            let fd = Hashtbl.find listeners n in
+            Hashtbl.remove listeners n;
+            (try Unix.close fd with Unix.Unix_error _ -> ());
+            [ ok0 ]
         | Obj.Handle _, None -> [ ok0 ] (* closing twice is harmless *)
         | _ -> [ error "!close expects a handle" ]);
     native "!print" (fun o -> print_endline (Obj.to_string o); [ o ]);
@@ -838,6 +848,82 @@ let bits_words =
     word "count" (function Obj.Num a when Z.sign a >= 0 -> Some (Obj.Num (Z.of_int (Z.popcount a))) | _ -> None);
   ]
 
-let all = all @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words @ bytes_words @ bits_words
+(* The std/net module: TCP. A connection is a handle like any other, read
+   and written with std/io; problems are [std/net:error why]. *)
+let net_words =
+  let word name run = { path = [ "std"; "net" ]; name; run } in
+  let ok vs = [ Obj.List (sym "std/net:ok" :: vs) ] in
+  let err why = [ Obj.List [ sym "std/net:error"; text why ] ] in
+  let guard f = try f () with Unix.Unix_error (c, _, _) -> err (Unix.error_message c) | Sys_error m -> err m | Not_found -> err "unknown host" in
+  let () = try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> () in
+  let enc_of = function
+    | [] -> Some Utf8
+    | [ Obj.Sym e ] -> List.assoc_opt e encodings
+    | _ -> None
+  in
+  let port z = if Z.sign z >= 0 && Z.leq z (Z.of_int 65535) then Some (Z.to_int z) else None in
+  let addresses host p =
+    List.map (fun (a : Unix.addr_info) -> a.ai_addr)
+      (Unix.getaddrinfo host (string_of_int p) [ Unix.AI_SOCKTYPE Unix.SOCK_STREAM; Unix.AI_FAMILY Unix.PF_INET ])
+  in
+  let stream fd enc =
+    make { input = Some (Unix.in_channel_of_descr fd); output = Some (Unix.out_channel_of_descr fd); process = false; back = ref []; enc }
+  in
+  let show_addr = function
+    | Unix.ADDR_INET (a, p) -> Unix.string_of_inet_addr a ^ ":" ^ string_of_int p
+    | Unix.ADDR_UNIX f -> f
+  in
+  [
+    word "!connect" (function
+      | Obj.List (Obj.Str host :: Obj.Num p :: rest) -> (
+          match (port p, enc_of rest) with
+          | Some p, Some enc ->
+              guard (fun () ->
+                  match addresses (Obj.utf8_encode host) p with
+                  | [] -> err "unknown host"
+                  | addrs ->
+                      let rec try_each last = function
+                        | [] -> err last
+                        | a :: more -> (
+                            let fd = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+                            match Unix.connect fd a with
+                            | () -> ok [ stream fd enc ]
+                            | exception Unix.Unix_error (c, _, _) -> Unix.close fd; try_each (Unix.error_message c) more)
+                      in
+                      try_each "could not connect" addrs)
+          | _ -> err "!connect expects [host port] or [host port encoding], with a port from 0 to 65535")
+      | _ -> err "!connect expects [host port] or [host port encoding]");
+    word "!listen" (function
+      | Obj.List [ Obj.Str host; Obj.Num p ] -> (
+          match port p with
+          | Some p ->
+              guard (fun () ->
+                  match addresses (Obj.utf8_encode host) p with
+                  | [] -> err "unknown host"
+                  | a :: _ ->
+                      let fd = Unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
+                      (try
+                         Unix.setsockopt fd Unix.SO_REUSEADDR true;
+                         Unix.bind fd a;
+                         Unix.listen fd 64
+                       with e -> Unix.close fd; raise e);
+                      incr next;
+                      Hashtbl.replace listeners !next fd;
+                      let actual = match Unix.getsockname fd with Unix.ADDR_INET (_, p) -> p | _ -> p in
+                      ok [ Obj.Handle !next; Obj.Num (Z.of_int actual) ])
+          | None -> err "!listen expects a port from 0 to 65535")
+      | _ -> err "!listen expects [host port]");
+    word "!accept" (fun o ->
+        let h, rest = match o with Obj.List (h :: rest) -> (h, rest) | h -> (h, []) in
+        match (h, enc_of rest) with
+        | Obj.Handle n, Some enc when Hashtbl.mem listeners n ->
+            guard (fun () ->
+                flush_all ();
+                let fd, peer = Unix.accept (Hashtbl.find listeners n) in
+                ok [ stream fd enc; text (show_addr peer) ])
+        | _ -> err "!accept expects a listener, or [listener encoding]");
+  ]
+
+let all = all @ net_words @ vec_words @ float_words @ os_words @ proc_words @ text_words @ int_words @ fs_words @ path_words @ time_words @ bytes_words @ bits_words
 
 let find k = List.find (fun b -> String.concat "/" b.path ^ "." ^ b.name = k) all

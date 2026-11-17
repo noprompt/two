@@ -69,7 +69,7 @@ runs every example in `examples/` and the examples from `doc/two.md` §10
 | `src/effects.ml` | effect inference (`--effects`): abstract interpretation over symbolic terms, fixpoint over words |
 | `src/fl.ml` | floats: formats, exact rounding to nearest-even, totalOrder, and the ordered index `set` searches |
 | `src/pack.ml` | the binary encodings behind `u32le(…)`, `utf8(…)`, `f64le(…)` |
-| `src/builtins.ml` | the native modules: effects in `std/io` (handles, encodings, bytes), `std/os`, `std/proc`, `std/fs` and `std/time` (§5.6), and the pure `std/text`, `std/int`, `std/float`, `std/vec`, `std/path`, `std/bytes` and `std/bits` |
+| `src/builtins.ml` | the native modules: effects in `std/io` (handles, encodings, bytes), `std/os`, `std/proc`, `std/fs`, `std/net` and `std/time` (§5.6), and the pure `std/text`, `std/int`, `std/float`, `std/vec`, `std/path`, `std/bytes` and `std/bits` |
 
 **Big-step with fair interleaving.** `eval` returns the lazy stream of a
 control's answers. `|` interleaves its arms, sequencing interleaves across

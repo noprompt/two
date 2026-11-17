@@ -1347,6 +1347,21 @@ that many milliseconds; both are effects. The conversions are pure:
 `from-date` (the reverse; no answer for a date that does not exist, such as
 30 February), `iso` (`"2026-11-14T09:30:00.000Z"`) and `parse-iso`.
 
+**Network: `std/net`.** TCP connections are handles, read and written with
+`std/io` like files, with an optional encoding or `std/io:bytes`; problems
+are `[std/net:error why]`:
+
+| Word | Object in | Answers |
+|---|---|---|
+| `std/net!connect` | `[host port]` or `[host port encoding]` | `[std/net:ok handle]` |
+| `std/net!listen` | `[host port]` | `[std/net:ok listener port]`; with port 0 a free port is chosen, and the answer says which |
+| `std/net!accept` | a listener, or `[listener encoding]` | `[std/net:ok handle peer]`: waits for the next connection; `peer` is its address as text |
+
+`std/io!close` closes connections and listeners. Output to a connection is
+buffered, so `std/io!flush` it before waiting for a reply. A program
+handles one connection at a time; serving several at once needs concurrent
+effects, which are open (§11). `examples/echo.two` is a server and client.
+
 **Text and integers: `std/text` and `std/int`.** These are pure words, not
 effects. Everything in them can be written with patterns
 (`set ?/a . "," . ?/b` is every way to cut at a comma); the words give the
@@ -1989,6 +2004,10 @@ giving 8. The total is 56.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, `^iₙ` and `^(…)`.
+- **Concurrent effects.** Effect words run one after another, so a server
+  (`std/net`) handles one connection at a time and nothing can wait on two
+  things at once. Timeouts on reads and connections are missing for the
+  same reason. TLS and HTTP are not there yet either.
 - **Effects, still open** (effect words and `std/io` are in §5.6):
   - **Concurrency.** `|` in an effect word should run its arms
     concurrently, with the seed as the scheduler, so a given seed always
