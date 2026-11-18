@@ -1104,7 +1104,7 @@ decl  ::= .f { o }                                          word with a function
         | .f ( o )                                          word that runs in the caller's scope
         | !f { o }  |  !f ( o )                             effect word (§5.6)
         | @K { new { o }  set { o }  get { o } }             custom variable kind
-        | ^s p                                              set: every object p builds
+        | ^s S                                              set: a name for the set S
 ```
 
 **Names.** Words and symbols are separate namespaces with separate
@@ -1117,7 +1117,7 @@ name with one is written in full, from the root:
 | `exe .parse` in `json.two`; `exe json.parse` elsewhere | calls it |
 | `:true` in `json.two`; `json:true` elsewhere | the symbol (json, true), an atom |
 | `exe std/io!read`, `std/io:ok` | the built-in `std/io` module (§5.6) |
-| `^user p` in `people.two`; `^user` there, `people^user` elsewhere | a declared set |
+| `^user S` in `people.two`; `^user` there, `people^user` elsewhere | a declared set |
 
 **`req`.** A file names another module only if it says so: `req json` at
 the top of the file loads `json.two` from the project root and lets this
@@ -1143,15 +1143,23 @@ req mod/a
    … }
 ```
 
-**Sets.** `^name p` declares the set of every object `p` can build, as
-`^(p)` does, but for any pattern without variables, not only strings and
-lists, and with a name:
+**Sets.** `^name S` gives the set `S` a name. `S` is a set, written as it
+would be anywhere: its elements, a width, another set, a union, or `^(p)`
+for the set of everything the pattern `p` builds.
 
 ```
-^name   "" . many(in(std/unicode^char) 1 16)
-^user   {("id" in(^u64)) ("name" in(^name))}
-^tree   [] . many([in(^u8 . ^tree)])          a list of numbers and lists like it
+^flavor {:pumpkin-spice :turtle}
+^number ^i64 . ^u64
+^name   ^("" . many(in(std/unicode^char) 1 16))
+^user   ^({("id" in(^u64)) ("name" in(^name))})
+^tree   ^([] . many([in(^u8 . ^tree)]))          a list of numbers and lists like it
 ```
+
+So `^flavor` means the same in its declaration as in a pattern, and
+`get in(^flavor)` gives each flavor. In a declaration `^(p)` takes any
+pattern without variables, not only strings and lists. A body that is
+not a set is an error when the program is loaded: `^pair [1 2]` must be
+written `^pair ^([1 2])`, or `^pair {[1 2]}`.
 
 `json.two` declares the JSON values this way, recursion and all
 (`examples/README.md`), and `set in(json^value)` checks one.
@@ -1162,7 +1170,7 @@ types without annotations. A set may refer to itself, or to sets that
 refer back to it, but only inside an element (`[…]`, `{…}`, `(…)`, `<…>`,
 `char(…)`), so each step of a membership test looks at a smaller piece of
 the object; a set that reaches itself without consuming anything is a
-static error. A declaration that describes strings or lists is a language
+static error. A `^(…)` declaration that describes strings or lists is a language
 (§3.3), and a small finite one is listed; any other declared set is
 unlisted, prints by its name, and is equal only to itself, so two
 descriptions never need to be compared. Listing an unlisted set is an
@@ -1383,8 +1391,8 @@ Every job has a mailbox. The words of `std/job`:
 protocol is a declared set, and receiving is selective by membership:
 
 ```
-^request [in({:square :stop}) in(^u64) in(std/job^job)]
-^reply   [:result in(^u64)]
+^request ^([in({:square :stop}) in(^u64) in(std/job^job)])
+^reply   ^([:result in(^u64)])
 
 !worker
 {  get ^request

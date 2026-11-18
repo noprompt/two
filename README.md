@@ -19,7 +19,7 @@ runs both ways and search is exhaustive, reproducible and unbiased.
 
 ```
 /// the coins there are
-^coin in({1 5 10 25})
+^coin {1 5 10 25}
 
 /// an amount → [a b c], three coins that add up to it
 .three-coins

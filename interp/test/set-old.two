@@ -1,0 +1,4 @@
+^coin in({1 5 10 25})
+
+.x
+{ get in(^coin) }

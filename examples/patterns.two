@@ -2,9 +2,9 @@ req std/ascii
 req std/bytes
 req std/unicode
 
-^color in({:red :green :blue})
-^point {("x" in(^u8)) ("y" in(^u8))}
-^tree [] . many([in(^u8 . ^tree)])
+^color {:red :green :blue}
+^point ^({("x" in(^u8)) ("y" in(^u8))})
+^tree ^([] . many([in(^u8 . ^tree)]))
 
   @fifo {
     new { set ?/v  get [?/v] }

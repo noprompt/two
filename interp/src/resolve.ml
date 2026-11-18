@@ -213,6 +213,28 @@ let resolve_sets t =
   SMap.iter
     (fun k p -> match vars p with v :: _ -> raise (Error (Printf.sprintf "the set %s has the variable %s; a set's pattern has none" k v)) | [] -> ())
     resolved;
+  (* A declaration names a set, so its body is one: a set written out, a
+     width, another set, ^(p) for everything p builds, or a union of
+     these. Inside, a set is kept as the pattern of one member. *)
+  let rec is_set = function
+    | PEmpty | PSet1 _ | PType _ | PFType _ | PSetRef _ | PLang _ -> true
+    | POp ((Cat | Disj), qs) -> List.for_all is_set qs
+    | _ -> false
+  in
+  let resolved =
+    SMap.mapi
+      (fun k p ->
+        match p with
+        | PLang q -> q
+        | PIn _ -> raise (Error (Printf.sprintf "the set %s is declared as %s; a declaration gives the set itself, without in( )" k (Format.pat p)))
+        | _ when is_set p -> PIn p
+        | _ ->
+            raise
+              (Error
+                 (Printf.sprintf "the set %s is declared as %s, which is not a set; for the set of everything that pattern builds write ^(%s)"
+                    k (Format.pat p) (Format.pat p))))
+      resolved
+  in
   (* references not inside an element *)
   let rec unguarded = function
     | PSetRef r -> [ set_key r ]

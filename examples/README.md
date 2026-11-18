@@ -88,11 +88,11 @@ through the native `std/io` module with handles passed around in the object.
 The table is also declared in the language, as the set `json^value`:
 
 ```
-^value   in({:null :true :false} . ^number . ^text . ^array . ^object)
-^number  in(^i64 . ^u64)
-^text    "" . many(in(std/unicode^char))
-^array   [] . many([in(^value)])
-^object  many({(in(^text) in(^value))})
+^value   {:null :true :false} . ^number . ^text . ^array . ^object
+^number  ^i64 . ^u64
+^text    ^("" . many(in(std/unicode^char)))
+^array   ^([] . many([in(^value)]))
+^object  ^(many({(in(^text) in(^value))}))
 ```
 
 `set in(json^value)` checks that an object is a JSON value, at any depth:

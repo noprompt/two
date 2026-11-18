@@ -365,6 +365,13 @@ if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ^
 # declared sets
 got=$($TWO test/set-var.two --main .x 2>&1)
 if [ "$got" == "error: the set set-var^bad has the variable ?/x; a set's pattern has none" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set with a variable: $got"; fi
+got=$($TWO test/set-old.two --main .x 2>&1)
+if [ "$got" == "error: the set set-old^coin is declared as in({1 5 10 25}); a declaration gives the set itself, without in( )" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set declared with in: $got"; fi
+got=$($TWO test/set-not-set.two --main .x 2>&1)
+if [ "$got" == "error: the set set-not-set^pair is declared as [1 2], which is not a set; for the set of everything that pattern builds write ^([1 2])" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set that is not a set: $got"; fi
+# a set written out is that set: three flavors chosen from two, 8 ways
+got=$($TWO test/declared.two --main .triples | sort -u | wc -l)
+if [ "$got" -eq 8 ] && [ "$($TWO test/declared.two --main .flavors)" == "{declared:pumpkin-spice declared:turtle}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL a declared set written out: $got"; fi
 got=$($TWO test/set-cycle.two --main .x 2>&1)
 if echo "$got" | grep -q "refers to itself without consuming anything"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set cycle: $got"; fi
 if $TWO --fmt test/declared.two | cmp -s - test/declared.two; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL declared.two is not formatted"; fi

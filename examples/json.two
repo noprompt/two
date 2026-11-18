@@ -3,16 +3,16 @@ req std/unicode
 
 /// The values .decode gives and .encode takes. Membership is a match, so
 /// set in(^value) checks that an object is one.
-^value in({:null :true :false} . ^number . ^text . ^array . ^object)
+^value {:null :true :false} . ^number . ^text . ^array . ^object
 
-^number in(^i64 . ^u64)
+^number ^i64 . ^u64
 
-^text "" . many(in(std/unicode^char))
+^text ^("" . many(in(std/unicode^char)))
 
-^array [] . many([in(^value)])
+^array ^([] . many([in(^value)]))
 
 /// an object: entries whose keys are text, one value each
-^object many({(in(^text) in(^value))})
+^object ^(many({(in(^text) in(^value))}))
 
 /// an object → itself, if it is a JSON value
 .is-value

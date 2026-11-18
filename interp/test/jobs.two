@@ -3,9 +3,9 @@ req std/job
 req std/time
 
 /// what a worker understands, and what it answers
-^request [in({:square :stop}) in(^u64) in(std/job^job)]
+^request ^([in({:square :stop}) in(^u64) in(std/job^job)])
 
-^reply [:result in(^u64)]
+^reply ^([:result in(^u64)])
 
 /// asks a worker for two squares, out of order with other mail
 !main
