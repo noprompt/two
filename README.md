@@ -44,6 +44,7 @@ set b"DATA" . u16le(?/count) . u32le(?/offset) . ?/rest
 |---|---|
 | `doc/two.md` | the language: objects, patterns, matching, control, effects, the standard modules, and what is still open |
 | `doc/patterns.md` | every pattern by example, with answers produced by the interpreter |
+| `editors/` | syntax files for Vim, Neovim and Emacs, and how to use the language server (`two --lsp`) |
 | `interp/` | the reference interpreter and the compiler (`twoc`), in OCaml, with their tests (`interp/README.md`) |
 | `examples/` | programs: a JSON codec, a JSON-RPC server, command-line tools, a TCP echo server, small searches (`examples/README.md`) |
 

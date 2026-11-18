@@ -9,10 +9,12 @@ let usage =
   "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n       two --fmt FILE...\n       two --check FILE...\n       two --effects FILE..."
 
 let read_file f =
+  (* to the end, so that a pipe (/dev/stdin) works too *)
   let ic = open_in_bin f in
-  let s = really_input_string ic (in_channel_length ic) in
+  let b = Buffer.create 65536 in
+  (try while true do Buffer.add_channel b ic 1 done with End_of_file -> ());
   close_in ic;
-  s
+  Buffer.contents b
 
 (* [embedded]: a compiled program's modules (path, text) and its entry word;
    it takes no files on the command line. *)
@@ -42,6 +44,7 @@ let main ?embedded () =
     | "--check" :: rest -> check := true; args rest
     | "--effects" :: rest -> effects := true; args rest
     | "--compile" :: rest when embedded = None -> compile := true; args rest
+    | "--lsp" :: _ when embedded = None -> Lsp.serve (); exit 0
     | "--compile-report" :: rest when embedded = None -> compile := true; report := true; args rest
     | "--cover" :: f :: rest -> cover := Some f; args rest
     | "--root" :: d :: rest -> root := Some d; args rest

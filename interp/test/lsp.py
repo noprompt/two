@@ -1,0 +1,44 @@
+# A language-server session (two --lsp): prints what the server answers.
+import subprocess, json, sys, os
+root = os.path.abspath(sys.argv[1]); two = sys.argv[2]
+p = subprocess.Popen([two, "--lsp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+def send(m):
+    b = json.dumps(m).encode(); p.stdin.write(b"Content-Length: %d\r\n\r\n" % len(b) + b); p.stdin.flush()
+def read():
+    n = 0
+    while True:
+        l = p.stdout.readline().strip()
+        if not l: break
+        if l.lower().startswith(b"content-length:"): n = int(l.split(b":")[1])
+    return json.loads(p.stdout.read(n))
+nid = [0]
+def req(method, params):
+    nid[0] += 1; send({"jsonrpc": "2.0", "id": nid[0], "method": method, "params": params})
+    while True:
+        m = read()
+        if m.get("id") == nid[0]: return m.get("result", m.get("error"))
+def note(method, params): send({"jsonrpc": "2.0", "method": method, "params": params})
+def diags():
+    m = read(); return [(d["range"]["start"]["line"] + 1, d["severity"], d["message"][:50]) for d in m["params"]["diagnostics"]]
+def uri(f): return "file://" + os.path.join(root, f)
+def text_of(f): return open(os.path.join(root, f)).read()
+def open_(f):
+    note("textDocument/didOpen", {"textDocument": {"uri": uri(f), "text": text_of(f)}}); return diags()
+def change(f, text):
+    note("textDocument/didChange", {"textDocument": {"uri": uri(f)}, "contentChanges": [{"text": text}]}); return diags()
+def at(f, needle, extra=0):
+    ls = text_of(f).split("\n"); ln = [i for i, l in enumerate(ls) if needle in l][0]
+    return {"textDocument": {"uri": uri(f)}, "position": {"line": ln, "character": ls[ln].index(needle) + extra}}
+print(sorted(req("initialize", {"rootUri": "file://" + root})["capabilities"]))
+print("warnings:", len(open_("patterns.two")), "clean:", open_("lists.two"))
+print("hover:", req("textDocument/hover", at("lists.two", "exe .length", 5))["contents"]["value"].replace("\n", " "))
+print("definition:", req("textDocument/definition", at("lists.two", "exe .length", 5))["range"]["start"]["line"] + 1)
+print("symbols:", [s["name"] for s in req("textDocument/documentSymbol", {"textDocument": {"uri": uri("lists.two")}})][:3])
+print("syntax error:", change("lists.two", ".a\n{ get [1 2\n"))
+print("unknown word:", change("lists.two", ".a { get 1 }\n.b { exe .nope }\n"))
+change("lists.two", ".a   {get   1}\n")
+print("format:", req("textDocument/formatting", {"textDocument": {"uri": uri("lists.two")}, "options": {}})[0]["newText"].replace("\n", "|"))
+open_("mcp.two")
+d = req("textDocument/definition", at("mcp.two", "exe json.", 6))
+print("other module:", os.path.basename(d["uri"]), d["range"]["start"]["line"] + 1 > 0)
+print("shutdown:", req("shutdown", None)); note("exit", None)

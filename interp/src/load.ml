@@ -11,10 +11,12 @@ exception Error of string
 let embedded : (string, string) Hashtbl.t = Hashtbl.create 8
 
 let read_file f =
+  (* to the end, so that a pipe (/dev/stdin) works too *)
   let ic = open_in_bin f in
-  let s = really_input_string ic (in_channel_length ic) in
+  let b = Buffer.create 65536 in
+  (try while true do Buffer.add_channel b ic 1 done with End_of_file -> ());
   close_in ic;
-  s
+  Buffer.contents b
 
 (* An absolute path with . and .. removed. *)
 let normalize p =

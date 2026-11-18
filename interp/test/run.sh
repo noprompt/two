@@ -632,6 +632,23 @@ if $TWO --fmt "$c" | cmp -s - "$c" && [ "$(grep -c '///' "$c")" -eq 6 ] \
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL comments"; fi
 rm -rf "$cdir"
 
+# the language server (two --lsp, editors/README.md): diagnostics, hover,
+# definition, symbols and formatting over a session
+got=$(timeout 60 python3 test/lsp.py ../examples $TWO 2>&1)
+want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
+warnings: 5 clean: []
+hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?/a . []) ?/b^u32)} \`\`\`
+definition: 10
+symbols: ['.reverse', '.length', '.at-least-2']
+syntax error: [(3, 1, 'unexpected end of input')]
+unknown word: [(1, 1, 'unknown word nope in module lists')]
+format: .a|{ get 1 }|
+other module: json.two True
+shutdown: None"
+if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; fi
+# two --fmt reads a pipe, as an editor's format command does
+if [ "$(printf '.a   {get   1}\n' | $TWO --fmt /dev/stdin)" == $'.a\n{ get 1 }' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL fmt from a pipe"; fi
+
 # doc/patterns.md is generated from these runs and must be up to date.
 if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
 
