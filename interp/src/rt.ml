@@ -129,3 +129,64 @@ let bounded fuel st =
       | Stream.Delay r -> go (fuel - 1) acc (Lazy.force r)
   in
   go fuel None st
+
+(* ---- taking a set apart, one element at a time ---- *)
+
+(* The positions 0 .. n-1 in an order the key picks. *)
+let order key n =
+  let a = Array.init n Fun.id in
+  if n > 1 then begin
+    (* a small generator seeded from the key: the key is already mixed *)
+    let k = Key.child key 7 n in
+    let st = ref (Int64.to_int k.Key.v0 lxor (Int64.to_int k.Key.v2 lsl 1)) in
+    for i = n - 1 downto 1 do
+      st := (!st * 2862933555777941757) + 3037000493;
+      let j = ((!st lsr 24) land 0x3FFFFFFF) mod (i + 1) in
+      let t = a.(i) in
+      a.(i) <- a.(j);
+      a.(j) <- t
+    done
+  end;
+  a
+
+(* A listed set without its i-th element. *)
+let without (xs : Obj.t array) i =
+  let n = Array.length xs in
+  let r = Array.make (n - 1) (Obj.Num Z.zero) in
+  Array.blit xs 0 r 0 i;
+  Array.blit xs (i + 1) r i (n - 1 - i);
+  Obj.Set r
+
+(* one ( set {p} \. ?/rest ): the first element, in the key's order, that
+   f accepts, with what f made of it and the rest of the set. *)
+let pick key (xs : Obj.t array) f =
+  let n = Array.length xs in
+  if n = 0 then raise Fail
+  else
+    let ord = order key n in
+    let rec go i =
+      if i = n then raise Fail
+      else match f xs.(ord.(i)) with t -> (t, without xs ord.(i)) | exception Fail -> go (i + 1)
+    in
+    go 0
+
+(* set {p} \. ?/rest: every element f accepts, in the key's order. *)
+let elements key (xs : Obj.t array) f =
+  let n = Array.length xs in
+  let ord = order key n in
+  let rec go i =
+    if i = n then Stream.Nil
+    else
+      match f xs.(ord.(i)) with
+      | t -> Stream.Cons ((t, without xs ord.(i)), lazy (go (i + 1)))
+      | exception Fail -> go (i + 1)
+  in
+  go 0
+
+(* the same through the interpreter, for a set that is not listed *)
+let one_leaf c w l key =
+  match bounded max_int (Stream.first (Eval.eval !prog (One c) w (sub l) key)) with
+  | `One (_, s) -> s
+  | _ -> raise Fail
+
+let is_empty_set w = match w with Obj.Set [||] -> true | _ -> Obj.is_set w && Obj.is_empty w

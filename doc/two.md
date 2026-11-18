@@ -1605,6 +1605,10 @@ The compiler sorts words by how many answers a step can have:
   `?/n` not yet known, is a subtraction and a range check. A `set`
   `{(k ?/v)} \. ?/rest` with `k` known is a lookup: no set has two entries
   with one key (§2).
+- **Sets taken apart in a loop.** `set {p} \. ?/rest` is a loop over the
+  set's elements in an order the seed picks, each with the set without
+  it; `one ( set {p} \. ?/rest )` picks a single element, which makes a
+  fold over a set a plain function that takes a key.
 - **Lists that are never made.** After `get [?/l ?/c ?/r]` the compiler
   knows the object is a list of those three, so a `set [?/a ?/b ?/c]` that
   follows binds them directly, and a call passes them as three arguments
@@ -1626,9 +1630,12 @@ interpreted, with the step that decided it.
 On the examples, recursive list words run about 50 to 150 times faster.
 Every word on `json.decode`'s path is a function: 60 records take 1.2 s
 interpreted and 0.01 s compiled, and a 620 KB document about a second. A
-word that is all search (`sets.permutations`) gains only about 2 times,
-since taking a set apart in every way is still the interpreter's work.
-Open: taking sets apart directly, arithmetic with several unknowns,
+word that is all search (`sets.permutations`, 40,320 answers for eight
+elements) takes 4.8 s interpreted and 0.6 s compiled; what is left there
+is the cost of fair streams.
+
+Open: splitting a set every way (`?/a \. ?/b`), arithmetic with several
+unknowns,
 numbers and floats without boxes where
 a width is known (§5.7 has the shapes), compiling effect words, and deep
 recursion (a compiled word uses the machine stack, and a step that runs

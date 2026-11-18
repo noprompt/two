@@ -687,6 +687,11 @@ rep=$($TWO --compile-report ../examples/json.two)
 ok=yes; for w in decode value string number digit negate ws object members array elements escape quote; do
   echo "$rep" | grep -q "^json\.$w  *function" || { ok=no; echo "FAIL json.$w is not a function"; }; done
 if [ $ok = yes ] && echo "$rep" | grep -q '^json\.encode  *stream  *arms that can both match'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compile report"; fi
+# one ( set {x} \. rest ) compiled: a fold is a function, and the seed
+# still picks, every element in turn
+rep=$($TWO --compile-report ../examples/sets.two)
+got=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do "$CEX" --main patterns.one-pick --seed $s; done | sort -u | wc -l)
+if echo "$rep" | grep -q '^sets\.sum-once  *function' && [ "$got" -eq 3 ] && [ "$("$CEX" --main sets.sum-once --input '{1 2 3}')" == "6" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled one over a set: $got"; fi
 rm -f "$CEX" "$CT"
 effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }

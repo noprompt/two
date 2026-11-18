@@ -17,6 +17,9 @@ let read_file f =
 (* [embedded]: a compiled program's modules (path, text) and its entry word;
    it takes no files on the command line. *)
 let main ?embedded () =
+  (* search makes many short-lived suspensions: a larger young generation
+     keeps most of them from being promoted *)
+  Gc.set { (Gc.get ()) with Gc.minor_heap_size = 4_000_000; space_overhead = 200 };
   let files = ref [] and main = ref None and input = ref "[]" in
   let compile = ref false and report = ref false in
   let preset = match embedded with

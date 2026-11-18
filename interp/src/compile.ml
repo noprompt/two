@@ -15,6 +15,7 @@ open Syntax
 
 exception Not_semi of string
 exception Unsupported of string
+exception Rekey
 
 module SM = Map.Make (String)
 
@@ -32,6 +33,9 @@ type st = {
   specs : (string * int, unit) Hashtbl.t;
   bad_specs : (string * int, unit) Hashtbl.t;
   mutable todo : (string * int) list;
+  keyed : (string, unit) Hashtbl.t;   (* one-answer words that choose by the seed *)
+  mutable key : string;               (* the OCaml variable holding the key here *)
+  mutable used_key : bool;
 }
 
 let pf = Printf.sprintf
@@ -235,6 +239,7 @@ let rec smatch_dyn ?(num = false) st env p w (k : binding SM.t -> string) =
       let z = const st "z" (pf "Z.of_string %S" (Z.to_string n)) in
       pf "(match %s with Obj.Num z when Z.equal z %s -> %s | _ -> %s)" w z (k env) fail
   | PNil -> pf "(match %s with Obj.List [] -> %s | _ -> %s)" w (k env) fail
+  | PEmpty -> pf "(if Rt.is_empty_set %s then %s else %s)" w (k env) fail
   | _ when simple p <> None ->
       pf "(if Obj.equal %s %s then %s else %s)" w (obj_const st (Option.get (simple p))) (k env) fail
   | PVar x -> (
@@ -411,11 +416,13 @@ let rec lead = function
   | Set p -> Some p
   | Seq ((Nop _ | Comment _), b) -> lead b
   | Seq (a, _) -> lead a
-  | Group a | Block a -> lead a
+  | Group a | Block a | One a -> lead a
   | _ -> None
 
 (* No object matches both patterns. Variables match anything. *)
 let rec apart p q =
+  let has_element = function POp ((Disj | Cat), ps) -> List.exists (function PSet1 _ -> true | _ -> false) ps | PSet1 _ -> true | _ -> false in
+  (p = PEmpty && has_element q) || (q = PEmpty && has_element p) ||
   let kind p =
     match p with
     | PNum _ -> `Num | PSym _ -> `Sym | PBytes _ -> `Bytes
@@ -609,10 +616,38 @@ let inline st r f =
   st.inlining <- k :: st.inlining;
   Fun.protect ~finally:(fun () -> st.inlining <- List.tl st.inlining) f
 
+(* A key of its own for a step of straight code that chooses by the seed. *)
+let site_key st =
+  st.used_key <- true;
+  st.n <- st.n + 1;
+  pf "(Key.child %s %d 0)" st.key (1000 + st.n)
+
+(* {p} \. ?/rest (either way round), with rest still unknown: the pattern
+   of one element, and the variable for the others. *)
+let take_apart env p =
+  match p with
+  | POp (Disj, ([ PSet1 q; PVar rest ] | [ PVar rest; PSet1 q ]))
+    when (not (SM.mem rest env)) && (not (List.mem rest (vars q))) && not (has_in q) ->
+      Some (q, rest)
+  | _ -> None
+
+(* The code that matches one element (in the OCaml variable a) and gives
+   the tuple of the variables it binds, with their names. *)
+let element st env q a =
+  let news = List.filter (fun x -> not (SM.mem x env)) (vars q) in
+  let got = ref None in
+  let code =
+    smatch st env q (Dyn a) (fun env' ->
+        got := Some env';
+        pf "(%s)" (String.concat ", " (List.map (fun x -> match SM.find_opt x env' with Some (Id i) -> i | _ -> raise (Not_semi "a variable the element may not bind")) news)))
+  in
+  (code, news)
+
 (* A call: to the word's version for a list of n elements, each passed on
    its own, when the object is known to be such a list. *)
 let call st prefix key (w : value) =
   let i = Hashtbl.find st.index key in
+  let extra () = if prefix = "s" && Hashtbl.mem st.keyed key then " " ^ site_key st else "" in
   match w with
   | VList vs when vs <> [] && List.length vs <= 6 && not (Hashtbl.mem st.bad_specs (key, List.length vs)) ->
       let n = List.length vs in
@@ -620,8 +655,8 @@ let call st prefix key (w : value) =
         Hashtbl.replace st.specs (key, n) ();
         st.todo <- (key, n) :: st.todo
       end;
-      pf "%s_%d_%d %s" prefix i n (String.concat " " (List.map (materialise st) vs))
-  | _ -> pf "%s_%d %s" prefix i (materialise st w)
+      pf "%s_%d_%d %s%s" prefix i n (String.concat " " (List.map (materialise st) vs)) (extra ())
+  | _ -> pf "%s_%d %s%s" prefix i (materialise st w) (extra ())
 
 (* A control with at most one answer: code that goes on with k, or raises
    Rt.Fail. Raises Not_semi if it may have several. *)
@@ -635,7 +670,27 @@ let rec semi st env c (w : value) (k : value -> binding SM.t -> string) =
       with_lets lets (k v env)
   | Set p -> smatch st env p w (fun env -> k w env)
   | Seq (a, b) -> semi st env a w (fun w' env' -> semi st env' b w' k)
-  | Group a | All a | One a -> semi st env a w k
+  | Group a | All a -> semi st env a w k
+  | One a -> (
+      let rec inner = function Group c -> inner c | c -> c in
+      match inner a with
+      | Set p when take_apart env p <> None && (try ignore (capture st (fun kk -> semi st env a w kk)); false with Not_semi _ -> true) ->
+          (* one element of a set, picked by the seed, and the rest *)
+          let q, rest = Option.get (take_apart env p) in
+          let el = fresh st "a" and xs = fresh st "a" and s = fresh st "s" in
+          let code, news = element st env q el in
+          let ids = List.map (fun x -> (x, fresh st "v")) (news @ [ rest ]) in
+          let env' = List.fold_left (fun e (x, i) -> SM.add x (Id i) e) env ids in
+          let wi = materialise st w in
+          let pat = pf "((%s), %s)" (String.concat ", " (List.map (fun x -> List.assoc x ids) news)) (List.assoc rest ids) in
+          let generic =
+            pf "(let %s = Rt.one_leaf %s %s [ %s ] %s in ((%s), Rt.var %s %S))" s (ctl_const st (Set p)) wi (pairs env (vars p)) (site_key st)
+              (String.concat ", " (List.map (fun x -> pf "Rt.var %s %S" s (Build.var_key x)) news))
+              s (Build.var_key rest)
+          in
+          pf "(let %s = (match %s with Obj.Set %s -> Rt.pick %s %s (fun %s -> %s) | _ -> %s) in %s)" pat wi xs (site_key st) xs el code
+            generic (k w env')
+      | _ -> semi st env a w k)
   | Block a -> semi st SM.empty a w (fun w' _ -> k w' env)
   | Soft (a, b) -> chain st env [ a; b ] w k
   | Alt _ ->
@@ -672,11 +727,25 @@ and chain st env cs w k =
   in
   pf "(let (%s) = %s in %s)" tuple_pat (nest codes) (k w' env')
 
+let mentions body id =
+  let n = String.length id and m = String.length body in
+  let is_id c = match c with 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false in
+  let rec go i = i + n <= m && ((String.sub body i n = id && (i + n = m || not (is_id body.[i + n]))) || go (i + 1)) in
+  go 0
+
+(* source >>= (fun j pat -> body), with the key for body derived only if
+   body uses it, and no bind at all when body just hands the answer on *)
+let bind_code src pat key' key body =
+  if body = pf "(Stream.single %s)" pat || body = pf "(Stream.single (%s))" pat then src
+  else if mentions body key' then pf "(Stream.bind_i %s (fun j (%s) -> let %s = Key.child %s 2 j in %s))" src pat key' key body
+  else pf "(Stream.bind_i %s (fun _ (%s) -> %s))" src pat body
+
 (* Any control, as a stream of answers. key is the OCaml variable that
    holds the seed's key here; k gets the object, the variables and the key
    to go on with. *)
 let rec multi st env c (w : value) key (k : value -> binding SM.t -> string -> string) =
   let direct =
+    st.key <- key;
     try
       let code, token, got = capture st (fun kk -> semi st env c w kk) in
       Some (code, token, got)
@@ -702,8 +771,7 @@ let rec multi st env c (w : value) key (k : value -> binding SM.t -> string -> s
             caps
         in
         let key' = fresh st "key" in
-        pf "(Stream.bind_i %s (fun j (%s) -> let %s = Key.child %s 2 j in %s))" (make ks codes) tuple_pat key' key
-          (k w' env' key')
+        bind_code (make ks codes) tuple_pat key' key (k w' env' key')
       in
       match c with
       | Seq (a, b) -> multi st env a w key (fun w' env' key' -> multi st env' b w' key' k)
@@ -736,6 +804,25 @@ let rec multi st env c (w : value) key (k : value -> binding SM.t -> string -> s
       | One a ->
           from_arms [ a ] (fun ks codes ->
               pf "(Stream.first (let %s = Key.child %s 12 0 in %s))" (List.nth ks 0) key (List.nth codes 0))
+      | Set p when (match take_apart env p with Some (q, _) -> (try ignore (element st env q "a"); true with Not_semi _ -> false) | None -> false) ->
+          (* every element of a set in turn, with the rest: a loop *)
+          let q, rest = Option.get (take_apart env p) in
+          let el = fresh st "a" and xs = fresh st "a" and s = fresh st "s" and key' = fresh st "key" in
+          let code, news = element st env q el in
+          let ids = List.map (fun x -> (x, fresh st "v")) (news @ [ rest ]) in
+          let env' = List.fold_left (fun e (x, i) -> SM.add x (Id i) e) env ids in
+          let wi = fresh st "w" in
+          let pat = pf "((%s), %s)" (String.concat ", " (List.map (fun x -> List.assoc x ids) news)) (List.assoc rest ids) in
+          let generic =
+            pf "(Stream.map (fun (_, %s) -> ((%s), Rt.var %s %S)) (Rt.leaf %s %s [ %s ] (Key.child %s 1 0)))" s
+              (String.concat ", " (List.map (fun x -> pf "Rt.var %s %S" s (Build.var_key x)) news))
+              s (Build.var_key rest) (ctl_const st c) wi (pairs env (vars p)) key
+          in
+          pf "(let %s = %s in %s)" wi (materialise st w)
+            (bind_code
+               (pf "(match %s with Obj.Set %s -> Rt.elements (Key.child %s 1 0) %s (fun %s -> %s) | _ -> %s)" wi xs key xs el code generic)
+               pat key' key
+               (k (Dyn wi) env' key'))
       | Get p | Set p ->
           let bound = pairs env (vars p) in
           let news = match c with Set _ -> List.filter (fun x -> not (SM.mem x env)) (binders p) | _ -> [] in
@@ -754,7 +841,7 @@ let rec multi st env c (w : value) key (k : value -> binding SM.t -> string -> s
           if Resolve.is_effect r.name then raise (Unsupported "a call to an effect word");
           let from src =
             let w' = fresh st "w" and key' = fresh st "key" in
-            pf "(Stream.bind_i %s (fun j %s -> let %s = Key.child %s 2 j in %s))" src w' key' key (k (Dyn w') env key')
+            bind_code src w' key' key (k (Dyn w') env key')
           in
           match word_body st r with
           | BInline a -> inline st r (fun () -> multi st env a w key k)
@@ -782,8 +869,13 @@ let word_code ?n st key =
         let ps = List.init n (fun j -> pf "x%d" j) in
         (pf "_%d" n, String.concat " " ps, VList (List.map (fun p -> Dyn p) ps))
   in
+  st.key <- "key";
+  st.used_key <- false;
   match Hashtbl.find st.status key with
-  | S -> pf "s_%d%s %s = %s" i name params (semi st SM.empty body w (fun w' _ -> materialise st w'))
+  | S ->
+      let code = semi st SM.empty body w (fun w' _ -> materialise st w') in
+      if st.used_key && not (Hashtbl.mem st.keyed key) then begin Hashtbl.replace st.keyed key (); raise Rekey end;
+      pf "s_%d%s %s%s = %s" i name params (if Hashtbl.mem st.keyed key then " key" else "") code
   | M ->
       pf "m_%d%s %s key = Stream.delay (fun () -> %s)" i name params
         (multi st SM.empty body w "key" (fun w' _ _ -> pf "(Stream.single %s)" (materialise st w')))
@@ -793,7 +885,7 @@ let word_code ?n st key =
    text for the rest, and the interpreter's command line. *)
 let program (prog : Resolve.program) (texts : (string list * string) list) (entry : string option) =
   let st =
-    { prog; status = Hashtbl.create 64; index = Hashtbl.create 64; n = 0; consts = Buffer.create 4096; const_tbl = Hashtbl.create 64; inlining = []; specs = Hashtbl.create 16; bad_specs = Hashtbl.create 16; todo = [] }
+    { prog; status = Hashtbl.create 64; index = Hashtbl.create 64; n = 0; consts = Buffer.create 4096; const_tbl = Hashtbl.create 64; inlining = []; specs = Hashtbl.create 16; bad_specs = Hashtbl.create 16; todo = []; keyed = Hashtbl.create 16; key = "key"; used_key = false }
   in
   let keys =
     List.filter_map
@@ -813,6 +905,7 @@ let program (prog : Resolve.program) (texts : (string list * string) list) (entr
       (fun k ->
         if Hashtbl.find st.status k <> I then
           try ignore (word_code st k) with
+          | Rekey -> changed := true
           | Not_semi why -> Hashtbl.replace st.status k M; Hashtbl.replace why_tbl k why; changed := true
           | Unsupported why -> Hashtbl.replace st.status k I; Hashtbl.replace why_tbl k why; changed := true)
       keys
@@ -846,7 +939,8 @@ let program (prog : Resolve.program) (texts : (string list * string) list) (entr
       match Hashtbl.find st.status k with
       | S ->
           Buffer.add_string b
-            (pf "  Eval.register %S (fun w _ -> match s_%d w with v -> Stream.single v | exception Rt.Fail -> Stream.Nil);\n" k i)
+            (pf "  Eval.register %S (fun w key -> match s_%d w%s with v -> Stream.single v | exception Rt.Fail -> Stream.Nil);\n" k i
+               (if Hashtbl.mem st.keyed k then " key" else ""))
       | _ -> Buffer.add_string b (pf "  Eval.register %S m_%d;\n" k i))
     live;
   Buffer.add_string b
