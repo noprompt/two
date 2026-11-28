@@ -1,0 +1,7 @@
+req sets
+req std/io
+
+!main
+{  get {1 2 3}
+   all ( exe sets.permutations )
+   exe std/io!print }

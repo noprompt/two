@@ -1,0 +1,99 @@
+req std/float
+req std/vec
+
+/// floats: values with a width, rounded as IEEE 754 says
+.sum
+{ get 0.1 + 0.2 }
+
+.sum32
+{ get (0.1 + 0.2)^f32 }
+
+.lit32
+{ get 0.1^f32 }
+
+.absorbed
+{ get 1e16 + 1.0 }
+
+.order
+{ get {2.5 -1.0 nan -0.0 0.0 inf -inf} }
+
+.mixed
+{ get 1 + 1.5 }
+
+.zeros
+{  get 0.0
+   set -0.0 }
+
+.nan
+{  get nan
+   set nan }
+
+.fits32
+{ set ?/x^f32 }
+
+.minus
+{  set ?/a + 1.0
+   get ?/a }
+
+.third
+{  set 3.0 * ?/a
+   get ?/a }
+
+.linear
+{  set 2.0 * ?/a + 1.0
+   get ?/a }
+
+.saturate
+{ get (448.0 + 448.0)^f8 }
+
+.pairs8
+{  set (?/a + ?/b)^f8
+   get [?/a ?/b] }
+
+.all8
+{ get in(^f8) }
+
+.all8e5m2
+{ get in(^f8e5m2) }
+
+.type8
+{ get [^f8 ^f8e4m3 ^f8e5m2 ^f16 ^f32 ^f64] }
+
+.vec
+{ get 2.0 * <1.5 2.5> + <0.5 0.25> }
+
+.vec-solve
+{  set ?/v + <1.0 1.0>
+   get ?/v }
+
+.div
+{ exe std/float.div }
+
+.less
+{ exe std/float.lt }
+
+.floor
+{ exe std/float.floor }
+
+.sqrt
+{ exe std/float.sqrt }
+
+.parse
+{ exe std/float.parse }
+
+.show
+{ exe std/float.show }
+
+.bits
+{ exe std/float.bits }
+
+.from-int
+{ exe std/float.from-int }
+
+.dot
+{ exe std/vec.dot }
+
+.rotate
+{  set ?/p
+   get [<<0.0 -1.0> <1.0 0.0>> ?/p]
+   exe std/vec.matmul }

@@ -1,0 +1,25 @@
+/// get: a product, numbered in mixed radix and permuted as a whole
+.pairs
+{ get [in(^u16) in(^u16)] }
+
+/// set: picks dovetailed, so the first element is not stuck
+.picks
+{  get ^u16
+   set {?/x} \. {?/y} \. ?/r
+   get [?/x ?/y] }
+
+/// unranking a large range with removed members
+.holes
+{  get ^u13
+   set {5} \. {6} \. {8191} \. ?/r
+   get in(?/r) }
+
+/// every combination exactly once, small and large
+.two
+{ get [in(^u2) in(^u2)] }
+
+.three
+{ get [in(^u1) in(^u2) in({:a :b :c})] }
+
+.big3
+{ get [in(^u4) in(^u4) in(^u4)] }

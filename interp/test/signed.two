@@ -1,0 +1,31 @@
+.pred
+{  set ?/x^i8 + 1
+   get ?/x }
+
+.unsigned-pred
+{  set ?/x + 1
+   get ?/x }
+
+.split
+{  set ?/a^i2 + ?/b^i2
+   get [?/a ?/b] }
+
+.split8
+{  set ?/a^i8 + ?/b^i8
+   get [?/a ?/b] }
+
+.half
+{  set 2 * ?/x^i8
+   get ?/x }
+
+.negate
+{  set ?/x^i64 + 0
+   get 0
+   set ?/neg^i64 + ?/x
+   get ?/neg }
+
+.small
+{ get ^i2 }
+
+.too-big
+{ get 128^i8 }

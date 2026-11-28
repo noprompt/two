@@ -1,0 +1,40 @@
+req std/io
+
+/// [path encoding text] → writes text to the file in that encoding
+!write-in
+{  set [?/path ?/enc ?/text]
+   get [std/io:write ?/path ?/enc]
+   exe std/io!open
+   (  set [std/io:ok ?/h]
+      get [?/h ?/text]
+      exe std/io!write
+      (  set [std/io:ok]
+         get ?/h
+         exe std/io!close
+      |  set [std/io:error ?/why]
+         get ?/h
+         exe std/io!close
+         get [:error ?/why]
+         exe std/io!print ) ) }
+
+/// [path encoding] → prints the file's text, decoded, or the error
+!read-in
+{  set [?/path ?/enc]
+   get [std/io:read ?/path ?/enc]
+   exe std/io!open
+   set [std/io:ok ?/h]
+   get [?/h ""]
+   exe !all
+   exe std/io!print }
+
+!all
+{  set [?/h ?/acc]
+   get ?/h
+   exe std/io!read
+   (  set [std/io:ok ?/c]
+      get [?/h ?/acc . ?/c]
+      exe !all
+   |  set [std/io:end]
+      get ?/acc
+   |  set [std/io:error ?/why]
+      get [:error ?/why] ) }

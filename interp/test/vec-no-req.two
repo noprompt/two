@@ -1,0 +1,3 @@
+.x
+{  get <1>
+   exe std/vec.size }

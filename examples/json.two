@@ -1,0 +1,382 @@
+req std/ascii
+req std/unicode
+
+/// The values .decode gives and .encode takes. Membership is a match, so
+/// set in(^value) checks that an object is one.
+^value {:null :true :false} . ^number . ^text . ^array . ^object
+
+^number ^i64 . ^u64
+
+^text ^("" . many(in(std/unicode^char)))
+
+^array ^([] . many([in(^value)]))
+
+/// an object: entries whose keys are text, one value each
+^object ^(many({(in(^text) in(^value))}))
+
+/// an object → itself, if it is a JSON value
+.is-value
+{ set in(^value) }
+
+/// a string → [json:ok v], where v is in ^value, or [json:error [line column] message]
+.decode
+{  set ?/text
+   get [1 1 ?/text]
+   exe .value
+   (  set [:error ?/at ?/msg]
+      get [:error ?/at ?/msg]
+   |  set [:ok ?/v ?/s]
+      get ?/s
+      exe .ws
+      (  set [?/l ?/c ""]
+         get [:ok ?/v]
+      |  set [?/l ?/c (char(?/ch) . ?/r)]
+         get [:error [?/l ?/c] "unexpected text after the value"] ) ) }
+
+/// [line column rest] with leading whitespace skipped; JSON's whitespace is
+/// narrower than std/ascii^space, and a newline starts a new line
+.ws
+{  (  set [?/l ?/c (in({" " "\t" "\r"}) . ?/r)]
+      get [?/l (?/c + 1) ?/r]
+      exe .ws
+   |  set [?/l ?/c ("\n" . ?/r)]
+      get [(?/l + 1) 1 ?/r]
+      exe .ws )
+;  nop "no more whitespace" }
+
+/// [line column rest] → [:ok value state] or [:error position message]
+.value
+{  exe .ws
+   (  (  set [?/l ?/c ("null" . ?/r)]
+         get [:ok :null [?/l (?/c + 4) ?/r]]
+      |  set [?/l ?/c ("true" . ?/r)]
+         get [:ok :true [?/l (?/c + 4) ?/r]]
+      |  set [?/l ?/c ("false" . ?/r)]
+         get [:ok :false [?/l (?/c + 5) ?/r]]
+      |  set [?/l ?/c ("\"" . ?/r)]
+         get [?/l (?/c + 1) ?/r "" [?/l ?/c]]
+         exe .string
+      |  set [?/l ?/c ("[" . ?/r)]
+         get [?/l (?/c + 1) ?/r [?/l ?/c]]
+         exe .array
+      |  set [?/l ?/c ("{" . ?/r)]
+         get [?/l (?/c + 1) ?/r [?/l ?/c]]
+         exe .object
+      |  set [?/l ?/c (char(?/ch) . ?/r)]
+         get ?/ch
+         exe .digit
+         set ?/d
+         get [?/l (?/c + 1) ?/r ?/d]
+         exe .number
+      |  set [?/l ?/c ("-" . char(?/ch) . ?/r)]
+         get ?/ch
+         exe .digit
+         set ?/d
+         get [?/l (?/c + 2) ?/r ?/d]
+         exe .number
+         exe .negate )
+   ;  (  set [?/l ?/c ("-" . ?/r)]
+         get [:error [?/l ?/c] "expected a digit after -"] )
+   ;  (  set [?/l ?/c ""]
+         get [:error [?/l ?/c] "unexpected end of input"]
+      |  set [?/l ?/c (char(?/ch) . ?/r)]
+         get [:error [?/l ?/c] "expected a value"] ) ) }
+
+/// [:ok n state] → [:ok -n state]; errors pass through
+.negate
+{  set [:ok ?/n ?/s]
+   get 0
+   set ?/neg^i64 + ?/n
+   get [:ok ?/neg ?/s]
+|  set [:error ?/at ?/msg]
+   get [:error ?/at ?/msg] }
+
+/// a code point → the value of the digit it is; fails for anything else
+.digit
+{  set ?/ch
+   get char(?/ch)
+   set in(std/ascii^digit)
+   get ?/ch
+   set 48 + ?/d
+   get ?/d }
+
+/// [line column rest value-so-far]
+.number
+{  (  set [?/l ?/c (char(?/ch) . ?/r) ?/acc]
+      get ?/ch
+      exe .digit
+      set ?/d
+      get [?/l (?/c + 1) ?/r (10 * ?/acc + ?/d)]
+      exe .number
+   |  set [?/l ?/c ("." . ?/r) ?/acc]
+      get [:error [?/l ?/c] "fractions are not supported"]
+   |  set [?/l ?/c ("e" . ?/r) ?/acc]
+      get [:error [?/l ?/c] "exponents are not supported"]
+   |  set [?/l ?/c ("E" . ?/r) ?/acc]
+      get [:error [?/l ?/c] "exponents are not supported"] )
+;  (  set [?/l ?/c ?/r ?/acc]
+      get [:ok ?/acc [?/l ?/c ?/r]] ) }
+
+/// [line column rest text-so-far start], just after the opening quote
+.string
+{  (  set [?/l ?/c ("\"" . ?/r) ?/acc ?/start]
+      get [:ok ?/acc [?/l (?/c + 1) ?/r]]
+   |  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
+      get {("\"" "\"") ("\\" "\\") ("/" "/") ("n" "\n") ("t" "\t") ("r" "\r")}
+      set {(char(?/e) ?/out)} \. ?/others
+      get ?/acc . ?/out
+      set ?/acc2
+      get [?/l (?/c + 2) ?/r ?/acc2 ?/start]
+      exe .string
+   |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
+      get {char(?/ch)} \. {"\"" "\\"}
+      nop "JSON's control characters are 0-31; std/ascii^control also has DEL, which JSON allows"
+      get max(?/ch 32)
+      set ?/ch
+      get [?/l (?/c + 1) ?/r (?/acc . char(?/ch)) ?/start]
+      exe .string )
+;  (  set [?/l ?/c ("\\" . char(?/e) . ?/r) ?/acc ?/start]
+      get [:error [?/l ?/c] "unknown escape"]
+   |  set [?/l ?/c (char(?/ch) . ?/r) ?/acc ?/start]
+      get {char(?/ch)} \. {"\\"}
+      get [:error [?/l ?/c] "control character in string"]
+   |  set [?/l ?/c "\\" ?/acc ?/start]
+      get [:error ?/start "unterminated string"]
+   |  set [?/l ?/c "" ?/acc ?/start]
+      get [:error ?/start "unterminated string"] ) }
+
+/// [line column rest start], just after [
+.array
+{  set [?/l ?/c ?/r ?/start]
+   get [?/l ?/c ?/r]
+   exe .ws
+   (  (  set [?/l2 ?/c2 ("]" . ?/r2)]
+         get [:ok [] [?/l2 (?/c2 + 1) ?/r2]] )
+   ;  (  set ?/s
+         get [?/s [] ?/start]
+         exe .elements ) ) }
+
+.elements
+{  set [?/s ?/acc ?/start]
+   get ?/s
+   exe .value
+   (  set [:error ?/at ?/msg]
+      get [:error ?/at ?/msg]
+   |  set [:ok ?/v ?/s2]
+      get ?/s2
+      exe .ws
+      (  (  set [?/l ?/c ("," . ?/r)]
+            get [[?/l (?/c + 1) ?/r] (?/acc . [?/v]) ?/start]
+            exe .elements
+         |  set [?/l ?/c ("]" . ?/r)]
+            get [:ok (?/acc . [?/v]) [?/l (?/c + 1) ?/r]]
+         |  set [?/l ?/c ""]
+            get [:error ?/start "unterminated array"] )
+      ;  (  set [?/l ?/c ?/r]
+            get [:error [?/l ?/c] "expected , or ]"] ) ) ) }
+
+/// [line column rest start], just after {
+.object
+{  set [?/l ?/c ?/r ?/start]
+   get [?/l ?/c ?/r]
+   exe .ws
+   (  (  set [?/l2 ?/c2 ("}" . ?/r2)]
+         get [:ok {} [?/l2 (?/c2 + 1) ?/r2]] )
+   ;  (  set ?/s
+         get [?/s {} ?/start]
+         exe .members ) ) }
+
+.members
+{  set [?/s ?/acc ?/start]
+   get ?/s
+   exe .ws
+   set [?/kl ?/kc ?/kr]
+   (  (  set [?/l ?/c ("\"" . ?/r)]
+         get [?/l (?/c + 1) ?/r "" [?/l ?/c]]
+         exe .string )
+   ;  (  set [?/l ?/c ?/r]
+         get [:error [?/l ?/c] "expected a string key"] ) )
+   (  set [:error ?/at ?/msg]
+      get [:error ?/at ?/msg]
+   |  set [:ok ?/k ?/s2]
+      get ?/s2
+      exe .ws
+      (  (  set [?/l2 ?/c2 (":" . ?/r2)]
+            get [?/l2 (?/c2 + 1) ?/r2]
+            exe .value
+            set ?/res
+            get [?/res ?/k ?/acc ?/start [?/kl ?/kc]]
+            exe .member )
+      ;  (  set [?/l2 ?/c2 ?/r2]
+            get [:error [?/l2 ?/c2] "expected :"] ) ) ) }
+
+/// add one key/value pair, then expect , or }
+.member
+{  set [?/res ?/k ?/acc ?/start ?/keypos]
+   get ?/res
+   (  set [:error ?/at ?/msg]
+      get [:error ?/at ?/msg]
+   |  set [:ok ?/v ?/s]
+      (  (  get {(?/k ?/v)} \. ?/acc
+            set ?/acc2
+            get ?/s
+            exe .ws
+            (  (  set [?/l ?/c ("," . ?/r)]
+                  get [[?/l (?/c + 1) ?/r] ?/acc2 ?/start]
+                  exe .members
+               |  set [?/l ?/c ("}" . ?/r)]
+                  get [:ok ?/acc2 [?/l (?/c + 1) ?/r]]
+               |  set [?/l ?/c ""]
+                  get [:error ?/start "unterminated object"] )
+            ;  (  set [?/l ?/c ?/r]
+                  get [:error [?/l ?/c] "expected , or }"] ) ) )
+      ;  ( get [:error ?/keypos "duplicate key"] ) ) ) }
+
+/// value → text
+.encode
+{  set :null
+   get "null"
+|  set :true
+   get "true"
+|  set :false
+   get "false"
+|  set ?/t . ""
+   get ?/t
+   exe .quote
+|  set ?/n + 0
+   get ?/n
+   exe .digits
+|  set ?/n^i64 + 0
+   get 0
+   set ?/pos + ?/n
+   get max(?/pos 1)
+   set ?/pos
+   get ?/pos
+   exe .digits
+   set ?/d
+   get "-" . ?/d
+|  set []
+   get "[]"
+|  set [?/x] . ?/xs
+   get ?/x
+   exe .encode
+   set ?/first
+   get ?/xs
+   exe .items
+   set ?/more
+   get "[" . ?/first . ?/more . "]"
+|  set {}
+   get "{}"
+|  one ( set {(?/k ?/v)} \. ?/rest )
+   get [?/k ?/v]
+   exe .pair
+   set ?/first
+   get ?/rest
+   exe .pairs
+   set ?/more
+   get "{" . ?/first . ?/more . "}" }
+
+.items
+{  set []
+   get ""
+|  set [?/x] . ?/xs
+   get ?/x
+   exe .encode
+   set ?/first
+   get ?/xs
+   exe .items
+   set ?/more
+   get ", " . ?/first . ?/more }
+
+.pair
+{  set [?/k ?/v]
+   get ?/k
+   exe .quote
+   set ?/key
+   get ?/v
+   exe .encode
+   set ?/val
+   get ?/key . ": " . ?/val }
+
+.pairs
+{  set {}
+   get ""
+|  one ( set {(?/k ?/v)} \. ?/rest )
+   get [?/k ?/v]
+   exe .pair
+   set ?/first
+   get ?/rest
+   exe .pairs
+   set ?/more
+   get ", " . ?/first . ?/more }
+
+.quote
+{  exe .escape
+   set ?/e
+   get "\"" . ?/e . "\"" }
+
+.escape
+{  set ""
+   get ""
+|  set "\"" . ?/r
+   get ?/r
+   exe .escape
+   set ?/e
+   get "\\\"" . ?/e
+|  set "\\" . ?/r
+   get ?/r
+   exe .escape
+   set ?/e
+   get "\\\\" . ?/e
+|  set "\n" . ?/r
+   get ?/r
+   exe .escape
+   set ?/e
+   get "\\n" . ?/e
+|  set "\t" . ?/r
+   get ?/r
+   exe .escape
+   set ?/e
+   get "\\t" . ?/e
+|  set "\r" . ?/r
+   get ?/r
+   exe .escape
+   set ?/e
+   get "\\r" . ?/e
+|  set char(?/ch) . ?/r
+   get {char(?/ch)} \. {"\t" "\n" "\r" "\"" "\\"}
+   get ?/r
+   exe .escape
+   set ?/e
+   get char(?/ch) . ?/e }
+
+/// a number in decimal: n = 10·q + d, solved by matching
+.digits
+{  set ?/n
+   get max(?/n 9)
+   set 9
+   get char(?/n + 48)
+|  set ?/n
+   get max(?/n 10)
+   set ?/n
+   get ?/n
+   set 10 * ?/q + ?/d^u4
+   get max(?/d 9)
+   set 9
+   get ?/q
+   exe .digits
+   set ?/front
+   get ?/front . char(?/d + 48) }
+
+/// a string → the value it decodes to, checked against ^value
+.decoded-value
+{  exe .decode
+   set [:ok ?/v]
+   get ?/v
+   exe .is-value }
+
+.roundtrip
+{  exe .decode
+   set [:ok ?/v]
+   get ?/v
+   exe .encode }

@@ -1,0 +1,27 @@
+json.decode "[1, [2, [3, [4, {\"a\": [true, false, null]}]]], -5, \"x\\ny\"]"
+json.decode "{\"k\": {\"k\": {\"k\": [\"é\", \"\\u\"]}}}"
+json.decode "  [ 1 , 2 ,  ]"
+json.decode "{\"a\" 1}"
+json.decode "\"unterminated"
+json.decode "-"
+json.decode "123456789012345"
+json.decode "[\"\\t\\\"\\\\\"]"
+json.encode [json:null [json:true [json:false [1 -2 "a\"b\n"]]] {("k" {("j" [])})}]
+json.encode {}
+json.encode -9223372036854775808
+json.roundtrip "[[[[[[]]]]], {\"a\": {\"b\": {}}}]"
+json.ws [1 1 "  \n\t\r x"]
+json.digits 18446744073709551615
+lists.reverse [1 [2] "three" {4} (5 6) <7 8> :x 7 8 9 10 11 12]
+lists.length [1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20]
+lists.at-least-2 [5 0 1 2 9 3 2 7]
+lists.member [2 [1 2 3 2 2]]
+sets.permutations {1 2 3 4}
+sets.powerset {:a :b :c}
+sets.subset [{1} {1 2 3}]
+sets.intersection [{1 2 3 4} {2 4 6}]
+stats.histogram [1 2 2 3 3 3]
+top.largest [3 9 2 9 1]
+top.top-two [3 9 2 9 1]
+signed.split8 -100
+signed.half -128

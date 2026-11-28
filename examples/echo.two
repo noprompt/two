@@ -1,0 +1,109 @@
+req lines
+req std/int
+req std/io
+req std/net
+req std/os
+req std/text
+
+/// An echo server and its client, over TCP.
+/// two echo.two --main !serve -- PORT       answers each line in upper case, one connection at a time
+/// two echo.two --main !send -- PORT TEXT   sends a line and prints the answer
+/// With port 0 the server picks a free port and prints it.
+!serve
+{  exe std/os!args
+   set [?/arg]
+   get ?/arg
+   exe std/int.parse
+   set ?/port
+   get ["127.0.0.1" ?/port]
+   exe std/net!listen
+   (  set [std/net:ok ?/listener ?/actual]
+      get ?/actual
+      exe std/int.show
+      set ?/shown
+      get "listening on " . ?/shown . "\n"
+      exe !say
+      get ?/listener
+      exe !accept-all
+   |  set [std/net:error ?/why]
+      get ?/why . "\n"
+      exe !say
+      get 1
+      exe std/os!exit ) }
+
+/// a listener → serves connections for ever, each in its own job
+!accept-all
+{  set ?/listener
+   get ?/listener
+   exe std/net!accept
+   set [std/net:ok ?/conn ?/peer]
+   job (  get ?/conn
+          exe !serve-one )
+   get ?/listener
+   exe !accept-all }
+
+/// a connection → echoes until it closes; a line "quit" stops the whole server
+!serve-one
+{  set ?/conn
+   get ?/conn
+   exe !echo
+   set ?/last
+   get ?/conn
+   exe std/io!close
+   (  get ?/last
+      set "quit\n"
+      get 0
+      exe std/os!exit
+   ;  nop "an ordinary connection: the job ends here" ) }
+
+/// a connection → answers each line in upper case; gives the last line read
+!echo
+{  set ?/conn
+   (  get ?/conn
+      exe lines!read
+      set ?/line
+      exe std/text.upper
+      set ?/loud
+      get [?/conn ?/loud]
+      exe lines!write
+      get ?/conn
+      exe std/io!flush
+      (  get ?/line
+         set "quit\n"
+      ;  get ?/conn
+         exe !echo )
+   ;  get "" ) }
+
+!send
+{  exe std/os!args
+   set [?/arg ?/text]
+   get ?/arg
+   exe std/int.parse
+   set ?/port
+   get ["127.0.0.1" ?/port]
+   exe std/net!connect
+   (  set [std/net:ok ?/conn]
+      get [?/conn (?/text . "\n")]
+      exe lines!write
+      get ?/conn
+      exe std/io!flush
+      get ?/conn
+      exe lines!read
+      exe !say
+      get ?/conn
+      exe std/io!close
+   |  set [std/net:error ?/why]
+      get "cannot connect: " . ?/why . "\n"
+      exe !say
+      get 1
+      exe std/os!exit ) }
+
+!say
+{  set ?/text
+   exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/out ?/text]
+   exe std/io!write
+   set [std/io:ok]
+   get ?/out
+   exe std/io!flush }

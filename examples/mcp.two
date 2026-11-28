@@ -1,0 +1,62 @@
+req json
+req lines
+req std/io
+
+!main
+{  exe std/io!stdin
+   set [std/io:ok ?/in]
+   exe std/io!stdout
+   set [std/io:ok ?/out]
+   get [?/in ?/out]
+   exe !serve
+   get ?/in
+   exe std/io!close
+   set [std/io:ok]
+   get ?/out
+   exe std/io!close
+   set [std/io:ok] }
+
+!serve
+{  set [?/in ?/out]
+   (  get ?/in
+      exe lines!read
+      (  exe .reply
+         set ?/answer
+         get [?/out ?/answer]
+         exe lines!write
+      ;  nop "a notification: nothing to send" )
+      get [?/in ?/out]
+      exe !serve
+   ;  nop "the client closed the connection" ) }
+
+/// one line of JSON in, one line of JSON out (pure)
+.reply
+{  exe json.decode
+   (  set [json:ok ?/request]
+      get ?/request
+      exe .handle
+   |  set [json:error ?/at ?/msg]
+      get {("jsonrpc" "2.0") ("id" json:null) ("error" {("code" -32700) ("message" ?/msg)})} )
+   exe json.encode
+   set ?/text
+   get ?/text . "\n" }
+
+/// requests have an id; notifications don't, so they get no answer
+.handle
+{  set {("id" ?/id)} \. ?/rest
+   get ?/rest
+   (  (  exe .result
+         set ?/result
+         get {("jsonrpc" "2.0") ("id" ?/id) ("result" ?/result)} )
+   ;  ( get {("jsonrpc" "2.0") ("id" ?/id) ("error" {("code" -32601) ("message" "method not found")})} ) ) }
+
+.result
+{  set {("method" "initialize")} \. ?/r
+   get {("protocolVersion" "2025-06-18") ("serverInfo" {("name" "two-demo") ("version" "0.1")}) ("capabilities" {("tools" {})})}
+|  set {("method" "tools/list")} \. ?/r
+   get {("tools" [{("name" "add") ("description" "Add two numbers") ("inputSchema" {("type" "object") ("properties" {("a" {("type" "number")}) ("b" {("type" "number")})}) ("required" ["a" "b"])})}])}
+|  set {("method" "tools/call") ("params" ({("name" "add") ("arguments" {("a" ?/a) ("b" ?/b)})} \. ?/more))} \. ?/r
+   get ?/a + ?/b
+   exe json.encode
+   set ?/sum
+   get {("content" [{("type" "text") ("text" ?/sum)}])} }

@@ -1,0 +1,15 @@
+.people
+{ get {[1 "ada"] [2 "alan"] [3 "grace"]} }
+
+.depts
+{ get {[1 :math] [3 :navy]} }
+
+/// a join: ?/id appears in both tables
+.staff
+{  exe .people
+   set ?/ps
+   exe .depts
+   set ?/ds
+   get [?/ps ?/ds]
+   set [({[?/id ?/name]} \. ?/other-people) ({[?/id ?/dept]} \. ?/other-depts)]
+   get [?/name ?/dept] }

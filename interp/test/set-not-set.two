@@ -1,0 +1,4 @@
+^pair [1 2]
+
+.x
+{ get in(^pair) }

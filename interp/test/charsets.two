@@ -1,0 +1,4 @@
+req std/unicode
+
+.all
+{  get in(std/unicode^char) }

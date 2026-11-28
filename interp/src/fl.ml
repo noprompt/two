@@ -1,0 +1,190 @@
+(* Floats (doc/two.md §2). A float object is a value: a double, with one NaN.
+   A format (^f8, ^f16, ^f32, ^f64, …) is the set of values that many bits
+   can hold; every format's values are doubles, so one representation
+   serves them all. Arithmetic in a format is exact arithmetic on rationals
+   followed by rounding to nearest, ties to even, so it is what IEEE 754
+   specifies for that format. Equality is by bits and the order is
+   totalOrder: -inf < … < -0 < +0 < … < +inf < NaN. *)
+
+type fmt = {
+  name : string;
+  p : int;          (* precision: mantissa bits plus the implicit one *)
+  emin : int;       (* exponent of the smallest normal number *)
+  emax : int;       (* exponent of the largest finite number *)
+  max : float;      (* the largest finite number *)
+  has_inf : bool;   (* without infinities, overflow saturates at max *)
+  bits : int;
+}
+
+let f64 = { name = "f64"; p = 53; emin = -1022; emax = 1023; max = max_float; has_inf = true; bits = 64 }
+let f32 = { name = "f32"; p = 24; emin = -126; emax = 127; max = ldexp (2. -. ldexp 1. (-23)) 127; has_inf = true; bits = 32 }
+let f16 = { name = "f16"; p = 11; emin = -14; emax = 15; max = 65504.; has_inf = true; bits = 16 }
+
+(* The two 8-bit formats of "FP8 Formats for Deep Learning" (Micikevicius
+   et al. 2022). E5M2 follows IEEE conventions. E4M3 has no infinities:
+   its top exponent holds ordinary numbers, up to 448. *)
+let e5m2 = { name = "f8e5m2"; p = 3; emin = -14; emax = 15; max = 57344.; has_inf = true; bits = 8 }
+let e4m3 = { name = "f8"; p = 4; emin = -6; emax = 8; max = 448.; has_inf = false; bits = 8 }
+
+let formats = [ ("f8", e4m3); ("f8e4m3", e4m3); ("f8e5m2", e5m2); ("f16", f16); ("f32", f32); ("f64", f64) ]
+let find name = List.assoc_opt name formats
+
+let canon x = if x <> x then nan else x
+let is_nan x = x <> x
+let finite x = Float.is_finite x
+let negative x = Int64.compare (Int64.bits_of_float x) 0L < 0
+
+(* totalOrder *)
+let key x =
+  let b = Int64.bits_of_float (canon x) in
+  if Int64.compare b 0L < 0 then Int64.logxor b Int64.max_int else b
+
+let compare a b = Int64.compare (key a) (key b)
+let equal a b = compare a b = 0
+
+let pow2 k = if k >= 0 then Q.of_bigint (Z.shift_left Z.one k) else Q.make Z.one (Z.shift_left Z.one (-k))
+
+(* The value of the format nearest to a rational (ties to even). *)
+let round fmt q =
+  if Q.sign q = 0 then 0.0
+  else
+    let neg = Q.sign q < 0 in
+    let a = Q.abs q in
+    let e0 = Z.numbits (Q.num a) - Z.numbits (Q.den a) in
+    let e = if Q.lt a (pow2 e0) then e0 - 1 else e0 in
+    let qexp = Stdlib.max e fmt.emin - (fmt.p - 1) in
+    let k = Q.div a (pow2 qexp) in
+    let fl = Z.fdiv (Q.num k) (Q.den k) in
+    let c = Q.compare (Q.sub k (Q.of_bigint fl)) (Q.make Z.one (Z.of_int 2)) in
+    let ki = if c > 0 || (c = 0 && Z.is_odd fl) then Z.succ fl else fl in
+    let r = ldexp (Z.to_float ki) qexp in
+    let r = if r > fmt.max then if fmt.has_inf then infinity else fmt.max else r in
+    if neg then -.r else r
+
+let representable fmt x =
+  if is_nan x then true
+  else if not (finite x) then fmt.has_inf
+  else x = 0.0 || round fmt (Q.of_float x) = x
+
+(* x rounded into the format. *)
+let fit fmt x =
+  if is_nan x then nan
+  else if not (finite x) then if fmt.has_inf then x else if x > 0. then fmt.max else -.fmt.max
+  else if x = 0.0 || fmt == f64 then x
+  else round fmt (Q.of_float x)
+
+let add fmt a b =
+  if not (finite a && finite b) then fit fmt (canon (a +. b))
+  else if fmt == f64 then a +. b
+  else
+    let s = Q.add (Q.of_float a) (Q.of_float b) in
+    if Q.sign s = 0 then a +. b (* the sign of an exact zero *) else round fmt s
+
+let mul fmt a b =
+  if not (finite a && finite b) then fit fmt (canon (a *. b))
+  else if fmt == f64 then a *. b
+  else
+    let s = Q.mul (Q.of_float a) (Q.of_float b) in
+    if Q.sign s = 0 then a *. b else round fmt s
+
+(* A literal: decimal digits (rounded exactly), a hexadecimal float, inf, -inf or nan. *)
+let of_literal fmt text =
+  match text with
+  | "inf" -> if fmt.has_inf then Some infinity else None
+  | "-inf" -> if fmt.has_inf then Some neg_infinity else None
+  | "nan" -> Some nan
+  | _ -> (
+      let neg = String.length text > 0 && text.[0] = '-' in
+      let body = if neg then String.sub text 1 (String.length text - 1) else text in
+      if String.length body > 1 && body.[0] = '0' && (body.[1] = 'x' || body.[1] = 'X') then
+        match float_of_string_opt text with Some x -> Some (fit fmt x) | None -> None
+      else
+        let mant, exp =
+          match String.index_opt (String.lowercase_ascii body) 'e' with
+          | Some i -> (String.sub body 0 i, int_of_string (String.sub body (i + 1) (String.length body - i - 1)))
+          | None -> (body, 0)
+        in
+        let whole, frac =
+          match String.index_opt mant '.' with
+          | Some i -> (String.sub mant 0 i, String.sub mant (i + 1) (String.length mant - i - 1))
+          | None -> (mant, "")
+        in
+        let digits = Z.of_string (if whole ^ frac = "" then "0" else whole ^ frac) in
+        let e10 = exp - String.length frac in
+        let ten k = Q.of_bigint (Z.pow (Z.of_int 10) k) in
+        let q = if e10 >= 0 then Q.mul (Q.of_bigint digits) (ten e10) else Q.div (Q.of_bigint digits) (ten (-e10)) in
+        let r = round fmt q in
+        Some (if neg then -.r else r))
+
+(* The shortest decimal text that reads back as the same double. *)
+let to_string x =
+  if is_nan x then "nan"
+  else if x = infinity then "inf"
+  else if x = neg_infinity then "-inf"
+  else
+    let s =
+      let rec go = function
+        | [] -> Printf.sprintf "%.17g" x
+        | p :: rest -> let s = Printf.sprintf "%.*g" p x in if float_of_string s = x then s else go rest
+      in
+      go [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12; 13; 14; 15; 16 ]
+    in
+    if String.contains s '.' || String.contains s 'e' || String.contains s 'n' then s else s ^ ".0"
+
+(* ---- the values of a format in order, by index ----
+
+   Finite values and infinities have an index in totalOrder: 0, 1, 2, … for
+   +0 upwards, and -1, -2, … for -0 downwards. Matching uses it to find, by
+   binary search, the run of values a monotone computation maps to a
+   target. *)
+
+let half fmt = Z.shift_left Z.one (fmt.p - 1)
+
+let ord fmt a =
+  if a = 0.0 then Z.zero
+  else
+    let _, e = frexp a in
+    let e1 = e - 1 in
+    if e1 < fmt.emin then Z.of_float (ldexp a (-(fmt.emin - (fmt.p - 1))))
+    else Z.add (Z.mul (Z.of_int (e1 - fmt.emin + 1)) (half fmt)) (Z.sub (Z.of_float (ldexp a (-(e1 - (fmt.p - 1))))) (half fmt))
+
+let unord fmt k =
+  let h = half fmt in
+  let block = Z.to_int (Z.div k h) and mant = Z.rem k h in
+  if block = 0 then ldexp (Z.to_float mant) (fmt.emin - (fmt.p - 1))
+  else ldexp (Z.to_float (Z.add h mant)) (block - 1 + fmt.emin - (fmt.p - 1))
+
+(* the index of the largest finite value *)
+let top fmt = ord fmt fmt.max
+
+let index fmt x = if negative x then Z.pred (Z.neg (ord fmt (-.x))) else ord fmt x
+let value fmt i = if Z.sign i < 0 then -.unord fmt (Z.pred (Z.neg i)) else unord fmt i
+
+(* The finite values u of the format with f u = v, for f monotone over
+   them (in either direction): an inclusive range of indexes, if any. *)
+let solve fmt (f : float -> float) v =
+  let t = top fmt in
+  let lo = Z.pred (Z.neg t) and hi = t in
+  let dec = compare (f (value fmt lo)) (f (value fmt hi)) > 0 in
+  let g j = f (value fmt (if dec then Z.pred (Z.neg j) else j)) in
+  (* the first j in [lo, hi + 1] with pred j *)
+  let first pred =
+    let a = ref lo and b = ref (Z.succ hi) in
+    while Z.lt !a !b do
+      let mid = Z.fdiv (Z.add !a !b) (Z.of_int 2) in
+      if pred mid then b := mid else a := Z.succ mid
+    done;
+    !a
+  in
+  let a = first (fun j -> compare (g j) v >= 0) in
+  let b = Z.pred (first (fun j -> compare (g j) v > 0)) in
+  if Z.gt a b then None
+  else if dec then Some (Z.pred (Z.neg b), Z.pred (Z.neg a))
+  else Some (a, b)
+
+(* Every value of a small format, in order. *)
+let all_values fmt =
+  let t = top fmt in
+  let rec up i acc = if Z.gt i t then acc else up (Z.succ i) (value fmt i :: acc) in
+  let finite = List.rev (up (Z.pred (Z.neg t)) []) in
+  (if fmt.has_inf then [ neg_infinity ] else []) @ finite @ (if fmt.has_inf then [ infinity ] else []) @ [ nan ]

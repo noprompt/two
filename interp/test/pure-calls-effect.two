@@ -1,0 +1,4 @@
+req std/io
+
+.x
+{ exe std/io!print }
