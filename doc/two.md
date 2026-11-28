@@ -637,9 +637,7 @@ For k = 2 this gives n + 1 for lists, 3ⁿ for `.` on sets, and 2ⁿ
 for `\.` on sets.
 
 **This is a requirement for any implementation:** an operator's split must
-contain every pair its build could have used, and nothing else. (The
-earlier Clojure version paired `into` with `set-partitions` for sets, which
-breaks this law.)
+contain every pair its build could have used, and nothing else.
 
 ### 4.3 Rules
 
