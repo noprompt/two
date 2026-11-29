@@ -43,9 +43,11 @@ set b"DATA" . u16le(?/count) . u32le(?/offset) . ?/rest
 | Path | What |
 |---|---|
 | `doc/two.md` | the language: objects, patterns, matching, control, effects, the standard modules, and what is still open |
+| `doc/roadmap.md` | where each part stands, the settled design decisions, the plan for the Zig runtime, and what is open |
 | `doc/patterns.md` | every pattern by example, with answers produced by the interpreter |
 | `editors/` | syntax files for Vim, Neovim and Emacs, and how to use the language server (`two --lsp`) |
 | `interp/` | the reference interpreter and the compiler (`twoc`), in OCaml, with their tests (`interp/README.md`) |
+| `zig/` | the Zig runtime in progress: objects, memory and the C interface for extensions (`zig/README.md`) |
 | `examples/` | programs: a JSON codec, a JSON-RPC server, command-line tools, a TCP echo server, small searches (`examples/README.md`) |
 
 ## Trying it

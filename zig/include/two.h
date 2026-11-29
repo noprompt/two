@@ -1,0 +1,134 @@
+/* two.h: the interface for native extensions (doc/two.md §13).
+ *
+ * An extension is a shared library that exports two_extension_init, or a
+ * static library linked into the runtime. It registers modules; a module's
+ * words are C functions from an object to its answers. The standard library
+ * is written against this same interface.
+ *
+ * Status: the value functions (retain, release, constructors, accessors,
+ * two_format) are implemented. Registration, answers and waiting are the
+ * agreed shape and are not wired to an evaluator yet.
+ */
+#ifndef TWO_H
+#define TWO_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define TWO_ABI_VERSION 1
+
+/* ---- values ----
+ *
+ * A value is one word. Treat it as opaque: what it holds is the runtime's
+ * business. TWO_NONE is no value: what a constructor gives when it cannot
+ * make one.
+ *
+ * Ownership: a constructor takes ownership of the values passed to it and
+ * returns an owned value. An accessor returns a borrowed value, valid while
+ * the object it came from is. Retain what you keep beyond a call; release
+ * what you own and no longer need.
+ */
+typedef uint64_t two_value;
+#define TWO_NONE ((two_value)0)
+
+/* The runtime a word runs in. */
+typedef struct two_vm two_vm;
+
+two_value two_retain(two_vm *vm, two_value v);
+void two_release(two_vm *vm, two_value v);
+
+/* What kind of object a value is. The order is the canonical order of
+ * kinds (doc/two.md §2). */
+typedef enum two_kind {
+    TWO_INT = 0,
+    TWO_SYM = 1,
+    TWO_STR = 2,
+    TWO_LIST = 3,
+    TWO_ENTRY = 4,
+    TWO_SET = 5,
+    TWO_HANDLE = 6,
+    TWO_VEC = 7,
+    TWO_FLOAT = 8,
+    TWO_BYTES = 9,
+    TWO_JOB = 10
+} two_kind;
+
+two_kind two_kind_of(two_vm *vm, two_value v);
+
+/* constructors */
+two_value two_int(two_vm *vm, int64_t n);
+two_value two_float(two_vm *vm, double x);
+two_value two_sym(two_vm *vm, const char *full_name);               /* "gl/window:closed" */
+two_value two_str(two_vm *vm, const char *utf8, size_t len);       /* TWO_NONE if not UTF-8 */
+two_value two_bytes(two_vm *vm, const void *data, size_t len);
+two_value two_list(two_vm *vm, const two_value *items, size_t n);  /* takes the items */
+two_value two_vec(two_vm *vm, const two_value *items, size_t n);   /* takes the items */
+two_value two_entry(two_vm *vm, two_value key, two_value val);     /* takes both */
+two_value two_set(two_vm *vm, const two_value *items, size_t n);   /* takes the items; TWO_NONE on a conflict */
+
+/* accessors: 1 and the result if v is of that kind, 0 otherwise */
+int two_get_int64(two_vm *vm, two_value v, int64_t *out);
+int two_get_float(two_vm *vm, two_value v, double *out);
+int two_get_bytes(two_vm *vm, two_value v, const uint8_t **data, size_t *len);
+size_t two_len(two_vm *vm, two_value v);                 /* elements of a list, vector or set */
+two_value two_at(two_vm *vm, two_value v, size_t i);     /* borrowed */
+two_value two_key(two_vm *vm, two_value entry);          /* borrowed */
+two_value two_val(two_vm *vm, two_value entry);          /* borrowed */
+
+/* A string as UTF-8, or any object as the text two prints for it: writes
+ * at most cap bytes and returns the length the whole text needs. */
+size_t two_str_utf8(two_vm *vm, two_value v, char *buf, size_t cap);
+size_t two_format(two_vm *vm, two_value v, char *buf, size_t cap);
+
+/* ---- handles ---- */
+
+typedef struct two_handle_type {
+    const char *name;
+    void (*release)(void *data);   /* called once, when the last reference goes */
+} two_handle_type;
+
+two_value two_handle(two_vm *vm, const two_handle_type *type, void *data);
+void *two_handle_data(two_vm *vm, two_value v, const two_handle_type *type);  /* NULL if not this type */
+
+/* ---- words (not wired yet) ---- */
+
+/* Where a word puts its answers: call two_answer none, one or several
+ * times, or two_die, or one of the two_wait_ functions. */
+typedef struct two_out two_out;
+
+void two_answer(two_out *out, two_value v);              /* takes v */
+void two_die(two_out *out, const char *message);         /* the program cannot run */
+void two_wait_readable(two_out *out, int fd);            /* call me again when fd may be readable */
+void two_wait_writable(two_out *out, int fd);
+void two_wait_ms(two_out *out, uint64_t ms);
+
+/* input is borrowed */
+typedef void (*two_word_fn)(two_vm *vm, two_value input, two_out *out);
+
+typedef struct two_word {
+    const char *name;   /* ".blend" for a pure word, "!open" for an effect word */
+    two_word_fn fn;
+} two_word;
+
+typedef struct two_registry two_registry;
+
+int two_register_module(two_registry *r, const char *path, const two_word *words, size_t n);
+int two_register_set(two_registry *r, const char *path, const char *name, two_value set);  /* takes set */
+
+/* What an extension exports. Return 0 on success. */
+typedef int (*two_extension_init_fn)(two_registry *r, int abi_version);
+
+/* For tests and embedding: a runtime of its own. */
+two_vm *two_vm_new(void);
+void two_vm_free(two_vm *vm);
+size_t two_vm_live(two_vm *vm);   /* blocks alive: 0 once everything is released */
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

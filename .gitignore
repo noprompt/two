@@ -2,3 +2,5 @@
 _build/
 __pycache__/
 interp/compiled/
+zig-out/
+.zig-cache/

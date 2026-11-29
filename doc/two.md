@@ -11,7 +11,8 @@ bias**:
 This document fixes the core: objects, patterns, `get`/`set`, control
 (`|`, `;`, blocks, `exe`), custom variables, declarations (modules, words,
 symbols) and builtins. Weights, random committed choice and collecting
-answers are deferred, and the open questions are collected in §11.
+answers are deferred, and the open questions are collected in §11. §12
+and §13 are about implementations: memory, and native extensions.
 
 For every pattern used with `get` and `set`, with answers produced by the
 interpreter, see `doc/patterns.md`.
@@ -2136,6 +2137,10 @@ giving 8. The total is 56.
 - **Surface syntax.** The precedence of `.` vs `\.`, the syntax for types
   (`^uₙ`) and for `max`, and module paths.
 - **Built-in intensional sets** beyond `^uₙ`, `^iₙ` and `^(…)`.
+- **Extensions and threads.** An extension's own thread cannot yet hand a
+  result to a job (a window's events, a finished GPU upload); a word that
+  waits on a file descriptor works around it (§13.3). A mailbox that a C
+  thread can send to is the likely answer.
 - **More concurrency.** Jobs (§5.6) take turns on one core. Open: waiting
   with a time limit (a `!take` or a read that gives up), which also gives
   timeouts on connections; waiting on several things at once other than
@@ -2164,6 +2169,166 @@ giving 8. The total is 56.
     does not run them.
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
+
+---
+
+## 12. Memory
+
+This section says what any implementation may rely on about the lifetime
+of objects, and how the reference runtime (the Zig implementation,
+`zig/`) manages memory. Nothing here changes what a program means: a
+program cannot observe when an object is reclaimed, except through a
+handle's release (below).
+
+### 12.1 What makes it simple
+
+- **Objects are immutable.** Nothing changes an object once it is made;
+  "updating" makes a new one.
+- **Objects are acyclic.** An object can only contain objects that existed
+  before it, so no object contains itself, directly or through others.
+  The recursion that declared sets allow (`^tree ^([] . many([in(^u8 .
+  ^tree)]))`) goes through the set's *name*, which is looked up, not
+  through a pointer.
+- **Variables are values.** A substitution σ is itself an immutable map
+  from variables to objects; custom variables keep their state in σ
+  (§5.3). Nothing outside σ and the current object holds a program's
+  data.
+
+So reference counting reclaims every object as soon as the last reference
+to it goes, and needs no cycle collector. Tracing collectors exist for the
+cycles that mutation creates; Two has no mutation. An implementation must
+keep this true of its own structures: a memoised suspension that holds a
+reference to something that later holds it would be a cycle, so answer
+streams are explicit iterators, not self-updating thunks.
+
+### 12.2 The reference runtime
+
+**Values.** A value is one machine word. Small integers (63 bits, signed),
+symbols (an index into a table of interned names) and job handles are
+held in the word itself and cost nothing to copy or drop. Everything else
+is a pointer to a block with a header (a reference count and a kind)
+followed by the contents. Integers beyond 63 bits are boxed limbs; floats
+are boxed doubles.
+
+**Sharing.** Strings, bytes and lists are a view (a start and a length)
+into a buffer that views share, so `set ?/a . ?/b` on a list takes it
+apart without copying. A small view of a large buffer keeps the whole
+buffer alive; the runtime may copy a view out when it is much smaller than
+its buffer.
+
+**Ownership.** Every reference is either owned (it will be released) or
+borrowed (it is valid only while its owner keeps it). A word borrows its
+input and owns the answers it gives; σ owns its values; a list owns its
+elements. Most of the counting a naive scheme does disappears this way:
+reading a value never touches its count.
+
+**Reuse.** When a value's count is one, nothing else can see it, so an
+operation that would copy it and drop the original may change it in place
+instead: `set [?/x] . ?/xs  get [?/y] . ?/xs` can reuse the cell. This is
+invisible to the program, because nothing else holds the old value.
+
+**Freeing.** Releasing the last reference frees the block and releases
+what it contains, with a work list rather than recursion, so dropping a
+list of a million elements does not grow the stack.
+
+**Search.** The state of a search (choice points, answer streams, the
+work list of an effect word) belongs to the evaluator, not to the
+program, and is freed when its branch fails, finishes or is cut (`one`,
+`;`). It is tree-shaped: a branch is never shared with a sibling. The
+temporary work of one matching step (candidates, splits) lives in an
+arena that is reset when the step ends; the bindings it produces are
+values and outlive it. Depth-first backtracking (Prolog's) can free a
+failed branch by popping a stack; fair interleaving (§7) keeps many
+branches alive at once, so branches are freed one by one instead.
+
+**Jobs.** Jobs share nothing but immutable values. Sending a message
+passes a reference: there is no copy, since no one can change it. While
+jobs take turns on one thread (§5.6), counts are ordinary integers. When
+jobs run on several cores, a value that is sent to another job is first
+marked shared, and only shared values are counted atomically.
+
+**Handles.** A handle (a file, a socket, a window, a GPU buffer) has a
+release function, which the runtime calls exactly once, when the last
+reference to the handle goes. A program never needs to close a handle
+for its resources to be freed; closing (`std/io!close`) only does it
+sooner. Another implementation may delay a release, but never past the
+end of the program, and a program must not depend on when it happens.
+
+---
+
+## 13. Extensions
+
+An extension is a native module: a module path, and words written in C
+or in any language that can export C functions (Zig, Rust, C++). The
+standard library is written the same way, against the same interface, so
+the interface is enough for anything `std/io` or `std/net` does. It is
+declared in `zig/include/two.h`; this section is its meaning.
+
+### 13.1 Modules and words
+
+An extension registers modules. A module has a path (`gl/window`), and a
+program uses it with `req gl/window` like any other module; its names are
+written in full (`gl/window!open`). A path under `std/` is reserved. A
+module from an extension and one from a file may not have the same path.
+
+Each word has a name, `.name` or `!name`, with the same meaning as in a
+file (§5.6):
+
+- **A pure word** (`.name`) is a function of its input: the same input
+  always gives the same answers, as many times each, and it has no
+  effects. Search may call it any number of times, in any order, or not
+  at all, and the compiler may move or share calls. An extension that
+  breaks this makes the program's meaning undefined.
+- **An effect word** (`!name`) may do anything, and is called once for
+  each time the program reaches it (§5.6).
+
+A word receives its input borrowed and gives answers: none (failure), one,
+or several, each an owned value. It may instead stop the program with a
+message, as `die` does (§5.1). An exception, something the program should
+handle, is an answer such as `[gl/window:error why]`, never a way out.
+
+An extension may also register sets (`gl/key^code`), given as objects, and
+symbols are written by full name (`gl/window:closed`); nothing needs to be
+declared to use a symbol.
+
+### 13.2 Objects across the boundary
+
+The interface never exposes the runtime's representation. An extension
+builds objects with constructors (an integer, a symbol by full name, a
+string from UTF-8, bytes, a float, a list, an entry, a set, a handle) and
+reads them with accessors that check the kind. A constructor that cannot
+make its object (a set with two entries for one key, a string that is not
+UTF-8) says so instead of giving one. Reference counts are the
+extension's business only for values it keeps beyond the call: it
+retains what it keeps and releases it later.
+
+A **handle type** names a kind of handle and gives its release function
+(§12.2). `two_handle_data` returns the extension's pointer only for a
+handle of its own type, so one extension cannot be handed another's
+handle by mistake.
+
+### 13.3 Waiting
+
+An effect word that would block (reading a socket with nothing to read,
+waiting for the next frame) does not block. It says what it is waiting for
+(a file descriptor becoming readable or writable, or a time) and gives no
+answers; the scheduler runs other jobs and calls the word again, with the
+same input, when the condition may hold. So a word that can wait must not
+do anything it cannot do again before it decides to wait. A word that
+never waits needs none of this.
+
+### 13.4 Threads and loading
+
+Words are called on the runtime's thread, one at a time per job. An
+extension may run threads of its own, but may touch values only from a
+word that is running. (Handing results from another thread back to a job
+is open, §11.)
+
+An extension is a shared library that exports `two_extension_init`, named
+on the command line (`--ext gl.so`), or a static library linked into the
+runtime or into a compiled program, which registers itself the same way.
+The library states the interface version it was built for, and the runtime
+refuses one it does not support.
 
 ---
 

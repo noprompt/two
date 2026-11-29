@@ -1,0 +1,61 @@
+# Two in Zig
+
+The runtime Two is moving to, so that it can be extended in C (graphics
+APIs, native libraries) and embedded. The OCaml implementation in
+`../interp` is the reference until this one catches up: the same test
+suite is meant to run against both.
+
+Needs Zig 0.17.1 (`build.zig.zon`).
+
+```bash
+zig build            # zig-out/bin/two
+zig build test       # unit tests, and a C program that uses only two.h
+zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
+```
+
+## Layers
+
+Each layer is a file in `src/` (its facade, with a comment saying what it
+is for) and, once it has more than one file, a directory of the same name.
+A layer uses only the layers above it here; nothing reaches back up.
+
+| Layer | What | Port of | Status |
+|---|---|---|---|
+| `value` | objects, reference counting, canonical order, printing | `obj.ml`, `fl.ml` (part) | started |
+| `ext` | the C interface (`include/two.h`): its types and value functions | new | started |
+| `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | |
+| `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | |
+| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | |
+| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | |
+| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
+| `lib` | the standard library, written on `two.h` | `builtins.ml` | |
+| `lsp` | `--lsp` | `lsp.ml` | |
+| `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
+
+`main.zig` is the command line.
+
+## Values and memory
+
+`doc/two.md` §12 is the design. In short:
+
+- A value is one word: small integers (63 bits), symbols and job handles
+  live in the word; everything else is a pointer to a block with a
+  reference count (`src/value/word.zig`).
+- Objects are immutable and acyclic, so reference counting frees
+  everything and there is no cycle collector. Freeing uses a work list,
+  not recursion (`src/value/heap.zig`).
+- Constructors take ownership of the values given to them; accessors
+  borrow. `heap.live` counts blocks alive, and the tests check it returns
+  to zero.
+- Strings, bytes and lists can be views into another's buffer.
+- A handle's release function runs once, when its last reference goes.
+
+The canonical order (`order.zig`) and printing (`print.zig`) must agree
+with the OCaml interpreter exactly, since the shared tests compare output;
+their tests hold strings taken from it.
+
+## Extensions
+
+`doc/two.md` §13 is the design and `include/two.h` the interface. Today the
+value functions work (`test/c/abi_test.c` uses them from C); registering
+modules, answering and waiting are declared and wait for the evaluator.
