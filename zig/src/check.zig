@@ -5,4 +5,7 @@ test {
     _ = @import("check/shape.zig");
     _ = @import("check/term.zig");
     _ = @import("check/summary.zig");
+    _ = @import("check/effect_format.zig");
+    _ = @import("check/effect_reduce.zig");
+    _ = @import("check/effect_fixpoint.zig");
 }

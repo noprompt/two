@@ -442,3 +442,169 @@ test "generalizing an input and output preserves shared parts" {
     const shape = try terms.shapeOf(result.bindings, result.input);
     try std.testing.expect(shape.num.?.hi.orderAgainstScalar(255) == .eq);
 }
+/// One-way containment for the fixpoint's redundant-entry elimination.
+/// A variable in the broader entry must match the same term everywhere,
+/// including across the input and output.
+pub fn containsEntry(gpa: Allocator, broader: Entry, narrower: Entry) Error!bool {
+    var scratch = std.heap.ArenaAllocator.init(gpa);
+    defer scratch.deinit();
+    const matcher: Containment = .{
+        .gpa = gpa,
+        .terms = .{ .allocator = scratch.allocator() },
+        .broader = broader.bindings,
+        .narrower = narrower.bindings,
+    };
+    const output: Containment.Work = .{ .pair = .{ .terms = .{
+        .patterns = &.{broader.output},
+        .objects = &.{narrower.output},
+    } } };
+    return matcher.match(broader.input, narrower.input, null, &output);
+}
+
+const Containment = struct {
+    gpa: Allocator,
+    terms: Terms,
+    broader: Substitution,
+    narrower: Substitution,
+
+    const Capture = struct {
+        id: term.Variable,
+        object: Term,
+        next: ?*const Capture,
+    };
+
+    const Work = struct {
+        pair: union(enum) {
+            terms: struct { patterns: []const Term, objects: []const Term },
+            segments: struct {
+                kind: term.SequenceKind,
+                patterns: []const term.Segment,
+                objects: []const term.Segment,
+            },
+        },
+        next: ?*const Work = null,
+    };
+
+    fn deep(self: Containment, object: Term) Error!Term {
+        switch (try self.terms.normalize(self.narrower, object)) {
+            .entry => |pair| {
+                const copy = try self.terms.allocator.create([2]Term);
+                copy.* = .{ try self.deep(pair[0]), try self.deep(pair[1]) };
+                return .{ .entry = copy };
+            },
+            .set => |items| return .{ .set = try self.deepItems(items) },
+            .vector => |items| return .{ .vector = try self.deepItems(items) },
+            .operation => |op| return .{ .operation = .{ .op = op.op, .operands = try self.deepItems(op.operands) } },
+            .sequence => |seq| {
+                const copy = try self.terms.allocator.dupe(term.Segment, seq.segments);
+                for (copy) |*segment| {
+                    if (segment.* == .atom) segment.atom = try self.deep(segment.atom);
+                }
+                return Term.seq(seq.kind, copy);
+            },
+            else => |resolved| return resolved,
+        }
+    }
+
+    fn deepItems(self: Containment, items: []const Term) Error![]const Term {
+        const copy = try self.terms.allocator.alloc(Term, items.len);
+        for (items, copy) |item, *dest| dest.* = try self.deep(item);
+        return copy;
+    }
+
+    fn match(self: Containment, pattern: Term, object: Term, captures: ?*const Capture, next: ?*const Work) Error!bool {
+        const p = try self.terms.normalize(self.broader, pattern);
+        const o = try self.terms.normalize(self.narrower, object);
+        if (p == .variable) {
+            var cursor = captures;
+            while (cursor) |binding| : (cursor = binding.next) {
+                if (binding.id == p.variable) {
+                    if (!equalTerm(binding.object, try self.deep(o))) return false;
+                    return self.continueWith(captures, next);
+                }
+            }
+            const shape = try self.terms.shapeOf(self.narrower, o);
+            if (!shape.isSubset(try self.terms.shapeOf(self.broader, p))) return false;
+            const binding: Capture = .{ .id = p.variable, .object = try self.deep(o), .next = captures };
+            return self.continueWith(&binding, next);
+        }
+        if (std.meta.activeTag(p) != std.meta.activeTag(o)) return false;
+        const pair: Work = .{ .next = next, .pair = switch (p) {
+            .variable => unreachable,
+            .number, .symbol => return equalTerm(p, o) and try self.continueWith(captures, next),
+            .entry => .{ .terms = .{ .patterns = p.entry, .objects = o.entry } },
+            .set => .{ .terms = .{ .patterns = p.set, .objects = o.set } },
+            .vector => .{ .terms = .{ .patterns = p.vector, .objects = o.vector } },
+            .operation => |op| if (op.op != o.operation.op) return false else .{ .terms = .{ .patterns = op.operands, .objects = o.operation.operands } },
+            .sequence => |seq| if (seq.kind != o.sequence.kind) return false else .{ .segments = .{ .kind = seq.kind, .patterns = seq.segments, .objects = o.sequence.segments } },
+        } };
+        return self.continueWith(captures, &pair);
+    }
+
+    fn continueWith(self: Containment, captures: ?*const Capture, remaining: ?*const Work) Error!bool {
+        const work = remaining orelse return true;
+        switch (work.pair) {
+            .terms => |pair| {
+                if (pair.patterns.len != pair.objects.len) return false;
+                if (pair.patterns.len == 0) return self.continueWith(captures, work.next);
+                const tail: Work = .{ .next = work.next, .pair = .{ .terms = .{
+                    .patterns = pair.patterns[1..],
+                    .objects = pair.objects[1..],
+                } } };
+                return self.match(pair.patterns[0], pair.objects[0], captures, &tail);
+            },
+            .segments => |pair| {
+                if (pair.patterns.len == 0) return pair.objects.len == 0 and try self.continueWith(captures, work.next);
+                var tail: Work = .{ .next = work.next, .pair = .{ .segments = .{
+                    .kind = pair.kind,
+                    .patterns = pair.patterns[1..],
+                    .objects = undefined,
+                } } };
+                switch (pair.patterns[0]) {
+                    .atom => |pattern| {
+                        if (pair.objects.len == 0 or pair.objects[0] != .atom) return false;
+                        tail.pair.segments.objects = pair.objects[1..];
+                        return self.match(pattern, pair.objects[0].atom, captures, &tail);
+                    },
+                    .run => |id| {
+                        var scratch = std.heap.ArenaAllocator.init(self.gpa);
+                        defer scratch.deinit();
+                        var branch = self;
+                        branch.terms.allocator = scratch.allocator();
+                        for (0..pair.objects.len + 1) |len| {
+                            defer _ = scratch.reset(.retain_capacity);
+                            tail.pair.segments.objects = pair.objects[len..];
+                            const piece = Term.seq(pair.kind, pair.objects[0..len]);
+                            if (try branch.match(.{ .variable = id }, piece, captures, &tail)) return true;
+                        }
+                        return false;
+                    },
+                }
+            },
+        }
+    }
+};
+
+test "entry containment backtracks over runs and checks aliases across both sides" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var terms: Terms = .{ .allocator = arena.allocator() };
+    var bindings: Substitution = null;
+    const prefix = try terms.fresh(&bindings, Shape.only(.list));
+    const suffix = try terms.fresh(&bindings, Shape.only(.list));
+    const n: Term = .{ .number = domain.integer(1) };
+    const m: Term = .{ .number = domain.integer(2) };
+    const broader: Entry = .{
+        .bindings = bindings,
+        .input = Term.seq(.list, &.{ .{ .run = prefix.variable }, .{ .atom = n }, .{ .run = suffix.variable } }),
+        .output = prefix,
+    };
+    var narrower: Entry = .{
+        .bindings = null,
+        .input = Term.seq(.list, &.{ .{ .atom = n }, .{ .atom = m }, .{ .atom = n } }),
+        .output = Term.seq(.list, &.{ .{ .atom = n }, .{ .atom = m } }),
+    };
+    try std.testing.expect(try containsEntry(std.testing.allocator, broader, narrower));
+    narrower.output = Term.seq(.list, &.{.{ .atom = m }});
+    try std.testing.expect(!try containsEntry(std.testing.allocator, broader, narrower));
+}

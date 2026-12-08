@@ -36,10 +36,12 @@ def compare(main, arg, first=None, project=fixtures, bounded=False, status=0):
         args += ["--first", str(first)]
     results = []
     for binary in (ref, zig):
+        # The reference can take longer on a busy machine for this wide search.
+        timeout = 60 if binary == ref and main == "search.nested-pick" else 5
         run = subprocess.run(
             [binary, *args],
             capture_output=True,
-            timeout=5,
+            timeout=timeout,
             preexec_fn=limit_memory if binary == zig and bounded else None,
         )
         results.append((run.returncode, sorted(run.stdout.splitlines()), run.stderr))

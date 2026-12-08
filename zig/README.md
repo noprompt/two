@@ -33,9 +33,9 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, bounded shuffling and lazy nested search, committed effect controls, and cooperative jobs implemented |
-| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer implemented and compared with OCaml. Effect shapes, symbolic terms, and summary operations have unit tests. Project inference and the CLI are pending |
+| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer implemented and compared with OCaml. Effect shapes, symbolic terms, summary reduction, entry formatting, and fixpoint iteration have unit tests. The inference transfer rules and CLI are pending |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
-| `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, definitions, symbols and formatting implemented. Hover and its advertised capability are pending project inference |
+| `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, definitions, symbols and formatting implemented. Hover and its advertised capability still depend on the inference transfer rules |
 | `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
