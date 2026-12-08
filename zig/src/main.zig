@@ -50,6 +50,8 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     var input: []const u8 = "[]";
     var format = false;
     var check = false;
+    var effects = false;
+    var cover: ?[]const u8 = null;
     var lsp = false;
     var quiet = false;
     var stats = false;
@@ -74,6 +76,10 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             check = true;
             continue;
         }
+        if (std.mem.eql(u8, arg, "--effects")) {
+            effects = true;
+            continue;
+        }
         if (!generated.enabled and std.mem.eql(u8, arg, "--compile")) {
             compile = .code;
             continue;
@@ -94,7 +100,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             use_index = false;
             continue;
         }
-        const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first, ext }).initComptime(.{
+        const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first, ext, cover }).initComptime(.{
             .{ "--root", .root },
             .{ "--main", .main },
             .{ "--input", .input },
@@ -102,6 +108,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             .{ "--seed", .seed },
             .{ "--first", .first },
             .{ "--ext", .ext },
+            .{ "--cover", .cover },
         });
         if (option.get(arg)) |kind| {
             if (i + 1 < args.len) {
@@ -109,6 +116,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
                 const text = args[i];
                 switch (kind) {
                     .ext => try libraries.append(arena, text),
+                    .cover => cover = text,
                     .root => root = text,
                     .main => entry = text,
                     .input => input = text,
@@ -147,7 +155,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         try writeStderr(init.io, "error: the compiled program already contains its source files\n");
         return 2;
     }
-    if (!lsp and !check and compile == .off and entry == null) {
+    if (!lsp and !check and !effects and compile == .off and entry == null) {
         try writeStderr(init.io, usage);
         return 2;
     }
@@ -157,7 +165,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     const heap = &vm.heap;
     defer {
         vm.deinit();
-        if (generated.enabled) std.debug.assert(heap.live == 0);
+        if (generated.enabled or effects or lsp) std.debug.assert(heap.live == 0);
         if (stats and (generated.enabled or libraries.items.len != 0)) {
             var buffer: [64]u8 = undefined;
             const message = std.fmt.bufPrint(&buffer, "heap.live {d}\n", .{heap.live}) catch unreachable;
@@ -183,17 +191,41 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         .files = files.items,
         .embedded = if (generated.enabled) generated.sources else null,
         .root = root,
-        .main = if (check) null else entry,
+        .main = if (check or effects) null else entry,
         .input = input,
         .registry = &registry,
     }, &diag) catch |err| switch (err) {
         error.InvalidProgram => {
             try writeStderr(init.io, diag.message);
-            return if (check) 2 else diag.status;
+            return if (check or effects) 2 else diag.status;
         },
         else => |e| return e,
     };
     defer program.deinit();
+    if (effects) {
+        var inferred = try two.check.effects(init.gpa, &program);
+        defer inferred.deinit();
+        if (cover) |path| {
+            const runs = two.load.readFile(init.io, arena, path) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    if (two.load.fileError(&diag, init.gpa, path, err) == error.OutOfMemory) return error.OutOfMemory;
+                    try writeStderr(init.io, diag.message);
+                    return 2;
+                },
+            };
+            const status = two.check.cover(init.gpa, &program, &inferred, runs, use_index, out, &diag) catch |err| switch (err) {
+                error.InvalidProgram => {
+                    try writeStderr(init.io, diag.message);
+                    return 2;
+                },
+                else => return err,
+            };
+            return status;
+        }
+        try inferred.write(out);
+        return 0;
+    }
     if (compile != .off) {
         const words = try two.compile.analyze(arena, &program);
         switch (compile) {

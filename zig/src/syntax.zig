@@ -18,6 +18,7 @@ pub const Error = tree.Error;
 pub const parseProgram = parser.parseProgram;
 pub const ParsedPattern = parser.Parsed(*const Pattern);
 pub const parsePattern = parser.parsePattern;
+pub const ParsedWord = parser.Parsed(Name);
 pub const parseWord = parser.parseWord;
 pub const formatProgram = @import("syntax/format.zig").program;
 pub const formatPattern = @import("syntax/format.zig").pattern;

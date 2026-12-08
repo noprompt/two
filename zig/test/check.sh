@@ -5,12 +5,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 build=true
-effects=false
 for arg in "$@"; do
     case "$arg" in
         --no-build) build=false ;;
-        --include-effects) effects=true ;;
-        *) echo "usage: $0 [--no-build] [--include-effects]" >&2; exit 2 ;;
+        --include-effects) ;;
+        *) echo "usage: $0 [--no-build]" >&2; exit 2 ;;
     esac
 done
 if $build; then
@@ -18,7 +17,7 @@ if $build; then
     (cd zig && zig build)
 fi
 
-python3 - "$effects" <<'PY'
+python3 - <<'PY'
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
@@ -51,12 +50,9 @@ def compare(case):
 
 failures = 0
 with ThreadPoolExecutor(max_workers=4) as pool:
-    modes = ["--check", "--effects"] if sys.argv[1] == "true" else ["--check"]
-    for mode in modes:
+    for mode in ("--check", "--effects"):
         bad = sum(pool.map(compare, ((mode, file) for file in files)))
         print(f"{mode}: {len(files) - bad}/{len(files)} matched")
         failures += bad
-if "--effects" not in modes:
-    print("--effects skipped pending the Zig inference port (use --include-effects to compare).")
 sys.exit(bool(failures))
 PY

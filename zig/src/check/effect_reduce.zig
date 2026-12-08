@@ -49,16 +49,20 @@ fn topOf(terms: term.Terms, h: term.Substitution, t: term.Term) Allocator.Error!
     };
 }
 
+pub fn skeleton(terms: term.Terms, entry: Entry) Allocator.Error![]const u8 {
+    const input = try topOf(terms, entry.bindings, entry.input);
+    const output = try topOf(terms, entry.bindings, entry.output);
+    return std.fmt.allocPrint(terms.allocator, "{s}/{s}", .{ input, output });
+}
+
 fn candidate(gpa: Allocator, allocator: Allocator, heap: *value.Heap, entry: Entry) Error!Candidate {
     var out: std.Io.Writer.Allocating = .init(allocator);
     try format.write(gpa, heap, entry, &out.writer);
     const terms: term.Terms = .{ .allocator = allocator };
-    const input = try topOf(terms, entry.bindings, entry.input);
-    const output = try topOf(terms, entry.bindings, entry.output);
     return Candidate{
         .entry = entry,
         .printed = out.written(),
-        .skeleton = try std.fmt.allocPrint(allocator, "{s}/{s}", .{ input, output }),
+        .skeleton = try skeleton(terms, entry),
     };
 }
 

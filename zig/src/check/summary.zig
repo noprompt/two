@@ -409,17 +409,21 @@ const Generalizer = struct {
 /// Least general generalization of two effects. The memo is shared across
 /// both sides of the entry so a repeated pair of terms stays linked.
 pub fn mergeEntries(gpa: Allocator, dest: *Terms, left: Entry, right: Entry) Error!Entry {
+    const merged = try mergeTerms(gpa, dest, left.bindings, &.{ left.input, left.output }, right.bindings, &.{ right.input, right.output });
+    return .{ .bindings = merged.bindings, .input = merged.items[0], .output = merged.items[1] };
+}
+
+pub fn mergeTerms(gpa: Allocator, dest: *Terms, left: Substitution, xs: []const Term, right: Substitution, ys: []const Term) Error!struct { bindings: Substitution, items: []const Term } {
     var scratch = std.heap.ArenaAllocator.init(gpa);
     defer scratch.deinit();
     var merge: Generalizer = .{
         .scratch = .{ .allocator = scratch.allocator() },
         .dest = dest,
-        .left = left.bindings,
-        .right = right.bindings,
+        .left = left,
+        .right = right,
     };
-    const input = try merge.generalize(left.input, right.input);
-    const output = try merge.generalize(left.output, right.output);
-    return .{ .bindings = merge.bindings, .input = input, .output = output };
+    const items = try merge.generalizeItems(xs, ys);
+    return .{ .bindings = merge.bindings, .items = items };
 }
 
 test "generalizing an input and output preserves shared parts" {

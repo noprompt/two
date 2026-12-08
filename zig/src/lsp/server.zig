@@ -83,6 +83,16 @@ const Diagnostic = struct {
     }
 };
 
+const Hover = struct {
+    contents: struct { kind: []const u8 = "markdown", value: []const u8 },
+};
+
+const HoverCache = struct {
+    arena: std.heap.ArenaAllocator,
+    stamp: [32]u8,
+    effects: std.StringHashMapUnmanaged([]const []const u8) = .empty,
+};
+
 const State = struct {
     gpa: Allocator,
     io: Io,
@@ -91,8 +101,10 @@ const State = struct {
     registry: *const ext.Registry,
     root: ?[]const u8 = null,
     docs: std.StringHashMapUnmanaged([]const u8) = .empty,
+    hover_cache: ?HoverCache = null,
 
     fn deinit(self: *State) void {
+        if (self.hover_cache) |*cache| cache.arena.deinit();
         if (self.root) |root| self.gpa.free(root);
         var iter = self.docs.iterator();
         while (iter.next()) |entry| {
@@ -129,6 +141,16 @@ const State = struct {
         return self.root orelse std.fs.path.dirnamePosix(file) orelse ".";
     }
 
+    fn overlays(self: *State, arena: Allocator) ![]const load.Overlay {
+        var items: std.ArrayList(load.Overlay) = .empty;
+        var docs = self.docs.iterator();
+        while (docs.next()) |entry| try items.append(arena, .{
+            .file = try fileOfUri(arena, entry.key_ptr.*),
+            .text = entry.value_ptr.*,
+        });
+        return items.items;
+    }
+
     fn diagnostics(self: *State, arena: Allocator, uri: []const u8, text: []const u8, lines: []const []const u8) ![]const Diagnostic {
         var parse_diag: syntax.Diagnostic = .{};
         defer parse_diag.deinit(arena);
@@ -144,19 +166,13 @@ const State = struct {
         doc.deinit();
 
         const file = try fileOfUri(arena, uri);
-        var overlays: std.ArrayList(load.Overlay) = .empty;
-        var docs = self.docs.iterator();
-        while (docs.next()) |entry| try overlays.append(arena, .{
-            .file = try fileOfUri(arena, entry.key_ptr.*),
-            .text = entry.value_ptr.*,
-        });
         var diag: load.Diagnostic = .{};
         defer diag.deinit(arena);
         var program = load.project(arena, self.heap, self.io, .{
             .files = &.{file},
             .root = self.rootOf(file),
             .registry = self.registry,
-            .overlays = overlays.items,
+            .overlays = try self.overlays(arena),
         }, &diag) catch |err| switch (err) {
             error.InvalidProgram => {
                 const message = diag.message[0 .. diag.message.len - 1];
@@ -208,7 +224,7 @@ const State = struct {
         });
     }
 
-    fn definition(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Location {
+    fn wordAt(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?syntax.ParsedWord {
         const lines = try linesOf(arena, self.docs.get(uri) orelse "");
         const i = unsigned(field(pos, "line"));
         if (i >= lines.len) return null;
@@ -222,12 +238,68 @@ const State = struct {
         if (start == end) return null;
         var diag: syntax.Diagnostic = .{};
         defer diag.deinit(arena);
-        var word = syntax.parseWord(arena, self.heap, line[start..end], &diag) catch |err| switch (err) {
+        return syntax.parseWord(arena, self.heap, line[start..end], &diag) catch |err| switch (err) {
             error.InvalidSyntax => return null,
             else => return err,
         };
-        defer word.deinit();
+    }
 
+    fn hover(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Hover {
+        var word = (try self.wordAt(arena, uri, pos)) orelse return null;
+        defer word.deinit();
+        const file = try fileOfUri(arena, uri);
+        var diag: load.Diagnostic = .{};
+        defer diag.deinit(arena);
+        var program = load.project(arena, self.heap, self.io, .{
+            .files = &.{file},
+            .root = self.rootOf(file),
+            .registry = self.registry,
+            .overlays = try self.overlays(arena),
+        }, &diag) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return null,
+        };
+        defer program.deinit();
+        if (program.sources.items.len < 2) return null;
+
+        // The reference caches printed effects by the open documents, even
+        // when the next hover loads a different set of reachable modules.
+        var hash = std.crypto.hash.Blake3.init(.{});
+        var docs = self.docs.iterator();
+        while (docs.next()) |doc| {
+            hash.update(doc.key_ptr.*);
+            hash.update("\x00");
+            hash.update(doc.value_ptr.*);
+            hash.update("\x00");
+        }
+        var stamp: [32]u8 = undefined;
+        hash.final(&stamp);
+        if (self.hover_cache == null or !eql(u8, &self.hover_cache.?.stamp, &stamp)) {
+            var next: HoverCache = .{ .arena = .init(self.gpa), .stamp = stamp };
+            errdefer next.arena.deinit();
+            const allocator = next.arena.allocator();
+            var effects = try check.effects(self.gpa, &program);
+            defer effects.deinit();
+            for (effects.words) |entry| {
+                const key = try allocator.dupe(u8, entry.key);
+                const printed = try allocator.alloc([]const u8, entry.printed.len);
+                for (entry.printed, printed) |line, *slot| slot.* = try allocator.dupe(u8, line);
+                try next.effects.put(allocator, key, printed);
+            }
+            if (self.hover_cache) |*cache| cache.arena.deinit();
+            self.hover_cache = next;
+        }
+
+        const module = if (word.root.path.len == 0) program.sources.items[1].path else word.root.path;
+        const key = try std.fmt.allocPrint(arena, "{s}.{s}", .{ module, word.root.name });
+        const entries = self.hover_cache.?.effects.get(key) orelse return null;
+        const body = try std.mem.join(arena, "\n ", entries);
+        return .{ .contents = .{ .value = try std.fmt.allocPrint(arena, "`{s}`: every `(in out)` it can have\n```two\n{{{s}}}\n```", .{ key, body }) } };
+    }
+
+    fn definition(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Location {
+        var word = (try self.wordAt(arena, uri, pos)) orelse return null;
+        defer word.deinit();
         const current = try fileOfUri(arena, uri);
         const file = if (word.root.path.len == 0) current else try std.fs.path.join(arena, &.{
             self.rootOf(current), try std.fmt.allocPrint(arena, "{s}.two", .{word.root.path}),
@@ -297,7 +369,7 @@ const State = struct {
         const params = field(message, "params");
         const doc = field(params, "textDocument");
         const uri = string(field(doc, "uri"));
-        const Method = enum { initialize, open, change, save, close, definition, symbols, format, shutdown, exit };
+        const Method = enum { initialize, open, change, save, close, definition, hover, symbols, format, shutdown, exit };
         const methods = std.StaticStringMap(Method).initComptime(.{
             .{ "initialize", .initialize },
             .{ "textDocument/didOpen", .open },
@@ -305,6 +377,7 @@ const State = struct {
             .{ "textDocument/didSave", .save },
             .{ "textDocument/didClose", .close },
             .{ "textDocument/definition", .definition },
+            .{ "textDocument/hover", .hover },
             .{ "textDocument/documentSymbol", .symbols },
             .{ "textDocument/formatting", .format },
             .{ "shutdown", .shutdown },
@@ -324,6 +397,7 @@ const State = struct {
                     .capabilities = .{
                         .textDocumentSync = 1,
                         .definitionProvider = true,
+                        .hoverProvider = true,
                         .documentSymbolProvider = true,
                         .documentFormattingProvider = true,
                     },
@@ -346,6 +420,7 @@ const State = struct {
                 self.gpa.free(removed.value);
             },
             .definition => try self.reply(arena, id, try self.definition(arena, uri, field(params, "position"))),
+            .hover => try self.reply(arena, id, try self.hover(arena, uri, field(params, "position"))),
             .symbols => try self.reply(arena, id, try self.symbols(arena, uri)),
             .format => try self.reply(arena, id, try self.formatting(arena, uri)),
             .shutdown => try self.reply(arena, id, Null),
@@ -382,7 +457,7 @@ pub fn serve(gpa: Allocator, io: Io, heap: *value.Heap, registry: *const ext.Reg
     }
 }
 
-test "full-text LSP edits release parsed values on every request" {
+test "full-text LSP edits and hovers release parsed values on every request" {
     const gpa = std.testing.allocator;
     var vm: ext.Vm = .{ .heap = value.Heap.init(gpa) };
     defer vm.deinit();
@@ -403,13 +478,19 @@ test "full-text LSP edits release parsed values on every request" {
     try publish(&session.writer,
         \\{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///virtual/main.two","text":".main { get 18446744073709551615 }\n"}}}
     );
+    const hover =
+        \\{"method":"textDocument/hover","id":2,"params":{"textDocument":{"uri":"file:///virtual/main.two"},"position":{"line":0,"character":1}}}
+    ;
+    try publish(&session.writer, hover);
+    try publish(&session.writer, hover);
     for (0..256) |i| {
         const edit = if (i % 2 == 0)
-            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { set [?/a ?/b] get [18446744073709551615 ?/c] }\n"}]}}
+            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { set [?/a ?/b] get [18446744073709551615 ?/b] }\n"}]}}
         else
             \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { get [18446744073709551615\n"}]}}
         ;
         try publish(&session.writer, edit);
+        try publish(&session.writer, hover);
     }
     try publish(&session.writer,
         \\{"method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///virtual/main.two"}}}
@@ -424,6 +505,6 @@ test "full-text LSP edits release parsed values on every request" {
     try serve(gpa, std.testing.io, &vm.heap, &registry, &reader, &response.writer);
     try std.testing.expectEqual(@as(usize, 0), vm.heap.live);
     try std.testing.expectEqual(@as(usize, 257), std.mem.count(u8, response.written(), "textDocument/publishDiagnostics"));
-    try std.testing.expect(std.mem.indexOf(u8, response.written(), "this get never succeeds") != null);
+    try std.testing.expectEqual(@as(usize, 130), std.mem.count(u8, response.written(), "every `(in out)` it can have"));
     try std.testing.expect(std.mem.indexOf(u8, response.written(), uri) != null);
 }

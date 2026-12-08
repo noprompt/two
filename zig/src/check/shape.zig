@@ -85,8 +85,8 @@ pub const Range = struct {
 
 const Names = []const []const u8;
 const Symbols = union(enum) { none, finite: Names, any };
-const Kind = enum { string, list, set, entry, handle, vector, float, bytes };
-const Kinds = std.EnumSet(Kind);
+pub const Kind = enum { string, list, set, entry, handle, vector, float, bytes };
+pub const Kinds = std.EnumSet(Kind);
 const all_chars = Range.constant(0, 0x10ffff);
 pub const full = Range.constant(-(@as(comptime_int, 1) << 63), (@as(comptime_int, 1) << 64) - 1);
 pub const any_num: Shape = .{ .num = full };

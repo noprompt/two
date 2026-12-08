@@ -9,8 +9,8 @@ import subprocess
 
 repo = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--include-hover", action="store_true", help="also compare inference-dependent hover")
-args = parser.parse_args()
+parser.add_argument("--include-hover", action="store_true", help=argparse.SUPPRESS)
+parser.parse_args()
 root = repo / "examples"
 ref = repo / "interp/_build/default/bin/main.exe"
 zig = repo / "zig/zig-out/bin/two"
@@ -51,8 +51,7 @@ for file in sorted(root.rglob("*.two")):
             location = {**params, "position": {"line": line, "character": token.start()}}
             where = f"{label}:{line + 1}:{token.start() + 1} {token.group()}"
             send(prefix + "definition", location, request=True, label=where)
-            if args.include_hover:
-                send(prefix + "hover", location, request=True, label=where)
+            send(prefix + "hover", location, request=True, label=where)
     for edit in (".broken { get [\n", ".edited   {get   1}\n", text):
         send(prefix + "didChange", {**params, "contentChanges": [{"text": edit}]}, diagnostics=True, label=label)
         send(prefix + "formatting", params, request=True, label=label)
@@ -90,9 +89,6 @@ def replay(binary):
 
 
 expected, actual = replay(ref), replay(zig)
-if not args.include_hover:
-    expected[0]["result"]["capabilities"].pop("hoverProvider")
-    print("Hover skipped pending the Zig inference port (use --include-hover to compare).")
 if len(expected) != len(labels) or len(actual) != len(labels):
     raise SystemExit(f"Wanted {len(labels)} messages, got {len(expected)} from OCaml and {len(actual)} from Zig.")
 bad = 0

@@ -15,8 +15,8 @@ zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/load.sh        # compare load diagnostics with OCaml
 ./test/eval.sh        # compare pure answers with OCaml, including duplicates
 ./test/compile.sh     # build the corpus and replay the same pure runs
-./test/check.sh       # compare analyzer warnings and exit status with OCaml
-./test/lsp.py         # compare supported LSP requests with OCaml (build both runtimes first)
+./test/check.sh       # compare analyzer warnings, inferred effects, and exit status with OCaml
+./test/lsp.py         # compare LSP requests, including hover, with OCaml (build both runtimes first)
 ./test/edge.sh        # compare cut-off searches, wide arithmetic, and float edges
 ```
 
@@ -34,9 +34,9 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, bounded shuffling and lazy nested search, committed effect controls, and cooperative jobs implemented |
-| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer implemented and compared with OCaml. Effect shapes, symbolic terms, summary reduction, entry formatting, and fixpoint iteration have unit tests. The inference transfer rules and CLI are pending |
+| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer, project-wide effect inference, and answer coverage implemented and checked against OCaml |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
-| `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, definitions, symbols and formatting implemented. Hover and its advertised capability still depend on the inference transfer rules |
+| `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, effect hover, definitions, symbols, and formatting checked against OCaml |
 | `compile` | pure words to native Zig | `compile.ml`, `rt.ml` | cardinality reports, direct straight-line functions, lazy streams, and standalone executables with evaluator fallback |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
@@ -52,17 +52,17 @@ Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
 answer per line. An effect entry such as `--main hello!main` writes its
 own output. Arguments after `--` are available through `std/os!args`.
 
-Run `zig-out/bin/two --check FILE…` to report analyzer warnings, or
-`zig-out/bin/two --lsp` to start the editor server. Pass `--ext LIBRARY`
+Run `zig-out/bin/two --check FILE…` to report analyzer warnings.
+`zig-out/bin/two --effects FILE…` prints inferred input/output patterns.
+Add `--cover RUNS` to check answers from a file of word and input pairs.
+Run `zig-out/bin/two --lsp` to start the editor server. Pass `--ext LIBRARY`
 before `--lsp` to make an extension’s words and sets available to the
 server. See [editor support](../editors/README.md) for installation.
 
 The shared harness accepts
 `TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
-directory. It uses OCaml for effect inference and coverage, LSP
-hover and pattern-guide freshness. The compiler checks use the selected
-runtime. The networking checks require
-localhost TCP access.
+directory. Pattern-guide freshness uses OCaml. The remaining checks use the
+selected runtime. The networking checks require localhost TCP access.
 
 ## Compiling a program
 

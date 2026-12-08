@@ -42,6 +42,24 @@ pub const Project = struct {
         return self.words[index].entries;
     }
 
+    pub fn write(self: *const Project, out: *std.Io.Writer) std.Io.Writer.Error!void {
+        for (self.words) |word| {
+            try out.print("{s}\n", .{word.key});
+            if (word.printed.len == 0) {
+                try out.writeAll("    {}\n");
+                continue;
+            }
+            for (word.printed, 0..) |entry, i| {
+                try out.print("{s}{s}{s}\n", .{
+                    if (i == 0) "    {" else "     ",
+                    entry,
+                    if (i + 1 == word.printed.len) "}" else "",
+                });
+            }
+        }
+        if (!self.settled) try out.writeAll("(the analysis did not settle; effects may be incomplete)\n");
+    }
+
     fn compareKey(key: []const u8, word: Word) std.math.Order {
         return std.mem.order(u8, key, word.key);
     }

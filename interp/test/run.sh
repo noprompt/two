@@ -8,12 +8,10 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
 OCAML_TWO=./_build/default/bin/main.exe
 TWO=${TWO:-$OCAML_TWO}
-# Effect inference and LSP hover stay on OCaml until the Zig port lands.
-# Guide freshness also uses the reference.
 TWOC=${TWOC:-./twoc}
 zig_runtime=no
 if [[ $TWO != "$OCAML_TWO" ]]; then
-  echo "Using OCaml for --effects, LSP hover, and pattern-guide freshness."
+  echo "Using OCaml for pattern-guide freshness."
   if [[ $("$TWO" --version) == *"(Zig runtime)"* ]]; then
     zig_runtime=yes
     export TWO
@@ -715,10 +713,10 @@ rm -rf "$cdir"
 
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
 # definition, symbols and formatting over a session
-got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" --without-hover 2>&1)
-hover=$(timeout 60 python3 test/lsp.py ../examples "$OCAML_TWO" --hover-only 2>&1)
-want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'textDocumentSync']
+got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" 2>&1)
+want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
 warnings: 5 clean: []
+hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?/a . []) ?/b^u32)} \`\`\`
 definition: 10
 symbols: ['.reverse', '.length', '.at-least-2']
 syntax error: [(3, 1, 'unexpected end of input')]
@@ -726,9 +724,8 @@ unknown word: [(1, 1, 'unknown word nope in module lists')]
 format: .a|{ get 1 }|
 other module: json.two True
 shutdown: None"
-want_hover='hover: `lists.length`: every `(in out)` it can have ```two {((?/a . []) ?/b^u32)} ```'
-if [ "$got" == "$want" ] && [ "$hover" == "$want_hover" ]; then
-  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; echo "$hover"; fi
+if [ "$got" == "$want" ]; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; fi
 # two --fmt reads a pipe, as an editor's format command does
 if [ "$(printf '.a   {get   1}\n' | $TWO --fmt /dev/stdin)" == $'.a\n{ get 1 }' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL fmt from a pipe"; fi
 
@@ -738,9 +735,10 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
 grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $OCAML_TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $OCAML_TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex" && timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
+cover_status=$?
 rm -f "$COVER.ex" "$COVER.t"
-if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
+if [ "$cover_status" -eq 0 ] && [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"
 
 # the seed only orders (doc/two.md §7.4): every recorded run, every word of
@@ -801,7 +799,7 @@ rep=$("$TWO" --compile-report ../examples/sets.two)
 got=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do "$CEX" --main patterns.one-pick --seed $s; done | sort -u | wc -l)
 if echo "$rep" | grep -q '^sets\.sum-once  *function' && [ "$got" -eq 3 ] && [ "$("$CEX" --main sets.sum-once --input '{1 2 3}')" == "6" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled one over a set: $got"; fi
 rm -rf -- "$compiled_dir"
-effects=$(timeout 60 $OCAML_TWO --root ../examples ../examples/*.two --effects 2>&1)
+effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED
   local got; got=$(effect_of "$1")
@@ -815,7 +813,7 @@ check_effect json.negate  '{([json:error ?/a ?/b] [json:error ?/a ?/b]) ([json:o
 check_effect mcp.reply    '{((?/a . "") (?/b . "\n"))}'
 check_effect db.staff     '{(?/a ["ada" db:math]) (?/a ["grace" db:navy])}'
 check_effect json.decoded-value '{((?/a . "") in(json^value))}'
-effects_t=$(timeout 60 $OCAML_TWO --root test test/vectors.two --effects 2>&1)
+effects_t=$(timeout 60 $TWO --root test test/vectors.two --effects 2>&1)
 got=$(echo "$effects_t" | awk '$0 == "vectors.parts" {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//')
 if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
