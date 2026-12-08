@@ -86,6 +86,9 @@ if compiled:
                 sys.exit(f"Compile acceptance differs for {source}: "
                          f"OCaml {reference.stderr!r}, Zig {candidate.stderr!r}")
             if reference.returncode == 0:
+                if project == example_root and reference.stdout != candidate.stdout:
+                    sys.exit(f"Compile report differs for {source}:\n"
+                             f"OCaml:\n{reference.stdout.decode()}Zig:\n{candidate.stdout.decode()}")
                 paths.append(source)
                 accepted += 1
             elif source.relative_to(root).as_posix() != "examples/graphics/window.two":
@@ -94,6 +97,29 @@ if compiled:
         subprocess.run([root / "zig/twoc", "-o", executable, "--root", project, *paths],
                        cwd=interp, env={**os.environ, "TWO": str(zig)}, check=True)
         projects[project.resolve()] = executable
+
+    # Cross the direct tail-call budget, exercising both outcomes of the
+    # saved soft cut, duplicate answers, and a destructured list call.
+    recursion = root / "zig/test/compile-recursion.two"
+    executable = manifest.parent / "compiled-recursion"
+    subprocess.run([root / "zig/twoc", "-o", executable, recursion],
+                   cwd=interp, env={**os.environ, "TWO": str(zig)}, check=True)
+    long_prefix = "[1 " + "1 " * 89
+    for word, arg in (
+        ("walk", long_prefix + "7 0]"),
+        ("walk", long_prefix + "2]"),
+        ("duplicates", long_prefix + "7 0]"),
+        ("fused", "7"),
+        ("fused", "8"),
+        ("scope", "8"),
+    ):
+        options = ["--main", f"compile-recursion.{word}", "--input", arg]
+        ref_status, ref_answers, ref_err = run(ref, [recursion, *options])
+        status, answers, err = run(executable, [*options, "--stats"])
+        if ref_status or status or answers != ref_answers or b"heap.live 0" not in err.splitlines():
+            sys.exit(f"Compiled recursion check failed for {word} on {arg}: "
+                     f"OCaml {(ref_status, ref_answers, ref_err)!r}, Zig {(status, answers, err)!r}")
+    print("Compiled recursion checks matched OCaml and released all values.")
 
     # The graphics example has no OCaml implementation of its extension.
     # Build it separately when the SDL3 development files are available.

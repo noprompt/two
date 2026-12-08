@@ -30,6 +30,9 @@ pub const Context = struct {
     selections: []const Selection = &.{},
     compiled_words: std.AutoHashMapUnmanaged(*const syntax.Control, @import("stream.zig").CompiledWord) = .empty,
     lowered: std.AutoHashMapUnmanaged(*const syntax.Control, @import("stream.zig").Lowered) = .empty,
+    // Budget-exhausted speculative calls can go straight to the scheduler
+    // when replay reaches them. Eviction loses only this optimization.
+    plain_deferred: [64]?u64 = @splat(null),
     message: ?[]const u8 = null,
 
     pub fn heap(ctx: *const Context) *value.Heap {

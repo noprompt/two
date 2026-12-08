@@ -38,9 +38,12 @@ steps. The checks below use paths relative to the checkout root.
 
 ### Partial work
 
-- The compiler uses boxed values. Effect words, set partitioning,
-  arithmetic with several unknowns, and recursive calls use the
-  evaluator or matcher. OCaml-style list-shape specialization is open.
+- The compiler runs single-answer calls directly within a budget and
+  specializes calls whose fixed list input is immediately destructured.
+  Wider arithmetic, recursive calls that exhaust the direct budget,
+  effect words, set partitioning, and arithmetic with several unknowns
+  use the evaluator or matcher. Propagating known list shapes through
+  arbitrary controls and emitting unboxed arithmetic across steps are open.
 - The SDL3 smoke test uses a dummy video driver. A test on a real display
   is still outstanding.
 - Native effect words can wait for scheduler events. Handing results

@@ -1,0 +1,28 @@
+.walk
+{  (  set [?/head] . ?/rest
+      get ?/rest
+      exe .walk )
+;  (  set [7 0]
+      get :rescued ) }
+
+.duplicates
+{  exe .walk
+|  exe .walk }
+
+.pick
+{  set [?/x ?/x]
+   get ?/x }
+
+.fused
+{  (  set ?/arg
+      get [?/arg 7]
+      exe .pick
+      set ?/picked
+      get ?/picked )
+;  get :fallback }
+
+.scope
+{  set ?/x
+   get [7 7]
+   exe .pick
+   get ?/x }

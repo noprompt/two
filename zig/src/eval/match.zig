@@ -1176,6 +1176,7 @@ const Solver = struct {
     }
 
     fn splitNumber(self: Solver, op: syntax.Operator, ps: []const *const Pattern, target: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        if (op == .add and target.isSmall() and try self.smallSum(ps, target.smallValue(), next, env, pending)) return;
         const heap = self.ctx.heap();
         const bs = try heap.gpa.alloc(Bounds, ps.len);
         defer heap.gpa.free(bs);
@@ -1195,6 +1196,37 @@ const Solver = struct {
             .max, .min => try self.extreme(op, ps, bs, vs, target, next, env, pending),
             .mul => try self.product(ps, bs, vs, target, next, env, pending),
         }
+    }
+
+    // Subtract the known operands when at most one variable needs binding.
+    // Wider results and patterns with several unknowns use the full solver.
+    fn smallSum(self: Solver, ps: []const *const Pattern, target: i64, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!bool {
+        var difference: i128 = target;
+        var unknown: ?*const Pattern = null;
+        for (ps) |p| {
+            const operand = if (p.* == .int_width) p.int_width.pattern else p;
+            const known = switch (operand.*) {
+                .number => operand.number,
+                .variable => c.lookup(env, operand.variable),
+                else => return false,
+            };
+            if (known) |v| {
+                if (!v.isSmall()) return false;
+                if (p.* == .int_width and !c.fits(self.ctx.heap(), v, p.int_width.width)) return false;
+                difference -= v.smallValue();
+            } else {
+                if (unknown != null) return false;
+                unknown = p;
+            }
+        }
+        const p = unknown orelse {
+            if (difference == 0) try self.solve(next, env, pending);
+            return true;
+        };
+        if (p.* == .variable and difference < 0) return true;
+        if (difference < Value.small_min or difference > Value.small_max) return false;
+        try self.solve(&.{ .pattern = p, .object = .small(@intCast(difference)), .next = next }, env, pending);
+        return true;
     }
 
     const Term = struct {
@@ -1512,6 +1544,15 @@ fn rxEmpty(heap: *value.Heap, rx: value.Rx) bool {
 pub fn setMember(ctx: *c.Context, set: Value, object: Value) c.Error!bool {
     const solver: Solver = .{ .ctx = ctx };
     return solver.member(set, object) catch |err| switch (err) {
+        error.SearchBudget => unreachable,
+        else => |e| e,
+    };
+}
+
+pub fn setIsEmpty(ctx: *c.Context, object: Value) c.Error!bool {
+    if (ctx.heap().tag(object) != .set) return false;
+    const solver: Solver = .{ .ctx = ctx };
+    return solver.isEmpty(object) catch |err| switch (err) {
         error.SearchBudget => unreachable,
         else => |e| e,
     };

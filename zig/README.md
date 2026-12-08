@@ -52,7 +52,7 @@ The order follows `src/two.zig`. Each layer depends on earlier layers.
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer, project-wide effect inference, and answer coverage implemented and checked against OCaml |
 | `lib` | standard-library native modules | `builtins.ml` | C and Zig implementations registered through `two.h` |
 | `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, effect hover, definitions, symbols, and formatting checked against OCaml |
-| `compile` | pure words to native Zig | `compile.ml`, `rt.ml` | cardinality reports, direct straight-line functions, lazy streams, and standalone executables with evaluator fallback |
+| `compile` | pure words to native Zig | `compile.ml`, `rt.ml` | cardinality reports, bounded direct calls, lazy streams, and standalone executables with evaluator fallback |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
 libraries alive through VM teardown. Run `zig-out/bin/two --fmt FILE` to
@@ -104,25 +104,34 @@ The compiler emits Zig so generated code can call the runtime's
 reference-counted values, environments, and stream operations directly.
 The C extension ABI serves native words and values. The compiler
 classifies pure block words in the OCaml report format. Native
-straight-line functions return success or failure and carry one answer.
-An activation that reaches a suspension, a call, or an unresolved
-search returns to the lazy scheduler. Generated stream functions use
-the interpreter's delay, bind, and interleave operations. Direct matches
-destructure fixed lists, vectors and entries, and lists with a single
-split. Other patterns use the runtime's build and match. Effect words
-and unsupported pure words can call compiled words through the evaluator.
+functions return success or failure and carry one answer. They can call
+other compiled single-answer functions directly, including recursively.
+A bounded tail-call loop reuses the native stack and saves the remaining
+arms of a soft cut in case the preferred call fails. Calls that exhaust
+the direct evaluator's budget, or reach unsupported controls or unresolved
+search, return to the lazy scheduler. An exhausted nested call is
+remembered briefly so the scheduler can avoid probing it a second time.
+Generated stream functions use the interpreter's delay, bind, and
+interleave operations.
+
+Direct matches destructure fixed lists, vectors and entries, split lists
+and text with one variable segment, and test literal character classes.
+Standard character-set membership uses the built-in intervals directly.
+At a non-tail call with a fixed list of up to six elements, the compiler runtime
+can pass those elements straight to a callee that destructures them and
+then constructs a new object. Integer folds and single-unknown sums use
+machine integers for small values, with the exact builder and matcher for
+wider arithmetic. Effect words and unsupported pure words can call
+compiled words through the evaluator.
 
 The reports use the reference's cardinality rules. The Zig pass is
 conservative about compile-time probes over native or recursive calls.
-It leaves list-shape specialization to future work and treats extension
-calls as potentially giving several answers. Effect and inline words are
-omitted from the report, as in OCaml.
+It treats extension calls as potentially giving several answers. Effect and
+inline words are omitted from the report, as in OCaml.
 
 Splitting a set every way and arithmetic with several unknowns stay with
-the matcher. Unboxed arithmetic, native effect compilation, and
-OCaml-style list specialization are still open. Recursive calls stay
-on the evaluator's scheduler, which also handles fairness when
-straight-line evaluation encounters a suspension.
+the matcher. Native effect compilation and propagation of known list
+shapes through arbitrary controls are still open.
 
 ## Values and memory
 

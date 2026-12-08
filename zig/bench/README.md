@@ -53,6 +53,67 @@ build with `-Doptimize=ReleaseFast` (the harness passes
 
 ## Results
 
+The native compiler work targets JSON decode and recursive words. The
+before column is a fresh build of `bf3ee57`. `zig/bench/run.sh` compared
+the outputs of all four backends. The compiled timings below are medians
+from nine additional interleaved runs pinned to one performance core.
+Each cell is **milliseconds / peak MiB**. Dune RPC was blocked in the
+sandbox, so the unchanged OCaml modules and generated programs were
+linked with `ocamlopt`, Zarith, and Unix.
+
+| Case | OCaml compiled | Zig compiled before | Zig compiled after |
+|---|---:|---:|---:|
+| Startup | 2.74 / 6.42 | 1.12 / 3.77 | 1.08 / 3.85 |
+| Literal | 451.74 / 54.73 | 70.95 / 44.07 | 70.70 / 44.22 |
+| JSON decode | 7.25 / 10.17 | 154.36 / 8.04 | 11.73 / 7.58 |
+| JSON encode | 31.16 / 39.12 | 15.82 / 8.33 | 14.74 / 8.36 |
+| Lists | 15.16 / 11.26 | 7.95 / 7.09 | 5.23 / 7.27 |
+| Sets | 32.43 / 25.04 | 12.15 / 6.93 | 12.81 / 6.96 |
+| Partition | 626.92 / 49.86 | 36.89 / 6.32 | 37.54 / 6.34 |
+| Grep / lines | 1559.89 / 56.11 | 111.24 / 22.73 | 113.00 / 22.79 |
+| Guide many | 8.72 / 8.76 | 4.42 / 6.13 | 5.06 / 6.18 |
+| Guide float | 8.59 / 8.89 | 4.61 / 6.50 | 3.64 / 6.56 |
+| Guide fold | 7.80 / 8.79 | 4.88 / 6.14 | 4.76 / 6.50 |
+| Tail | 8.09 / 8.32 | 5.20 / 5.30 | 4.15 / 4.58 |
+| Deep | 8.67 / 7.38 | 6.22 / 5.69 | 4.70 / 5.68 |
+| Wide first | 19.99 / 15.68 | 10.24 / 3.81 | 9.30 / 3.96 |
+| Arithmetic | 2126.35 / 51.88 | 4.87 / 4.73 | 5.75 / 4.77 |
+| Jobs | 1100.68 / 40.04 | 57.95 / 5.96 | 57.59 / 6.05 |
+
+JSON decode improved from 154.36 ms to 11.73 ms and remains slower than
+OCaml at 7.25 ms. A separate interleaved run of the example workloads
+with lighter background load measured 151.05 ms before, 8.14 ms after,
+and 6.28 ms for OCaml. Small timing differences on other rows vary with
+system load. The previously published numbers are preserved under
+Previous runtime comparison.
+
+## Native compiler profiles
+
+User-cycle samples from compiled ReleaseFast binaries on a performance
+core showed the following costs before the native compiler changes.
+
+- **JSON decode.** General matching split strings at candidate positions,
+  built character sets and retained or freed temporary objects.
+  `build.construct` took 14.2% of samples, set sorting and comparison
+  took 21.7%, and heap destruction and slicing took 15.6%.
+  `Solver.solve` and `sequencePieces` took 10.9% combined.
+- **Lists and sets.** Stream pull, expansion and advance accounted for
+  about 23% and 34% of samples respectively. Set permutations also
+  spent time choosing candidates, removing members, and making each
+  result list. List reversal copies elements when it appends.
+- **Tail.** Stream expansion and pull took about 30% of samples. Key
+  hashing took another 17.4%. A direct activation stopped at every
+  recursive call and handed it back to the stream scheduler.
+
+The native path compares fixed text and character classes without
+enumerating candidate splits, and tests standard character sets without
+constructing a set. Direct calls share a bounded budget. Tail calls can
+resume with saved soft-cut alternatives when the next call fails. Fixed
+list arguments can go directly to a callee's destructuring match, and
+small-integer arithmetic stays in machine registers within a step.
+
+## Previous runtime comparison
+
 Linux x86-64, Intel Core Ultra 7 265K, 20 physical cores and 20 logical CPUs.
 Zig 0.17.1 and OCaml 5.5.0. Dune 3.25.0 could not bind its RPC socket in the
 sandbox. The local measurements used `ocamlopt` linked against Zarith and

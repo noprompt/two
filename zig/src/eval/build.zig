@@ -239,6 +239,25 @@ pub fn range(ctx: *Context, w: Width) c.Error!?Value {
 pub fn combine(ctx: *Context, op: syntax.Operator, parts: []const Value, width: ?Width, fw: Format) c.Error!?Value {
     if (parts.len == 0) return null;
     const heap = ctx.heap();
+    // Keep the common integer fold in machine registers. A wide operand
+    // or intermediate goes through the exact mixed-width implementation.
+    small: {
+        if (!parts[0].isSmall()) break :small;
+        var acc = parts[0].smallValue();
+        for (parts[1..]) |v| {
+            if (!v.isSmall()) break :small;
+            const n = v.smallValue();
+            acc = switch (op) {
+                .min => @min(acc, n),
+                .max => @max(acc, n),
+                .mul => std.math.mul(i64, acc, n) catch break :small,
+                else => acc + n,
+            };
+            if (!Value.fitsSmall(acc)) break :small;
+        }
+        const object = Value.small(acc);
+        return if (width == null or c.fits(heap, object, width)) object else null;
+    }
     const tag = heap.tag(parts[0]);
     var vectors: usize = 0;
     var vector: Value = .none;

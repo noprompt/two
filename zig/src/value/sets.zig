@@ -146,8 +146,12 @@ pub fn chars(heap: *Heap, input: []const Interval) Error!Value {
 }
 
 pub fn builtinChars(heap: *Heap, name: []const u8) Error!?Value {
+    return if (builtinCharIntervals(name)) |intervals| try chars(heap, intervals) else null;
+}
+
+pub fn builtinCharIntervals(name: []const u8) ?[]const Interval {
     for (@import("characters.zig").builtins) |b| {
-        if (std.mem.eql(u8, name, b.name)) return try chars(heap, b.intervals);
+        if (std.mem.eql(u8, name, b.name)) return b.intervals;
     }
     return null;
 }
