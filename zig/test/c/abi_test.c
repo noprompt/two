@@ -10,6 +10,10 @@ static int released = 0;
 static void release_window(void *data) { (void)data; released++; }
 static const two_handle_type window = { "test/window", release_window };
 
+static void echo(two_vm *vm, two_value input, two_out *out) {
+    two_answer(out, two_retain(vm, input));
+}
+
 int main(void) {
     two_vm *vm = two_vm_new();
 
@@ -69,6 +73,18 @@ int main(void) {
     CHECK(released == 0);
     two_release(vm, both);
     CHECK(released == 1);
+
+    static const two_word words[] = { { ".echo", echo } };
+    two_registry *registry = two_registry_new(vm);
+    CHECK(registry != NULL);
+    CHECK(two_register_module(registry, "test/native", words, 1) == 0);
+    CHECK(two_register_module(registry, "test/native", words, 1) != 0);
+    two_value echoed = two_call(registry, "test/native", ".echo", list);
+    CHECK(echoed == list);
+    two_release(vm, echoed);
+    CHECK(two_register_set(registry, "test/native", "numbers", two_retain(vm, set)) == 0);
+    CHECK(two_register_set(registry, "test/native", "numbers", two_retain(vm, set)) != 0);
+    two_registry_free(registry);
 
     two_release(vm, list);
     two_release(vm, set);

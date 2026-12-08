@@ -13,12 +13,14 @@ pub const Options = struct {
     root: ?[]const u8 = null,
     main: []const u8,
     input: []const u8 = "[]",
+    registry: ?*const @import("../ext.zig").Registry = null,
 };
 
 /// Borrows the options and takes ownership of the documents it reads.
 pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, diag: *diagnostic.Diagnostic) !resolve.Program {
     var program = resolve.Program.init(allocator, heap);
     errdefer program.deinit();
+    program.registry = options.registry;
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();
     const temp = scratch.allocator();
@@ -152,6 +154,7 @@ const Project = struct {
         for (builtin.modules) |built_in| {
             if (std.mem.eql(u8, built_in.path, module)) return;
         }
+        if (self.program.registry) |registry| if (registry.hasModule(module)) return;
         const slot = try self.seen.getOrPut(self.temp, module);
         if (slot.found_existing) return;
         _ = Io.Dir.cwd().statFile(self.io, file, .{}) catch |err| switch (err) {

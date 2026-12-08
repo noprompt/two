@@ -5,9 +5,6 @@
  * words are C functions from an object to its answers. The standard library
  * is written against this same interface.
  *
- * Status: the value functions (retain, release, constructors, accessors,
- * two_format) are implemented. Registration, answers and waiting are the
- * agreed shape and are not wired to an evaluator yet.
  */
 #ifndef TWO_H
 #define TWO_H
@@ -97,6 +94,24 @@ two_value two_val(two_vm *vm, two_value entry);          /* borrowed */
 size_t two_str_utf8(two_vm *vm, two_value v, char *buf, size_t cap);
 size_t two_format(two_vm *vm, two_value v, char *buf, size_t cap);
 
+/* Borrowed contiguous values or Unicode code points, valid while v lives. */
+const two_value *two_elements(two_vm *vm, two_value v, size_t *len);
+const uint32_t *two_text_points(two_vm *vm, two_value v, size_t *len);
+/* Borrows v and returns an owned slice. */
+two_value two_slice(two_vm *vm, two_value v, size_t start, size_t len);
+
+two_value two_uint(two_vm *vm, uint64_t n);
+int two_get_uint64(two_vm *vm, two_value v, uint64_t *out);
+two_value two_int_text(two_vm *vm, two_value v, uint8_t base);
+
+/* Return 1 and an owned result, 0 for an inapplicable operation, or -1
+ * on allocation failure. Pass TWO_NONE for unused right operands. */
+typedef enum two_number_op {
+    TWO_ADD, TWO_SUB, TWO_MUL, TWO_AND, TWO_OR, TWO_XOR, TWO_SHL, TWO_SHR, TWO_POPCOUNT, TWO_TO_FLOAT
+} two_number_op;
+int two_numeric(two_vm *vm, two_number_op op, two_value a, two_value b, size_t shift, two_value *out);
+int two_float_parse(two_vm *vm, const char *bytes, size_t len, double *out);
+
 /* ---- handles ---- */
 
 typedef struct two_handle_type {
@@ -107,7 +122,7 @@ typedef struct two_handle_type {
 two_value two_handle(two_vm *vm, const two_handle_type *type, void *data);
 void *two_handle_data(two_vm *vm, two_value v, const two_handle_type *type);  /* NULL if not this type */
 
-/* ---- words (not wired yet) ---- */
+/* ---- words ---- */
 
 /* Where a word puts its answers: call two_answer none, one or several
  * times, or two_die, or one of the two_wait_ functions. */
@@ -115,6 +130,8 @@ typedef struct two_out two_out;
 
 void two_answer(two_out *out, two_value v);              /* takes v */
 void two_die(two_out *out, const char *message);         /* the program cannot run */
+void two_error(two_out *out, const char *message);       /* runtime diagnostic */
+int two_has_other_jobs(const two_out *out);
 void two_wait_readable(two_out *out, int fd);            /* call me again when fd may be readable */
 void two_wait_writable(two_out *out, int fd);
 void two_wait_ms(two_out *out, uint64_t ms);
@@ -129,8 +146,28 @@ typedef struct two_word {
 
 typedef struct two_registry two_registry;
 
+/* The path and word descriptors must remain valid for the registry lifetime. */
 int two_register_module(two_registry *r, const char *path, const two_word *words, size_t n);
-int two_register_set(two_registry *r, const char *path, const char *name, two_value set);  /* takes set */
+int two_register_set(two_registry *r, const char *path, const char *name, two_value set);  /* takes set, bare name */
+
+/* On a retry after two_wait_ms, test this before completing the word. */
+int two_timer_elapsed(const two_out *out);
+void two_program_exit(two_out *out, uint8_t status);
+two_value two_program_args(two_vm *vm);
+typedef enum two_job_op { TWO_SELF, TWO_SEND, TWO_TAKE, TWO_WAIT } two_job_op;
+void two_job_operation(two_out *out, two_job_op op, two_value input);
+
+/* An independently allocated registry borrows its VM. */
+two_registry *two_registry_new(two_vm *vm);
+void two_registry_free(two_registry *registry);   /* free before its VM */
+
+/* Invoke a registered word with a borrowed input and return one owned
+ * immediate answer, or TWO_NONE if the call does not produce exactly one. */
+two_value two_call(two_registry *registry, const char *path, const char *name, two_value input);
+
+/* Per-VM native state. The token must have a static address and the
+ * destructor runs at VM teardown. */
+void *two_native_state(two_vm *vm, const void *token, void *(*create)(void), void (*release)(void *));
 
 /* What an extension exports. Return 0 on success. */
 typedef int (*two_extension_init_fn)(two_registry *r, int abi_version);

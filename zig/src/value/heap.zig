@@ -122,7 +122,7 @@ pub const Heap = struct {
     ids: std.StringHashMapUnmanaged(u32) = .empty,
     /// blocks whose count reached zero, waiting to be freed
     pending: std.ArrayList(*Header) = .empty,
-    next_handle: u64 = 0,
+    next_handle: u64 = 1,
     /// blocks alive now: a test can check that everything was freed
     live: usize = 0,
 

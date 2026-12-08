@@ -1,8 +1,7 @@
 //! Pure UTC millisecond and civil date conversions from std/time.
 const std = @import("std");
-const value = @import("../value.zig");
-const c = @import("common.zig");
-const Value = value.Value;
+const abi = @import("abi.zig");
+const Value = abi.Value;
 
 fn daysFromCivil(year: i64, m: i64, d: i64) i64 {
     const y = if (m <= 2) year - 1 else year;
@@ -35,19 +34,23 @@ fn fromFields(parts: [7]i64) ?i64 {
     return if (std.mem.eql(i64, roundtrip[0..3], parts[0..3])) t else null;
 }
 
-pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
-    const heap = ctx.heap();
+pub fn run(heap: *const abi.Values, name: []const u8, input: Value) abi.Error!?Value {
     const kind = std.StaticStringMap(enum { date, from_date, iso, parse_iso }).initComptime(.{
         .{ "date", .date }, .{ "from-date", .from_date }, .{ "iso", .iso }, .{ "parse-iso", .parse_iso },
     }).get(name) orelse return null;
     switch (kind) {
         .date, .iso => {
-            const ms = c.asInt(heap, input) orelse return null;
+            const ms = heap.asInt(input) orelse return null;
             if (@abs(ms) > 100_000_000_000_000_000) return null;
             const f = fields(@intCast(ms));
             if (kind == .date) {
                 var items: [7]Value = undefined;
-                for (&items, f) |*v, n| v.* = .small(n);
+                for (&items, f, 0..) |*v, n, i| {
+                    v.* = heap.int(n) catch |err| {
+                        heap.releaseAll(items[0..i]);
+                        return err;
+                    };
+                }
                 return try heap.list(&items);
             }
             if (f[0] < 0 or f[0] > 9999) return null;
@@ -62,7 +65,7 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
         .from_date => {
             if (heap.tag(input) != .list or heap.listItems(input).len != 7) return null;
             var f: [7]i64 = undefined;
-            for (&f, heap.listItems(input)) |*part, v| part.* = std.math.cast(i64, c.asInt(heap, v) orelse return null) orelse return null;
+            for (&f, heap.listItems(input)) |*part, v| part.* = std.math.cast(i64, heap.asInt(v) orelse return null) orelse return null;
             return if (fromFields(f)) |n| try heap.int(n) else null;
         },
         .parse_iso => {

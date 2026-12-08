@@ -2,6 +2,7 @@
 const std = @import("std");
 const syntax = @import("../syntax.zig");
 const value = @import("../value.zig");
+const ext = @import("../ext.zig");
 const builtin = @import("builtins.zig");
 const diagnostic = @import("diagnostic.zig");
 const Allocator = std.mem.Allocator;
@@ -49,6 +50,7 @@ const Set = struct { module: []const u8, pattern: *const Pattern };
 pub const Program = struct {
     arena: std.heap.ArenaAllocator,
     heap: *value.Heap,
+    registry: ?*const ext.Registry = null,
     sources: std.ArrayList(Source) = .empty,
     modules: Table([]const syntax.Declaration) = .empty,
     words: Table(Word) = .empty,
@@ -154,6 +156,19 @@ pub const Resolver = struct {
                 try program.words.put(self.arena(), k, .{ .module = module.path, .name = name, .body = .{ .native = k } });
             }
             for (module.sets) |name| try program.builtin_sets.put(self.arena(), try self.key(.set, module.path, name), {});
+        }
+        if (program.registry) |registry| {
+            for (registry.modules.items) |module| {
+                try program.modules.put(self.arena(), module.path, &.{});
+                for (module.words) |descriptor| {
+                    const written_name = std.mem.span(descriptor.name);
+                    const name = if (written_name[0] == '.') written_name[1..] else written_name;
+                    const k = try self.key(.word, module.path, name);
+                    try program.words.put(self.arena(), k, .{ .module = module.path, .name = name, .body = .{ .native = k } });
+                }
+            }
+            var sets = registry.sets.keyIterator();
+            while (sets.next()) |name| try program.builtin_sets.put(self.arena(), name.*, {});
         }
         for (program.sources.items) |source| {
             if (source.path.len == 0) {

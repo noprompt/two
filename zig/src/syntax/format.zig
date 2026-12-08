@@ -364,3 +364,27 @@ pub fn pattern(allocator: Allocator, heap: *const value.Heap, p: *const Pattern,
     };
     try fmt.pattern(out, p);
 }
+
+/// A control on one line, as used in evaluation diagnostics.
+pub fn showControl(allocator: Allocator, heap: *const value.Heap, ctl: *const Control, out: *Writer) Error!void {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    var diag: tree.Diagnostic = .{};
+    defer diag.deinit(allocator);
+    const fmt: Formatter = .{
+        .arena = arena.allocator(),
+        .heap = heap,
+        .diag_allocator = allocator,
+        .diag = &diag,
+    };
+    const items = if (ctl.* == .sequence) ctl.sequence else &.{ctl};
+    for (items, 0..) |item, i| {
+        if (i != 0) try out.writeAll("  ");
+        var lines: Lines = .empty;
+        try fmt.control(&lines, item);
+        for (lines.items, 0..) |line, j| {
+            if (j != 0) try out.writeByte(' ');
+            try out.writeAll(std.mem.trim(u8, line, " \t\r\n"));
+        }
+    }
+}

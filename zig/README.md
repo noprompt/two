@@ -25,13 +25,13 @@ A layer uses only the layers above it here; nothing reaches back up.
 | Layer | What | Port of | Status |
 |---|---|---|---|
 | `value` | objects, reference counting, canonical order, printing | `obj.ml`, `fl.ml` | value kinds, exact arithmetic, order and printing implemented |
-| `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions implemented |
+| `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions, module and set registration, native answers, and scheduler waits implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | implemented and checked against OCaml |
-| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation and pure standard-library words implemented for the shared corpus; some large and nested matches still use eager search |
+| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, committed effect controls, and cooperative jobs implemented; some large and nested matches still use eager search |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
-| `lib` | the standard library, written on `two.h` | `builtins.ml` | |
+| `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
 | `lsp` | `--lsp` | `lsp.ml` | |
 | `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
 
@@ -44,10 +44,14 @@ Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
 `--root DIR --main mod/a.word` to load from the entry module. Use
 `--input PATTERN` or `--input-file FILE` for the starting object and
 `--first N` to stop the stream after N answers. The evaluator prints one
-answer per line. The shared harness accepts
+answer per line. An effect entry such as `--main hello!main` writes its
+own output. Arguments after `--` are available through `std/os!args`.
+
+The shared harness accepts
 `TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
-directory. It uses OCaml for effect words, jobs, networking, the analyzer,
-the language server, compiler checks, and pattern-guide freshness.
+directory. It uses OCaml for the analyzer, language server, compiler
+tools, and pattern-guide freshness. The networking checks require
+localhost TCP access.
 
 ## Values and memory
 
@@ -71,6 +75,7 @@ their tests hold strings taken from it.
 
 ## Extensions
 
-`doc/two.md` §13 is the design and `include/two.h` the interface. Today the
-value functions work (`test/c/abi_test.c` uses them from C); registering
-modules, answering and waiting are declared and wait for the evaluator.
+`doc/two.md` §13 is the design and `include/two.h` the interface.
+The standard library registers through that interface, and
+`test/c/abi_test.c` registers and invokes a C word. Dynamic loading
+with `--ext` is roadmap step 7.

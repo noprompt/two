@@ -24,4 +24,5 @@ test {
     _ = syntax;
     _ = load;
     _ = eval;
+    _ = @import("evaluation_tests.zig");
 }

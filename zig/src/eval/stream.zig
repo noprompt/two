@@ -4,6 +4,7 @@ const std = @import("std");
 const syntax = @import("../syntax.zig");
 const value = @import("../value.zig");
 const load = @import("../load.zig");
+const ext = @import("../ext.zig");
 const Key = @import("../seed.zig").Key;
 const shuffle = @import("../seed.zig").shuffle;
 const c = @import("common.zig");
@@ -20,7 +21,7 @@ pub const Answer = struct {
     object: Value,
     env: c.Env = null,
 
-    fn clone(a: Answer, heap: *value.Heap) Answer {
+    pub fn clone(a: Answer, heap: *value.Heap) Answer {
         return .{ .object = heap.retain(a.object), .env = c.retain(a.env) };
     }
 
@@ -84,6 +85,10 @@ pub const Stream = struct {
 
     pub fn start(ctx: *Context, name: syntax.Name, input: Value, key: Key) c.Error!*Stream {
         return thunk(ctx, .{ .entry = name }, .{ .object = input }, key);
+    }
+
+    pub fn control(ctx: *Context, ctl: *const Control, input: Answer, key: Key) c.Error!*Stream {
+        return thunk(ctx, .{ .control = ctl }, input, key);
     }
 
     pub fn destroy(s: *Stream, ctx: *Context) void {
@@ -312,6 +317,26 @@ pub const Stream = struct {
     }
 };
 
+fn nativeAnswers(ctx: *Context, answers: []const Value, env: c.Env) c.Error!*Stream {
+    var source = try Stream.create(ctx, .empty);
+    errdefer source.destroy(ctx);
+    var i = answers.len;
+    while (i > 0) {
+        i -= 1;
+        const head = try Stream.create(ctx, .{ .single = .{
+            .object = ctx.heap().retain(answers[i]),
+            .env = c.retain(env),
+        } });
+        const next = ctx.heap().gpa.create(Stream) catch |err| {
+            head.destroy(ctx);
+            return err;
+        };
+        next.* = .{ .node = .{ .merge = .{ head, source } } };
+        source = next;
+    }
+    return source;
+}
+
 fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Node {
     const heap = ctx.heap();
     switch (code) {
@@ -324,8 +349,21 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
                 .block => |body_ctl| expand(ctx, .{ .block = body_ctl }, input, key.child(5, 0)),
                 .inline_body => |body_ctl| expand(ctx, .{ .control = body_ctl }, input, key.child(5, 1)),
                 .native => |native| blk: {
-                    const object = try @import("native.zig").run(ctx, native, input.object) orelse break :blk .empty;
-                    break :blk .{ .single = .{ .object = object, .env = c.retain(input.env) } };
+                    const registry = ctx.program.registry orelse return ctx.fail("runtime error: no registry for native word {s}", .{native});
+                    const function = registry.find(native) orelse return ctx.fail("runtime error: unknown word {s}", .{native});
+                    var out: ext.Out = .{ .vm = registry.vm };
+                    defer out.deinit();
+                    function(registry.vm, input.object.bits, &out);
+                    if (out.oom) return error.OutOfMemory;
+                    if (out.message) |message| return ctx.fail("{s}{s}", .{ out.error_prefix, message });
+                    if (out.wait != null or out.status != null)
+                        return ctx.fail("runtime error: pure native word {s} tried to perform an effect", .{native});
+                    if (out.answers.items.len == 0) break :blk .empty;
+                    if (out.answers.items.len == 1)
+                        break :blk .{ .single = .{ .object = out.answers.pop().?, .env = c.retain(input.env) } };
+                    const source = try nativeAnswers(ctx, out.answers.items, input.env);
+                    defer heap.gpa.destroy(source);
+                    break :blk source.node;
                 },
             };
         },

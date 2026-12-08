@@ -16,6 +16,13 @@ pub fn build(b: *std.Build) void {
         .link_libc = true,
     });
 
+    two.addIncludePath(b.path("include"));
+    two.linkSystemLibrary("m", .{});
+    two.addCSourceFiles(.{
+        .files = &.{ "src/lib/standard.c", "src/lib/io.c", "src/lib/fs.c" },
+        .flags = &.{ "-Wall", "-Wextra", "-Werror" },
+    });
+
     const exe = b.addExecutable(.{
         .name = "two",
         .root_module = b.createModule(.{

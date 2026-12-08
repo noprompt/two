@@ -16,7 +16,7 @@ pub fn main(init: std.process.Init) !void {
     defer w.flush() catch {};
 
     if (args.len == 2 and std.mem.eql(u8, args[1], "--version")) {
-        try w.print("two {s} (Zig runtime: pure evaluation)\n", .{version});
+        try w.print("two {s} (Zig runtime)\n", .{version});
         return;
     }
     const status = try run(init, w, args[1..]);
@@ -122,13 +122,18 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         try writeStderr(init.io, usage);
         return 2;
     };
-    var heap = two.value.Heap.init(init.gpa);
-    defer heap.deinit();
-    var program = two.load.project(init.gpa, &heap, init.io, .{
+    var vm: two.ext.Vm = .{ .heap = two.value.Heap.init(init.gpa), .args = if (i < args.len) args[i + 1 ..] else &.{} };
+    const heap = &vm.heap;
+    defer vm.deinit();
+    var registry: two.ext.Registry = .{ .vm = &vm };
+    defer registry.deinit();
+    try two.lib.register(&registry);
+    var program = two.load.project(init.gpa, heap, init.io, .{
         .files = files.items,
         .root = root,
         .main = main_word,
         .input = input,
+        .registry = &registry,
     }, &diag) catch |err| switch (err) {
         error.InvalidProgram => {
             try writeStderr(init.io, diag.message);
@@ -139,7 +144,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     defer program.deinit();
     var ctx: two.eval.Context = .{ .program = &program, .use_index = use_index };
     defer if (ctx.message) |message| heap.gpa.free(message);
-    runPure(&ctx, out, seed, first, quiet) catch |err| switch (err) {
+    const status = evaluate(&ctx, out, seed, first, quiet) catch |err| switch (err) {
         error.Runtime => {
             try out.flush();
             try writeStderr(init.io, try std.fmt.allocPrint(arena, "{s}\n", .{ctx.message.?}));
@@ -148,15 +153,20 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         else => return err,
     };
     if (stats) try writeStderr(init.io, try std.fmt.allocPrint(arena, "examined {d}\n", .{ctx.examined}));
-    return 0;
+    return status;
 }
 
-fn runPure(ctx: *two.eval.Context, out: *Io.Writer, seed: []const u8, first: ?usize, quiet: bool) !void {
+fn evaluate(ctx: *two.eval.Context, out: *Io.Writer, seed: []const u8, first: ?usize, quiet: bool) !u8 {
     const heap = ctx.heap();
     const input = try two.eval.build(ctx, ctx.program.input.?.root, null) orelse
         return ctx.fail("error: the input must be a ground object (no variables, no two entries with one key)", .{});
     defer heap.release(input);
-    const stream = try two.eval.Stream.start(ctx, ctx.program.entry.?, input, two.seed.Key.ofSeed(seed));
+    const key = two.seed.Key.ofSeed(seed);
+    if (two.load.isEffect(ctx.program.entry.?.name)) {
+        defer two.lib.flush();
+        return two.eval.runEffect(ctx, input, key);
+    }
+    const stream = try two.eval.Stream.start(ctx, ctx.program.entry.?, input, key);
     defer stream.destroy(ctx);
     var count: usize = 0;
     while (first == null or count < first.?) : (count += 1) {
@@ -167,6 +177,7 @@ fn runPure(ctx: *two.eval.Context, out: *Io.Writer, seed: []const u8, first: ?us
             try out.writeByte('\n');
         }
     }
+    return 0;
 }
 
 fn parseFirst(text: []const u8) ?i63 {

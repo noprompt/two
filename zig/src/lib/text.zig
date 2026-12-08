@@ -1,11 +1,9 @@
 //! Pure text words operate on Unicode code points.
 const std = @import("std");
-const value = @import("../value.zig");
-const build = @import("build.zig");
-const c = @import("common.zig");
+const abi = @import("abi.zig");
 const case = @import("case.zig");
-const Value = value.Value;
-const Heap = value.Heap;
+const Value = abi.Value;
+const Heap = abi.Values;
 
 const names = std.StaticStringMap(enum {
     length,
@@ -39,9 +37,8 @@ const names = std.StaticStringMap(enum {
     .{ "pad-start", .pad_start }, .{ "pad-end", .pad_end },
 });
 
-pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
+pub fn run(heap: *const abi.Values, name: []const u8, input: Value) abi.Error!?Value {
     const command = names.get(name) orelse return null;
-    const heap = ctx.heap();
     const tag = heap.tag(input);
     var result: std.ArrayList(u21) = .empty;
     defer result.deinit(heap.gpa);
@@ -54,7 +51,7 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
             if (tag != .str) return null;
             const text = heap.strItems(input);
             switch (command) {
-                .length => return try c.integer(heap, text.len),
+                .length => return try heap.integer(text.len),
                 .chars => {
                     for (text, 0..) |_, i| try appendOwned(heap, &parts, try heap.slice(input, i, 1));
                     return try heap.list(take(&parts));
@@ -70,24 +67,22 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
                     return try heap.list(take(&parts));
                 },
                 .words, .trim, .trim_start, .trim_end => {
-                    const whitespace = (heap.builtinChars("std/unicode^space") catch return error.OutOfMemory).?;
-                    defer heap.release(whitespace);
                     var begin: usize = 0;
                     var end = text.len;
-                    if (command != .trim_end) while (begin < end and isSpace(heap, whitespace, text[begin])) {
+                    if (command != .trim_end) while (begin < end and isSpace(text[begin])) {
                         begin += 1;
                     };
                     if (command == .words) {
                         while (begin < end) {
                             var stop = begin;
-                            while (stop < end and !isSpace(heap, whitespace, text[stop])) : (stop += 1) {}
+                            while (stop < end and !isSpace(text[stop])) : (stop += 1) {}
                             try appendOwned(heap, &parts, try heap.slice(input, begin, stop - begin));
                             begin = stop;
-                            while (begin < end and isSpace(heap, whitespace, text[begin])) : (begin += 1) {}
+                            while (begin < end and isSpace(text[begin])) : (begin += 1) {}
                         }
                         return try heap.list(take(&parts));
                     }
-                    if (command != .trim_start) while (end > begin and isSpace(heap, whitespace, text[end - 1])) {
+                    if (command != .trim_start) while (end > begin and isSpace(text[end - 1])) {
                         end -= 1;
                     };
                     return try heap.slice(input, begin, end - begin);
@@ -101,7 +96,7 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
                         .reverse => text[text.len - 1 - i],
                         else => unreachable,
                     };
-                    return build.string(heap, points);
+                    return heap.string(points);
                 },
                 else => unreachable,
             }
@@ -124,7 +119,7 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
             if (i != 0) try result.appendSlice(heap.gpa, sep);
             try result.appendSlice(heap.gpa, heap.strItems(part));
         }
-        return build.string(heap, result.items);
+        return heap.string(result.items);
     }
     if (heap.tag(args[0]) != .str) return null;
     const text = heap.strItems(args[0]);
@@ -153,14 +148,14 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
                 },
                 else => unreachable,
             }
-            return build.string(heap, result.items);
+            return heap.string(result.items);
         },
         else => {},
     }
     if (heap.tag(args[1]) != .str) return null;
     const needle = heap.strItems(args[1]);
     switch (command) {
-        .find => return if (std.mem.indexOf(u21, text, needle)) |n| try c.integer(heap, n) else null,
+        .find => return if (std.mem.indexOf(u21, text, needle)) |n| try heap.integer(n) else null,
         .contains => return if (std.mem.indexOf(u21, text, needle) != null) heap.retain(input) else null,
         .starts => return if (std.mem.startsWith(u21, text, needle)) heap.retain(input) else null,
         .ends => return if (std.mem.endsWith(u21, text, needle)) heap.retain(input) else null,
@@ -180,18 +175,18 @@ pub fn run(ctx: *c.Context, name: []const u8, input: Value) c.Error!?Value {
                 if (found == null) break;
                 start = end + needle.len;
             }
-            return if (command == .split) try heap.list(take(&parts)) else build.string(heap, result.items);
+            return if (command == .split) try heap.list(take(&parts)) else heap.string(result.items);
         },
         else => unreachable,
     }
 }
 
-fn index(heap: *Heap, v: Value) ?usize {
-    const n = std.math.cast(usize, c.asInt(heap, v) orelse return null) orelse return null;
+fn index(heap: *const Heap, v: Value) ?usize {
+    const n = std.math.cast(usize, heap.asInt(v) orelse return null) orelse return null;
     return if (n <= 100_000_000) n else null;
 }
 
-fn appendOwned(heap: *Heap, list: *std.ArrayList(Value), v: Value) c.Error!void {
+fn appendOwned(heap: *const Heap, list: *std.ArrayList(Value), v: Value) abi.Error!void {
     errdefer heap.release(v);
     try list.append(heap.gpa, v);
 }
@@ -219,10 +214,20 @@ fn mapped(table: []const case.Range, cp: u21) u21 {
     return cp;
 }
 
-fn isSpace(heap: *Heap, set: Value, cp: u21) bool {
-    if (!c.isListed(set)) return value.sets.charMem(heap.charIntervals(set), cp);
-    for (heap.arrayItems(set)) |candidate| {
-        if (value.sets.codeOf(heap, candidate) == cp) return true;
-    }
-    return false;
+fn isSpace(cp: u21) bool {
+    return switch (cp) {
+        0x09...0x0d,
+        0x20,
+        0x85,
+        0xa0,
+        0x1680,
+        0x2000...0x200a,
+        0x2028,
+        0x2029,
+        0x202f,
+        0x205f,
+        0x3000,
+        => true,
+        else => false,
+    };
 }

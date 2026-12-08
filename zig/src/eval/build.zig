@@ -58,6 +58,9 @@ pub fn construct(ctx: *Context, p: *const Pattern, env: Env, width: ?Width, fw: 
         .set_ref => |name| {
             const key = try c.nameKey(heap.gpa, name, '^');
             defer heap.gpa.free(key);
+            if (ctx.program.registry) |registry| {
+                if (registry.sets.get(key)) |set| return heap.retain(set);
+            }
             if (heap.builtinChars(key)) |builtin| {
                 if (builtin) |v| return v;
             } else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
