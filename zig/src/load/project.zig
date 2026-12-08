@@ -10,10 +10,13 @@ const Allocator = std.mem.Allocator;
 
 pub const Overlay = struct { file: []const u8, text: []const u8 };
 
+pub const EmbeddedSource = struct { module: []const u8, text: []const u8 };
+
 pub const Options = struct {
     files: []const []const u8 = &.{},
     root: ?[]const u8 = null,
     main: ?[]const u8 = null,
+    embedded: ?[]const EmbeddedSource = null,
     overlays: []const Overlay = &.{},
     input: []const u8 = "[]",
     registry: ?*const @import("../ext.zig").Registry = null,
@@ -38,6 +41,7 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
         .cwd = cwd,
         .normalized_root = try std.fs.path.resolveAllocPosix(temp, &.{ cwd, root }),
         .program = &program,
+        .embedded = options.embedded,
     };
 
     var parse_diag: syntax.Diagnostic = .{};
@@ -51,9 +55,13 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
     if (main) |parsed| {
         entry = parsed.root;
         if (entry.?.path.len == 0) {
-            if (options.files.len == 0)
+            if (options.files.len > 0) {
+                entry.?.path = try project.moduleOf(options.files[0]);
+            } else if (options.embedded) |sources| {
+                if (sources.len != 0) entry.?.path = sources[0].module;
+            }
+            if (entry.?.path.len == 0)
                 return project.fail("--main {s} needs a module: write module.word, or name the file", .{options.main.?});
-            entry.?.path = try project.moduleOf(options.files[0]);
         }
     }
 
@@ -71,6 +79,9 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
 
     try project.parse("", "", builtin.prelude);
     for (options.files) |file| try project.visit(try project.moduleOf(file), file);
+    if (options.embedded) |sources| for (sources) |source| {
+        try project.visit(source.module, try project.fileOf(source.module));
+    };
     if (entry) |ref| try project.visit(ref.path, try project.fileOf(ref.path));
 
     const resolver: resolve.Resolver = .{ .program = &program, .allocator = allocator, .diag = diag };
@@ -131,6 +142,7 @@ const Project = struct {
     cwd: []const u8,
     normalized_root: []const u8,
     program: *resolve.Program,
+    embedded: ?[]const EmbeddedSource,
     seen: std.StringHashMapUnmanaged(void) = .empty,
     overlays: std.StringHashMapUnmanaged([]const u8) = .empty,
 
@@ -178,6 +190,13 @@ const Project = struct {
         }
         if (self.program.registry) |registry| {
             if (registry.hasModule(module)) {
+                if (self.embedded) |sources| {
+                    for (sources) |source| {
+                        if (std.mem.eql(u8, source.module, module))
+                            return self.fail("module {s} is registered by an extension and provided by the program", .{module});
+                    }
+                    return;
+                }
                 if (!std.mem.startsWith(u8, module, "std/")) {
                     if (Io.Dir.cwd().statFile(self.io, file, .{})) |stat| {
                         if (stat.kind != .directory) return self.fail("module {s} is registered by an extension and provided by {s}", .{ module, file });
@@ -191,6 +210,14 @@ const Project = struct {
         }
         const slot = try self.seen.getOrPut(self.temp, module);
         if (slot.found_existing) return;
+        if (self.embedded) |sources| {
+            for (sources) |source| {
+                if (!std.mem.eql(u8, source.module, module)) continue;
+                try self.parse(module, file, source.text);
+                return self.visitRequirements();
+            }
+            return self.fail("no module {s} in the compiled program", .{module});
+        }
         if (self.overlays.get(module)) |text| {
             try self.parse(module, file, text);
             return self.visitRequirements();

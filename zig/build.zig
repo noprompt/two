@@ -23,13 +23,20 @@ pub fn build(b: *std.Build) void {
         .flags = &.{ "-Wall", "-Wextra", "-Werror" },
     });
 
+    const generated_file = b.option([]const u8, "program", "Generated Zig source to embed in the CLI");
+    const generated = b.createModule(.{
+        .root_source_file = if (generated_file) |path| .{ .cwd_relative = path } else b.path("src/compile/empty.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "two", .module = two }},
+    });
     const exe = b.addExecutable(.{
         .name = "two",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/main.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{.{ .name = "two", .module = two }},
+            .imports = &.{ .{ .name = "two", .module = two }, .{ .name = "generated", .module = generated } },
         }),
     });
     exe.rdynamic = true; // Shared extensions resolve two.h functions in the host.

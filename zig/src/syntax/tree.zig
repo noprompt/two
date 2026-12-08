@@ -101,6 +101,7 @@ pub const Storage = struct {
 pub const Document = struct {
     storage: Storage,
     declarations: []const Declaration,
+    text: []const u8,
 
     pub fn deinit(self: *Document) void {
         self.storage.deinit();

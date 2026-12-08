@@ -3,6 +3,7 @@
 const std = @import("std");
 const Io = std.Io;
 const two = @import("two");
+const generated = @import("generated");
 const extensions = @import("extensions.zig");
 
 const version = "0.0.0";
@@ -29,7 +30,8 @@ const usage =
     "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--ext LIBRARY] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n" ++
     "       two --fmt FILE...\n" ++
     "       two --check FILE...\n" ++
-    "       two --effects FILE...\n";
+    "       two --effects FILE...\n" ++
+    "       two --compile FILE... | --compile-report FILE...\n";
 
 fn writeStderr(io: Io, message: []const u8) !void {
     var buffer: [1024]u8 = undefined;
@@ -43,7 +45,8 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     var libraries: std.ArrayList([:0]const u8) = .empty;
     var files: std.ArrayList([]const u8) = .empty;
     var root: ?[]const u8 = null;
-    var entry: ?[]const u8 = null;
+    var entry: ?[]const u8 = if (generated.enabled) generated.entry else null;
+    var compile: enum { off, code, report } = .off;
     var input: []const u8 = "[]";
     var format = false;
     var check = false;
@@ -69,6 +72,14 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         }
         if (std.mem.eql(u8, arg, "--check")) {
             check = true;
+            continue;
+        }
+        if (!generated.enabled and std.mem.eql(u8, arg, "--compile")) {
+            compile = .code;
+            continue;
+        }
+        if (!generated.enabled and std.mem.eql(u8, arg, "--compile-report")) {
+            compile = .report;
             continue;
         }
         if (std.mem.eql(u8, arg, "--quiet")) {
@@ -132,7 +143,11 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         }
         return 0;
     }
-    if (!lsp and !check and entry == null) {
+    if (generated.enabled and files.items.len != 0) {
+        try writeStderr(init.io, "error: the compiled program already contains its source files\n");
+        return 2;
+    }
+    if (!lsp and !check and compile == .off and entry == null) {
         try writeStderr(init.io, usage);
         return 2;
     }
@@ -142,7 +157,8 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     const heap = &vm.heap;
     defer {
         vm.deinit();
-        if (stats and libraries.items.len != 0) {
+        if (generated.enabled) std.debug.assert(heap.live == 0);
+        if (stats and (generated.enabled or libraries.items.len != 0)) {
             var buffer: [64]u8 = undefined;
             const message = std.fmt.bufPrint(&buffer, "heap.live {d}\n", .{heap.live}) catch unreachable;
             writeStderr(init.io, message) catch {};
@@ -165,6 +181,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     }
     var program = two.load.project(init.gpa, heap, init.io, .{
         .files = files.items,
+        .embedded = if (generated.enabled) generated.sources else null,
         .root = root,
         .main = if (check) null else entry,
         .input = input,
@@ -177,6 +194,15 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         else => |e| return e,
     };
     defer program.deinit();
+    if (compile != .off) {
+        const words = try two.compile.analyze(arena, &program);
+        switch (compile) {
+            .off => unreachable,
+            .code => try two.compile.emit(out, &program, words),
+            .report => try two.compile.report(out, words),
+        }
+        return 0;
+    }
     if (check) {
         const warnings = try two.check.analyze(arena, &program);
         for (warnings) |warning| {
@@ -186,6 +212,9 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         return if (warnings.len == 0) 0 else 1;
     }
     var ctx: two.eval.Context = .{ .program = &program, .use_index = use_index };
+    defer ctx.lowered.deinit(init.gpa);
+    defer ctx.compiled_words.deinit(init.gpa);
+    if (generated.enabled) try two.compile.install(&ctx, generated.words);
     defer if (ctx.message) |message| heap.gpa.free(message);
     const status = evaluate(&ctx, out, seed, first, quiet) catch |err| switch (err) {
         error.Runtime => {
