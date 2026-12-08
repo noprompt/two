@@ -60,7 +60,13 @@ steps. The checks below use paths relative to the checkout root.
 2. **Pattern-guide runtime selection (done).** The generator accepts
    `--two PATH` or `TWO` and defaults to OCaml. Both runtimes produce
    identical guides by sorting the printed answers for each example.
-3. **Measure performance.** Benchmark work is in flight on a separate branch.
+3. **Performance.** `zig/bench/` measures both runtimes and both
+   compilers; see its README for the current table.
+4. **Lehmer codes as an option (later).** §8.1 now describes what both
+   runtimes do: Fisher–Yates for lists in hand, swap-or-not for every
+   domain walked by index. Its note keeps the Lehmer code, which orders
+   small domains exactly uniformly; it could come back beside swap-or-not,
+   chosen by a flag. Only the order for a seed would change.
 
 ## Decisions that hold
 
@@ -131,8 +137,6 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The spec (§8.1) describes a Lehmer code for small permutations.
-  `interp/src/prp.ml` uses swap-or-not for every domain larger than one.
 - The naming decision above lists `mod/a@kind` as a fully qualified
   name. The reference lexer and parser reject `get mod/a@k/v` with
   `expected a pattern`.

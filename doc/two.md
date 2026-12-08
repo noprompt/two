@@ -1900,25 +1900,20 @@ match.
 
 ### 8.1 `perm(key, n)`
 
-- **Small n: Lehmer code** (the factorial number system). Each index
-  `0 ≤ i < n!` corresponds to exactly one permutation:
+Which permutation is used depends on what is being ordered, not on how
+large it is:
 
-  ```
-  unrank_perm(i, xs):              # xs is a list of n items
-      out = []
-      for k = n down to 1:
-          d, i = divmod(i, (k−1)!)
-          out.append(xs.pop(d))
-      return out
-  ```
+- **A list already in hand: Fisher–Yates.** A finite list of answers, or
+  the arms of a choice, is shuffled in place by Fisher–Yates, with the
+  generator seeded from the choice point's key.
 
-  Drawing each digit at random is Fisher–Yates.
-
-- **Large n: a keyed pseudorandom permutation.** A seed of b bits can name
-  at most 2ᵇ permutations, and 21! > 2⁶⁴, so for large n we don't try to
-  index every permutation. Instead we use a keyed bijection on `0 … n−1`
-  that can be evaluated at a single point and looks random. Swap-or-not
-  (Hoang, Morris & Rogaway 2012) works for any n:
+- **A domain walked by index: a keyed pseudorandom permutation.** A range,
+  a set that is unranked, or the floats of a width are never listed;
+  their indices `0 … n−1` are visited through a keyed bijection that can
+  be evaluated at a single point and looks random, at every n larger
+  than one. A seed of b bits can name at most 2ᵇ permutations, and
+  21! > 2⁶⁴, so for large n no scheme indexes every permutation anyway.
+  Swap-or-not (Hoang, Morris & Rogaway 2012) works for any n:
 
   ```
   swap_or_not(key, n, x):
@@ -1938,6 +1933,26 @@ match.
   pair's larger member. SipHash is a pseudorandom function on short
   messages, which is what the proof of swap-or-not assumes of its round
   function.
+
+**Note: Lehmer codes for small domains.** An earlier draft used a Lehmer
+code (the factorial number system) for small n: each index `0 ≤ i < n!`
+names exactly one permutation,
+
+```
+unrank_perm(i, xs):              # xs is a list of n items
+    out = []
+    for k = n down to 1:
+        d, i = divmod(i, (k−1)!)
+        out.append(xs.pop(d))
+    return out
+```
+
+and drawing each digit at random is Fisher–Yates. With a key of 256 bits
+this indexes every permutation exactly uniformly up to about n = 57,
+where swap-or-not is only close to uniform. Neither implementation does
+this, since answer order is not promised and no program can observe the
+difference; it may return later as an option, chosen by a flag, beside
+swap-or-not.
 
 ### 8.3 Orders of combined choices
 
