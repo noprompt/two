@@ -297,6 +297,7 @@ pub const Resolver = struct {
 
     pub fn pattern(self: Resolver, module: ?[]const u8, p: *const Pattern, inside: bool) Error!*const Pattern {
         const resolved: Pattern = switch (p.*) {
+            .word_ref => unreachable,
             .symbol => |ref| .{ .symbol = try self.resolveName(module, .symbol, ref) },
             .set_ref => |ref| .{ .set_ref = try self.resolveName(module, .set, ref) },
             .custom => |c| blk: {
@@ -350,7 +351,7 @@ pub const Resolver = struct {
 
     fn control(self: Resolver, module: []const u8, c: *const Control) Error!*const Control {
         const resolved: Control = switch (c.*) {
-            .nop, .comment => return c,
+            .comment => return c,
             .get => |p| .{ .get = try self.unpack(try self.pattern(module, p, false)) },
             inline .set, .die, .new => |p, tag| @unionInit(Control, @tagName(tag), try self.pattern(module, p, false)),
             .exe => |ref| .{ .exe = try self.resolveName(module, .word, ref) },

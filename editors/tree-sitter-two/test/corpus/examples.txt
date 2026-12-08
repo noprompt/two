@@ -5,7 +5,7 @@ Qualified module calls
 req a
 req b/c
 
-/// a word in a, which itself uses b/c and, in a cycle, root
+/// "a word in a, which itself uses b/c and, in a cycle, root"
 .main
 {  get 2
    exe a.twice
@@ -21,7 +21,8 @@ req b/c
     (module_path))
   (require_declaration
     (module_path))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -43,30 +44,33 @@ req b/c
 Comments in declarations and control branches
 ====================
 
-/// Comments sit before declarations,
-/// at the top level too.
-/// Adds one.
+/// "Comments sit before declarations,"
+/// "at the top level too."
+/// "Adds one."
 .inc
 {  set ?'x
    get ?'x + 1 }
 
 .pick
-{  /// between controls
+{  /// "between controls"
    get 2
    (  set 1
       get :one
-      /// at the end of an arm
+      /// "at the end of an arm"
    |  set 2
       get :two
-      /// the last line of a block
+      /// "the last line of a block"
    ) }
 
 ---
 
 (source_file
-  (comment)
-  (comment)
-  (comment)
+  (comment
+    (string))
+  (comment
+    (string))
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -81,7 +85,8 @@ Comments in declarations and control branches
     (local_word)
     (block
       (sequence
-        (comment)
+        (comment
+          (string))
         (pattern_control
           (integer))
         (control_group
@@ -91,19 +96,21 @@ Comments in declarations and control branches
                 (integer))
               (pattern_control
                 (symbol))
-              (comment))
+              (comment
+                (string)))
             (sequence
               (pattern_control
                 (integer))
               (pattern_control
                 (symbol))
-              (comment))))))))
+              (comment
+                (string)))))))))
 
 ====================
 Vectors and widths
 ====================
 
-/// vectors: fixed size, numbers one component at a time
+/// "vectors: fixed size, numbers one component at a time"
 .add
 {  get <1 2 3> + <4 5 6> }
 
@@ -156,7 +163,8 @@ Vectors and widths
 ---
 
 (source_file
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -343,17 +351,17 @@ req std/bytes
 req std/fs
 req std/io
 
-/// a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest
+/// "a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest"
 .header
 {  set x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest
    get [?'count ?'offset ?'rest] }
 
-/// the same pattern, the other way: [count offset rest] → bytes
+/// "the same pattern, the other way: [count offset rest] → bytes"
 .write-header
 {  set [?'count ?'offset ?'rest]
    get x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest }
 
-/// length-prefixed strings, one after another: bytes → a list of texts
+/// "length-prefixed strings, one after another: bytes → a list of texts"
 .strings
 {  set x""
    get []
@@ -363,7 +371,7 @@ req std/io
    set ?'more
    get [?'text] . ?'more }
 
-/// a byte → its two halves
+/// "a byte → its two halves"
 .nibbles
 {  set u8(16 * ?'hi^u4 + ?'lo^u4)
    get [?'hi ?'lo] }
@@ -429,7 +437,7 @@ req std/io
 .count
 { exe std/bits.count }
 
-/// writes bytes to a file, reads them back whole, then in chunks through a handle
+/// "writes bytes to a file, reads them back whole, then in chunks through a handle"
 !tour
 {  exe std/fs!temp-dir
    set [std/fs:ok ?'dir]
@@ -491,7 +499,8 @@ req std/io
     (module_path))
   (require_declaration
     (module_path))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -511,7 +520,8 @@ req std/io
             (variable)
             (variable)
             (variable))))))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -531,7 +541,8 @@ req std/io
               (unary_function)
               (variable))
             (variable))))))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -565,7 +576,8 @@ req std/io
               (list
                 (variable))
               (variable)))))))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -737,7 +749,8 @@ req std/io
       (sequence
         (call
           (qualified_word)))))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -888,7 +901,7 @@ req std/unicode
 
 ^user ^({("id" in(^u64)) ("name" in(^name))})
 
-/// a list of numbers and lists like it, at any depth
+/// "a list of numbers and lists like it, at any depth"
 ^tree ^([] . many([in(^u8 . ^tree)]))
 
 .user
@@ -936,7 +949,8 @@ req std/unicode
           (pattern_function
             (unary_function)
             (local_set))))))
-  (comment)
+  (comment
+    (string))
   (set_declaration
     (set_name)
     (language_pattern
@@ -1097,7 +1111,7 @@ Kind rules and custom variables
    get @mut'rest
    exe .walk )
 
-/// [:a :b :a] gives {[:a 2] [:b 1]}
+/// "[:a :b :a] gives {[:a 2] [:b 1]}"
 .histogram
 {  exe .walk
    (  get @tally'h
@@ -1191,7 +1205,8 @@ Kind rules and custom variables
               (custom_variable_name)))
           (call
             (local_word))))))
-  (comment)
+  (comment
+    (string))
   (word_declaration
     (local_word)
     (block
@@ -1220,7 +1235,8 @@ req mod/a
 ---
 
 (source_file
-  (require_declaration (module_path))
+  (require_declaration
+    (module_path))
   (word_declaration
     (local_word)
     (block
@@ -1228,5 +1244,53 @@ req mod/a
         (pattern_control
           (list
             (variable)
-            (custom_variable (qualified_kind) (custom_variable_name))
-            (custom_variable (qualified_kind) (custom_variable_name))))))))
+            (custom_variable
+              (qualified_kind)
+              (custom_variable_name))
+            (custom_variable
+              (qualified_kind)
+              (custom_variable_name))))))))
+
+====================
+Comment operands with word references and trailing delimiters
+====================
+
+/// !each-line
+@keep {
+  /// [?'x mod/a.f]
+  new { /// "the state is the value" }
+}
+
+.main { (set 0 ; /// [:a :b :a]) }
+
+---
+
+(source_file
+  (comment
+    (local_word))
+  (kind_declaration
+    (kind_name)
+    (comment
+      (list
+        (variable)
+        (qualified_word)))
+    (kind_rule
+      (block
+        (sequence
+          (comment
+            (string))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (control_group
+          (soft_cut
+            (sequence
+              (pattern_control
+                (integer)))
+            (sequence
+              (comment
+                (list
+                  (symbol)
+                  (symbol)
+                  (symbol))))))))))

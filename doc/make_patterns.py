@@ -15,6 +15,8 @@ SRC = os.path.join(ROOT, "examples/patterns.two")
 OUT = os.path.join(ROOT, "doc/patterns.md")
 
 SECTIONS = [
+    ("Comments `/// p`", "A comment control passes the current object through. Two parses its operand and leaves the names and variables in it untouched.",
+     ["comment"]),
     ("Numbers and symbols", "A constant builds itself and matches only itself.",
      ["num-get", "num-set", "num-set-fail", "sym-get", "sym-set", "sym-set-fail"]),
     ("Variables `?'x`", "`set` binds a variable the first time and compares every time after that. `get` needs it bound.",

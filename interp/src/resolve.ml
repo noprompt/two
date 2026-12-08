@@ -36,7 +36,7 @@ let collect t m decls =
           let k = word_key { absolute = true; path = m; name = n } in
           if SMap.mem k t.raw_words then raise (Error ("word " ^ k ^ " is defined twice"));
           t.raw_words <- SMap.add k (m, b) t.raw_words
-      | DKind (n, a, b, c, d) ->
+      | DKind (n, a, b, c, d, _) ->
           let k = kind_key { absolute = true; path = m; name = n } in
           if SMap.mem k t.raw_kinds then raise (Error ("kind " ^ k ^ " is defined twice"));
           t.raw_kinds <- SMap.add k (m, a, b, c, d) t.raw_kinds
@@ -103,6 +103,7 @@ let rec res_pat ?(inside = false) t m p =
   | PRep (q, lo, hi) -> PRep (res_pat t m q, res_pat t m lo, res_pat t m hi)
   | PCustom _ when inside -> raise (Error "^(…) cannot contain a custom variable")
   | PSym r -> PSym (resolve_sym t m r)
+  | PWord _ -> assert false
   | PSetRef r -> PSetRef (resolve_set t m r)
   | PCustom (k, x) -> PCustom (resolve_kind t m k, x)
   | PList1 q -> PList1 (res_pat t m q)
@@ -144,7 +145,7 @@ let rec res_ctl t m c =
   match c with
   | Get p -> Get (unpack (res_pat t m p))
   | Set p -> Set (res_pat t m p)
-  | Nop _ | Comment _ -> c
+  | Comment _ -> c
   | Die p -> Die (res_pat t m p)
   | Seq (a, b) -> Seq (res_ctl t m a, res_ctl t m b)
   | Alt (a, b) -> Alt (res_ctl t m a, res_ctl t m b)

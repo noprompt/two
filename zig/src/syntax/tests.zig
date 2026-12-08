@@ -37,17 +37,17 @@ test "lexer error retains normalized unsigned spelling and line" {
 
 test "parse and format comments, controls, repetitions and kind rules" {
     try expectFormat(
-        \\/// header
-        \\.test { get ([1]. [2]) nop many(byte(5) 000 18446744073709551615) ; one (set char(65) | exe std/io!read) }
+        \\/// "header"
+        \\.test { get ([1]. [2]) /// many(byte(5) 000 18446744073709551615) ; one (set char(65) | exe std/io!read) }
         \\req std/io
         \\@k { get { get 0 } new { get 1 } get { get 2 } }
     ,
         \\req std/io
         \\
-        \\/// header
+        \\/// "header"
         \\.test
         \\{  get [1 2]
-        \\   nop many(byte(5))
+        \\   /// many(byte(5))
         \\;  one (  set char(65)
         \\       |  exe std/io!read ) }
         \\

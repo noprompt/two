@@ -3,7 +3,7 @@ req std/io
 req std/path
 req std/time
 
-/// works in a fresh temporary directory, printing each answer
+/// "works in a fresh temporary directory, printing each answer"
 !tour
 {  exe std/fs!temp-dir
    set [std/fs:ok ?'dir]

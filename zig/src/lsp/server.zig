@@ -51,6 +51,11 @@ fn defLine(lines: []const []const u8, name: []const u8) ?usize {
     return null;
 }
 
+fn siteColumn(text: []const u8, site: syntax.Site) usize {
+    const start = if (std.mem.lastIndexOfScalar(u8, text[0..site.offset], '\n')) |i| i + 1 else 0;
+    return site.offset - start;
+}
+
 fn linesOf(arena: Allocator, text: []const u8) ![]const []const u8 {
     var lines: std.ArrayList([]const u8) = .empty;
     var iter = std.mem.splitScalar(u8, text, '\n');
@@ -244,7 +249,78 @@ const State = struct {
         };
     }
 
+    fn writeDoc(self: *State, arena: Allocator, out: *Io.Writer, p: *const syntax.Pattern) !void {
+        if (p.* == .string) {
+            for (p.string) |cp| {
+                var bytes: [4]u8 = undefined;
+                const len = std.unicode.utf8Encode(cp, &bytes) catch return error.InvalidSyntax;
+                try out.writeAll(bytes[0..len]);
+            }
+        } else {
+            var diag: syntax.Diagnostic = .{};
+            defer diag.deinit(arena);
+            try syntax.formatPattern(arena, self.heap, p, out, &diag);
+        }
+    }
+
+    fn locatedDocument(self: *State, arena: Allocator, text: []const u8) !?syntax.Document {
+        var diag: syntax.Diagnostic = .{};
+        defer diag.deinit(arena);
+        return syntax.parseProgramWithSites(arena, self.heap, text, &diag) catch |err| switch (err) {
+            error.InvalidSyntax => return null,
+            else => return err,
+        };
+    }
+
+    fn declarationHover(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Hover {
+        const text = self.docs.get(uri) orelse "";
+        var doc = (try self.locatedDocument(arena, text)) orelse return null;
+        defer doc.deinit();
+        const line = unsigned(field(pos, "line"));
+        const column = unsigned(field(pos, "character"));
+        for (doc.sites) |site| {
+            if (site.line != line + 1 or site.docs.len == 0) continue;
+            const start = siteColumn(text, site);
+            if (column < start or column > start + site.label.len) continue;
+            var contents: Io.Writer.Allocating = .init(arena);
+            defer contents.deinit();
+            for (site.docs, 0..) |p, i| {
+                if (i != 0) try contents.writer.writeByte('\n');
+                self.writeDoc(arena, &contents.writer, p) catch |err| switch (err) {
+                    error.InvalidSyntax => return null,
+                    else => return err,
+                };
+            }
+            return .{ .contents = .{ .value = try contents.toOwnedSlice() } };
+        }
+        return null;
+    }
+
+    fn writeWordDoc(self: *State, arena: Allocator, out: *Io.Writer, program: *const load.Program, module: []const u8, name: []const u8) !void {
+        for (program.sources.items) |source| {
+            if (!eql(u8, source.path, module)) continue;
+            const declarations = source.document.declarations;
+            var start: usize = 0;
+            for (declarations, 0..) |decl, i| {
+                if (decl == .comment) continue;
+                if (decl == .word and eql(u8, decl.word.name, name)) {
+                    for (declarations[start..i], 0..) |doc, j| {
+                        try out.writeAll(if (j == 0) "\n\n" else "\n");
+                        try self.writeDoc(arena, out, doc.comment);
+                    }
+                    return;
+                }
+                start = i + 1;
+            }
+            return;
+        }
+    }
+
     fn hover(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Hover {
+        return (try self.wordHover(arena, uri, pos)) orelse try self.declarationHover(arena, uri, pos);
+    }
+
+    fn wordHover(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Hover {
         var word = (try self.wordAt(arena, uri, pos)) orelse return null;
         defer word.deinit();
         const file = try fileOfUri(arena, uri);
@@ -294,7 +370,14 @@ const State = struct {
         const key = try std.fmt.allocPrint(arena, "{s}.{s}", .{ module, word.root.name });
         const entries = self.hover_cache.?.effects.get(key) orelse return null;
         const body = try std.mem.join(arena, "\n ", entries);
-        return .{ .contents = .{ .value = try std.fmt.allocPrint(arena, "`{s}`: every `(in out)` it can have\n```two\n{{{s}}}\n```", .{ key, body }) } };
+        var contents: Io.Writer.Allocating = .init(arena);
+        defer contents.deinit();
+        try contents.writer.print("`{s}`: every `(in out)` it can have\n```two\n{{{s}}}\n```", .{ key, body });
+        self.writeWordDoc(arena, &contents.writer, &program, module, word.root.name) catch |err| switch (err) {
+            error.InvalidSyntax => return null,
+            else => return err,
+        };
+        return .{ .contents = .{ .value = try contents.toOwnedSlice() } };
     }
 
     fn definition(self: *State, arena: Allocator, uri: []const u8, pos: Json) !?Location {
@@ -320,7 +403,27 @@ const State = struct {
 
     fn symbols(self: *State, arena: Allocator, uri: []const u8) ![]const Symbol {
         var result: std.ArrayList(Symbol) = .empty;
-        const lines = try linesOf(arena, self.docs.get(uri) orelse "");
+        const text = self.docs.get(uri) orelse "";
+        if (try self.locatedDocument(arena, text)) |document| {
+            var doc = document;
+            defer doc.deinit();
+            for (doc.sites) |site| {
+                const kind: u8 = switch (site.kind) {
+                    .word => 12,
+                    .set => 13,
+                    .kind => 5,
+                    .req, .rule => continue,
+                };
+                const start = siteColumn(text, site);
+                try result.append(arena, .{
+                    .name = try arena.dupe(u8, site.label),
+                    .kind = kind,
+                    .location = .{ .uri = uri, .range = range(site.line - 1, start, start + site.label.len) },
+                });
+            }
+            return result.items;
+        }
+        const lines = try linesOf(arena, text);
         for (lines, 0..) |line, i| {
             if (line.len < 2) continue;
             const kind: u8 = switch (line[0]) {
@@ -476,16 +579,16 @@ test "full-text LSP edits and hovers release parsed values on every request" {
         \\{"method":"initialize","id":1,"params":{"rootUri":"file:///virtual"}}
     );
     try publish(&session.writer,
-        \\{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///virtual/main.two","text":".main { get 18446744073709551615 }\n"}}}
+        \\{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///virtual/main.two","text":"/// [18446744073709551615 .missing] .main { /// 18446744073709551615 }\n"}}}
     );
     const hover =
-        \\{"method":"textDocument/hover","id":2,"params":{"textDocument":{"uri":"file:///virtual/main.two"},"position":{"line":0,"character":1}}}
+        \\{"method":"textDocument/hover","id":2,"params":{"textDocument":{"uri":"file:///virtual/main.two"},"position":{"line":0,"character":37}}}
     ;
     try publish(&session.writer, hover);
     try publish(&session.writer, hover);
     for (0..256) |i| {
         const edit = if (i % 2 == 0)
-            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { set [?'a ?'b] get [18446744073709551615 ?'b] }\n"}]}}
+            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":"/// [18446744073709551615 .missing] .main { set [?'a ?'b] get [18446744073709551615 ?'b] }\n"}]}}
         else
             \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { get [18446744073709551615\n"}]}}
         ;
@@ -506,5 +609,6 @@ test "full-text LSP edits and hovers release parsed values on every request" {
     try std.testing.expectEqual(@as(usize, 0), vm.heap.live);
     try std.testing.expectEqual(@as(usize, 257), std.mem.count(u8, response.written(), "textDocument/publishDiagnostics"));
     try std.testing.expectEqual(@as(usize, 130), std.mem.count(u8, response.written(), "every `(in out)` it can have"));
+    try std.testing.expect(std.mem.indexOf(u8, response.written(), "[18446744073709551615 .missing]") != null);
     try std.testing.expect(std.mem.indexOf(u8, response.written(), uri) != null);
 }

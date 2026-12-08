@@ -126,7 +126,7 @@ let rec eval (prog : Resolve.program) c w s key : (Obj.t * sub) Stream.t =
   match c with
   | Exe r when Hashtbl.mem compiled (word_key r) ->
       Stream.map (fun o -> (o, s)) ((Hashtbl.find compiled (word_key r)) w (child key 5 0))
-  | Nop _ | Comment _ -> Stream.single (w, s)
+  | Comment _ -> Stream.single (w, s)
   | Die p -> raise (Died (die_message p s))
   | Job _ -> raise (Runtime "job ( … ) starts a job, which only an effect word can do")
   | Get p when has_in p ->

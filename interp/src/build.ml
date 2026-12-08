@@ -64,6 +64,7 @@ and build_ width fw p (s : Obj.t SMap.t) =
   in
   let open Obj in
   match p with
+  | PWord _ -> assert false
   | PNum n -> fits n
   | PStr a -> Some (Str (str_of_array a))
   | PChar q -> (

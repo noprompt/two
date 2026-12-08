@@ -354,7 +354,7 @@ pub const Stream = struct {
                     .answer => |answer| .{ .answer = answer },
                 };
             },
-            .comment, .nop => return .{ .answer = input.clone(heap) },
+            .comment => return .{ .answer = input.clone(heap) },
             .get, .set => {
                 if (ctl.* == .set and ctl.set.* == .operation and ctl.set.operation.op == .add and input.object.isSmall()) {
                     switch (matcher.smallSumResult(heap, ctl.set.operation.items, input.object.smallValue(), input.env)) {
@@ -1049,7 +1049,7 @@ fn lower(comptime tag: std.meta.Tag(Control)) *const fn (*Context, *const Contro
             const heap = ctx.heap();
             const payload = @field(ctl.*, @tagName(tag));
             switch (tag) {
-                .comment, .nop => return .{ .single = input.clone(heap) },
+                .comment => return .{ .single = input.clone(heap) },
                 .get => {
                     const p = payload;
                     if (try custom.Plan.init(heap.gpa, p)) |plan| {

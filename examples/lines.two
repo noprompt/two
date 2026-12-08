@@ -1,6 +1,6 @@
 req std/io
 
-/// a handle → its next line, newline included; fails at the end of input
+/// "a handle → its next line, newline included; fails at the end of input"
 !read
 {  set ?'h
    get [?'h ""]
@@ -21,7 +21,7 @@ req std/io
       set char(?'first) . ?'rest
       get ?'acc ) }
 
-/// [handle text] → writes the text, or fails
+/// "[handle text] → writes the text, or fails"
 !write
 {  exe std/io!write
    set [std/io:ok] }

@@ -1,7 +1,7 @@
 req std/float
 req std/vec
 
-/// floats: values with a width, rounded as IEEE 754 says
+/// "floats: values with a width, rounded as IEEE 754 says"
 .sum
 { get 0.1 + 0.2 }
 

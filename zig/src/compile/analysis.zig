@@ -416,7 +416,7 @@ const State = struct {
 
     fn inspect(self: *State, ctl: *const Control, env: *Names, current: *?*const Pattern) anyerror!?Finding {
         switch (ctl.*) {
-            .nop, .comment => {},
+            .comment => {},
             .get, .set, .die => |p| {
                 if (contains(p, .custom)) return .{ .kind = .interpreted, .reason = "a kind" };
                 if (ctl.* == .set) {
@@ -568,7 +568,7 @@ const State = struct {
     fn unsupported(self: *State, ctl: *const Control) Allocator.Error!?[]const u8 {
         switch (ctl.*) {
             .get, .set, .die => |p| return if (contains(p, .custom)) "a kind" else null,
-            .nop, .comment => {},
+            .comment => {},
             .new, .job, .any => return @tagName(ctl.*),
             .exe => |name| {
                 if (load.isEffect(name.name)) return "a call to an effect word";
@@ -648,7 +648,7 @@ fn lead(ctl: *const Control) ?*const Pattern {
         .set => |p| p,
         .sequence => |items| blk: {
             for (items) |q| {
-                if (q.* == .nop or q.* == .comment) continue;
+                if (q.* == .comment) continue;
                 break :blk lead(q);
             }
             break :blk null;
@@ -662,7 +662,7 @@ fn flatten(arena: Allocator, ctl: *const Control, out: *std.ArrayList(*const Con
     switch (ctl.*) {
         .sequence => |items| for (items) |q| try flatten(arena, q, out),
         .group => |q| try flatten(arena, q, out),
-        .nop, .comment => {},
+        .comment => {},
         else => try out.append(arena, ctl),
     }
 }

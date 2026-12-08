@@ -1,17 +1,38 @@
-/// Comments sit before declarations,
-/// at the top level too.
-/// Adds one.
+/// "Comments sit before declarations,"
+/// "at the top level too."
+/// "Adds one."
 .inc
 {  set ?'x
    get ?'x + 1 }
 
 .pick
-{  /// between controls
+{  /// "between controls"
    get 2
    (  set 1
       get :one
-      /// at the end of an arm
+      /// "at the end of an arm"
    |  set 2
       get :two
-      /// the last line of a block
-   ) }
+      /// "the last line of a block" ) }
+
+.pass
+{  /// .missing-word
+   /// [?'unbound missing@!kind'v !each-line .f] }
+
+.arm
+{  set 0
+;  /// "fallback" }
+
+/// "A kind with documented rules."
+@keep
+{  /// [:state :value]
+   new
+   { /// "the state is the value" }
+
+   get
+   {  set ?'state
+      get [?'state ?'state] } }
+
+.kind
+{  set @keep'x
+   get @keep'x }

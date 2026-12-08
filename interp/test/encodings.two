@@ -1,6 +1,6 @@
 req std/io
 
-/// [path encoding text] → writes text to the file in that encoding
+/// "[path encoding text] → writes text to the file in that encoding"
 !write-in
 {  set [?'path ?'enc ?'text]
    get [std/io:write ?'path ?'enc]
@@ -17,7 +17,7 @@ req std/io
          get [:error ?'why]
          exe std/io!print ) ) }
 
-/// [path encoding] → prints the file's text, decoded, or the error
+/// "[path encoding] → prints the file's text, decoded, or the error"
 !read-in
 {  set [?'path ?'enc]
    get [std/io:read ?'path ?'enc]

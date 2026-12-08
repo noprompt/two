@@ -20,6 +20,8 @@ req std/unicode
   .sym-set        { get :red  set :red }
   .sym-set-fail   { get :red  set :blue }
 
+  .comment        { get 7  /// [?'unused .unresolved] }
+
   .var-get        { get 7  set ?'x  get [?'x ?'x] }
   .var-get-fail   { get ?'x }
   .var-set        { get 7  set ?'x  get ?'x }

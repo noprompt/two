@@ -44,6 +44,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -57,6 +61,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -145,6 +153,114 @@
     }
   },
   {
+    "type": "comment",
+    "named": true,
+    "fields": {
+      "operand": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "addition",
+            "named": true
+          },
+          {
+            "type": "builtin_type",
+            "named": true
+          },
+          {
+            "type": "bytes",
+            "named": true
+          },
+          {
+            "type": "concatenation",
+            "named": true
+          },
+          {
+            "type": "custom_variable",
+            "named": true
+          },
+          {
+            "type": "disjoint_union",
+            "named": true
+          },
+          {
+            "type": "entry",
+            "named": true
+          },
+          {
+            "type": "float",
+            "named": true
+          },
+          {
+            "type": "integer",
+            "named": true
+          },
+          {
+            "type": "language_pattern",
+            "named": true
+          },
+          {
+            "type": "list",
+            "named": true
+          },
+          {
+            "type": "local_set",
+            "named": true
+          },
+          {
+            "type": "local_word",
+            "named": true
+          },
+          {
+            "type": "pattern_function",
+            "named": true
+          },
+          {
+            "type": "pattern_group",
+            "named": true
+          },
+          {
+            "type": "product",
+            "named": true
+          },
+          {
+            "type": "qualified_set",
+            "named": true
+          },
+          {
+            "type": "qualified_word",
+            "named": true
+          },
+          {
+            "type": "set",
+            "named": true
+          },
+          {
+            "type": "string",
+            "named": true
+          },
+          {
+            "type": "symbol",
+            "named": true
+          },
+          {
+            "type": "variable",
+            "named": true
+          },
+          {
+            "type": "vector",
+            "named": true
+          },
+          {
+            "type": "width_pattern",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "concatenation",
     "named": true,
     "fields": {},
@@ -189,6 +305,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -202,6 +322,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -329,6 +453,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -342,6 +470,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -428,6 +560,10 @@
             "named": true
           },
           {
+            "type": "local_word",
+            "named": true
+          },
+          {
             "type": "pattern_function",
             "named": true
           },
@@ -441,6 +577,10 @@
           },
           {
             "type": "qualified_set",
+            "named": true
+          },
+          {
+            "type": "qualified_word",
             "named": true
           },
           {
@@ -522,6 +662,10 @@
             "named": true
           },
           {
+            "type": "local_word",
+            "named": true
+          },
+          {
             "type": "pattern_function",
             "named": true
           },
@@ -535,6 +679,10 @@
           },
           {
             "type": "qualified_set",
+            "named": true
+          },
+          {
+            "type": "qualified_word",
             "named": true
           },
           {
@@ -584,6 +732,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "comment",
+          "named": true
+        },
         {
           "type": "kind_rule",
           "named": true
@@ -663,6 +815,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -676,6 +832,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -762,6 +922,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -775,6 +939,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -964,6 +1132,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -977,6 +1149,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -1067,6 +1243,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -1080,6 +1260,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -1154,6 +1338,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -1163,6 +1351,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -1335,6 +1527,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -1348,6 +1544,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -1591,6 +1791,10 @@
           "named": true
         },
         {
+          "type": "local_word",
+          "named": true
+        },
+        {
           "type": "pattern_function",
           "named": true
         },
@@ -1604,6 +1808,10 @@
         },
         {
           "type": "qualified_set",
+          "named": true
+        },
+        {
+          "type": "qualified_word",
           "named": true
         },
         {
@@ -1678,6 +1886,10 @@
             "named": true
           },
           {
+            "type": "local_word",
+            "named": true
+          },
+          {
             "type": "pattern_function",
             "named": true
           },
@@ -1687,6 +1899,10 @@
           },
           {
             "type": "qualified_set",
+            "named": true
+          },
+          {
+            "type": "qualified_word",
             "named": true
           },
           {
@@ -1774,6 +1990,10 @@
     "named": false
   },
   {
+    "type": "///",
+    "named": false
+  },
+  {
     "type": ";",
     "named": false
   },
@@ -1815,10 +2035,6 @@
   },
   {
     "type": "bytes",
-    "named": true
-  },
-  {
-    "type": "comment",
     "named": true
   },
   {
@@ -1875,10 +2091,6 @@
   },
   {
     "type": "new",
-    "named": false
-  },
-  {
-    "type": "nop",
     "named": false
   },
   {

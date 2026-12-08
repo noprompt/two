@@ -5,10 +5,10 @@ req std/net
 req std/os
 req std/text
 
-/// An echo server and its client, over TCP.
-/// two echo.two --main !serve -- PORT       answers each line in upper case, one connection at a time
-/// two echo.two --main !send -- PORT TEXT   sends a line and prints the answer
-/// With port 0 the server picks a free port and prints it.
+/// "An echo server and its client, over TCP."
+/// "two echo.two --main !serve -- PORT       answers each line in upper case, one connection at a time"
+/// "two echo.two --main !send -- PORT TEXT   sends a line and prints the answer"
+/// "With port 0 the server picks a free port and prints it."
 !serve
 {  exe std/os!args
    set [?'arg]
@@ -31,7 +31,7 @@ req std/text
       get 1
       exe std/os!exit ) }
 
-/// a listener → serves connections for ever, each in its own job
+/// "a listener → serves connections for ever, each in its own job"
 !accept-all
 {  set ?'listener
    get ?'listener
@@ -42,7 +42,7 @@ req std/text
    get ?'listener
    exe !accept-all }
 
-/// a connection → echoes until it closes; a line "quit" stops the whole server
+/// "a connection → echoes until it closes; a line \"quit\" stops the whole server"
 !serve-one
 {  set ?'conn
    get ?'conn
@@ -54,9 +54,9 @@ req std/text
       set "quit\n"
       get 0
       exe std/os!exit
-   ;  nop "an ordinary connection: the job ends here" ) }
+   ;  /// "an ordinary connection: the job ends here" ) }
 
-/// a connection → answers each line in upper case; gives the last line read
+/// "a connection → answers each line in upper case; gives the last line read"
 !echo
 {  set ?'conn
    (  get ?'conn

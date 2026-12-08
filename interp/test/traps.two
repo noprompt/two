@@ -1,13 +1,13 @@
 
 .softcut
-{  nop "the first stats.two: ; swallowed the sequence on its left"
+{  /// "the first stats.two: ; swallowed the sequence on its left"
    set [?'k ?'t]
    (  get ?'t
       set {[?'k ?'n]} \. ?'rest )
 ;  ( get {[?'k 1]} \. ?'t ) }
 
 .reuse
-{  nop "the first json.members: the second set compared ?/l and ?/c"
+{  /// "the first json.members: the second set compared ?'l and ?'c"
    set [?'l ?'c ?'r]
    get [?'l 5 "x"]
    set [?'l ?'c ?'r] }

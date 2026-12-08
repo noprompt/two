@@ -189,7 +189,7 @@ let pick_union ctx c p =
    return those definitely bound after it. *)
 let rec ctl ctx bound c =
   match c with
-  | Nop _ | Comment _ -> bound
+  | Comment _ -> bound
   | Die p ->
       let missing = S.diff (S.union (binds p) (needs p)) bound in
       if (not ctx.open_scope) && not (S.is_empty missing) then

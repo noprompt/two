@@ -20,7 +20,7 @@
    get @mut'rest
    exe .walk )
 
-/// [:a :b :a] gives {[:a 2] [:b 1]}
+/// "[:a :b :a] gives {[:a 2] [:b 1]}"
 .histogram
 {  exe .walk
    (  get @tally'h

@@ -13,13 +13,40 @@ const Tag = std.meta.Tag(lexer.Kind);
 const eql = std.mem.eql;
 
 pub fn parseProgram(allocator: Allocator, heap: *value.Heap, source: []const u8, diag: *tree.Diagnostic) Error!tree.Document {
+    return parseDocument(allocator, heap, source, diag, false);
+}
+
+pub fn parseProgramWithSites(allocator: Allocator, heap: *value.Heap, source: []const u8, diag: *tree.Diagnostic) Error!tree.Document {
+    return parseDocument(allocator, heap, source, diag, true);
+}
+
+fn parseDocument(allocator: Allocator, heap: *value.Heap, source: []const u8, diag: *tree.Diagnostic, with_sites: bool) Error!tree.Document {
     var storage = tree.Storage.init(allocator, heap);
     errdefer storage.deinit();
     const text = try storage.allocator().dupe(u8, source);
     var parser = try Parser.initOwned(&storage, allocator, text, diag);
     var declarations: std.ArrayList(Declaration) = .empty;
-    while (parser.tag() != .eof) try declarations.append(parser.arena, try parser.declaration());
-    return .{ .storage = storage, .declarations = declarations.items, .text = text };
+    parser.source = text;
+    parser.with_sites = with_sites;
+    var pending: std.ArrayList(*const Pattern) = .empty;
+    while (parser.tag() != .eof) {
+        const token = parser.peek();
+        const decl = try parser.declaration();
+        try declarations.append(parser.arena, decl);
+        if (!with_sites) continue;
+        switch (decl) {
+            .comment => |p| {
+                try pending.append(parser.arena, p);
+                continue;
+            },
+            .req => try parser.site(token, .req, 3, pending.items),
+            .word => |word| try parser.site(token, .word, word.name.len + @intFromBool(token.kind == .dot_name), pending.items),
+            .set => |set| try parser.site(token, .set, set.name.len + 1, pending.items),
+            .kind => |kind| try parser.site(token, .kind, kind.name.len + 1, pending.items),
+        }
+        pending.clearRetainingCapacity();
+    }
+    return .{ .storage = storage, .declarations = declarations.items, .sites = parser.sites.items, .text = text };
 }
 
 pub fn Parsed(comptime T: type) type {
@@ -52,7 +79,7 @@ pub fn parseWord(allocator: Allocator, heap: *value.Heap, source: []const u8, di
     return diag.fail(allocator, 1, "expected a word such as app.main, or .main for a word of the file named: {s}", .{source});
 }
 
-const Keyword = enum { get, set, nop, die, exe, new, all, any, one, job, max, min, char, in };
+const Keyword = enum { get, set, die, exe, new, all, any, one, job, max, min, char, in };
 
 const Parser = struct {
     storage: *tree.Storage,
@@ -61,6 +88,21 @@ const Parser = struct {
     diag: *tree.Diagnostic,
     tokens: []const lexer.Token,
     pos: usize = 0,
+    in_comment: bool = false,
+    source: []const u8 = "",
+    with_sites: bool = false,
+    sites: std.ArrayList(tree.Site) = .empty,
+
+    fn site(self: *Parser, token: lexer.Token, kind: @FieldType(tree.Site, "kind"), len: usize, docs: []const *const Pattern) Error!void {
+        if (!self.with_sites) return;
+        try self.sites.append(self.arena, .{
+            .label = self.source[token.offset..][0..len],
+            .line = token.line,
+            .offset = token.offset,
+            .kind = kind,
+            .docs = try self.arena.dupe(*const Pattern, docs),
+        });
+    }
 
     fn init(storage: *tree.Storage, allocator: Allocator, source: []const u8, diag: *tree.Diagnostic) Error!Parser {
         const arena = storage.allocator();
@@ -226,6 +268,10 @@ const Parser = struct {
     }
 
     fn base(self: *Parser) Error!*const Pattern {
+        if (self.removedControl()) return self.fail(removed.message, .{});
+        if (self.in_comment) {
+            if (self.wordRef()) |ref| return self.node(Pattern, .{ .word_ref = ref });
+        }
         const token = self.peek().kind;
         switch (token) {
             .lbrack, .lbrace => {
@@ -246,7 +292,7 @@ const Parser = struct {
                 };
             },
             .func => |name| return self.function(name),
-            .comment => return self.fail("a comment can't go inside a pattern", .{}),
+            .slash3 => return self.fail("/// can't go inside a pattern", .{}),
             .ident => |name| if (!eql(u8, name, "inf") and !eql(u8, name, "nan")) return self.fail("expected a pattern", .{}),
             .number, .string, .bytes, .qvar, .cvar, .symbol, .int_type, .set_ref, .float_type, .float => {},
             else => return self.fail("expected a pattern", .{}),
@@ -347,9 +393,26 @@ const Parser = struct {
         return ref;
     }
 
+    const removed = .{ .spelling = "nop", .message = "nop is gone: write /// p" };
+
+    fn removedControl(self: *const Parser) bool {
+        return switch (self.peek().kind) {
+            .ident, .func => |name| eql(u8, name, removed.spelling),
+            else => false,
+        };
+    }
+
+    fn commentPattern(self: *Parser) Error!*const Pattern {
+        _ = self.take();
+        self.in_comment = true;
+        defer self.in_comment = false;
+        return self.pattern();
+    }
+
     fn startsAtom(self: *const Parser) bool {
+        if (self.removedControl()) return true;
         return switch (self.tag()) {
-            .lparen, .lbrace, .comment => true,
+            .lparen, .lbrace, .slash3 => true,
             else => if (self.keyword()) |kw| switch (kw) {
                 .max, .min, .char, .in => false,
                 else => true,
@@ -381,11 +444,9 @@ const Parser = struct {
     }
 
     fn atom(self: *Parser) Error!*const Control {
+        if (self.removedControl()) return self.fail(removed.message, .{});
         switch (self.peek().kind) {
-            .comment => |comment| {
-                _ = self.take();
-                return self.node(Control, .{ .comment = comment });
-            },
+            .slash3 => return self.node(Control, .{ .comment = try self.commentPattern() }),
             .lparen, .lbrace => {
                 const group = self.take() == .lparen;
                 const inner = try self.control();
@@ -396,13 +457,12 @@ const Parser = struct {
         }
         if (self.keyword()) |kw| {
             switch (kw) {
-                .get, .set, .nop, .die, .new => {
+                .get, .set, .die, .new => {
                     _ = self.take();
                     const p = try self.pattern();
                     return self.node(Control, switch (kw) {
                         .get => .{ .get = p },
                         .set => .{ .set = p },
-                        .nop => .{ .nop = p },
                         .die => .{ .die = p },
                         .new => .{ .new = p },
                         else => unreachable,
@@ -426,15 +486,13 @@ const Parser = struct {
                 else => {},
             }
         }
-        return self.fail("expected get, set, nop, exe, all, any, one, ( or {{", .{});
+        return self.fail("expected get, set, ///, exe, all, any, one, ( or {{", .{});
     }
 
     fn declaration(self: *Parser) Error!Declaration {
+        if (self.removedControl()) return self.fail(removed.message, .{});
         switch (self.peek().kind) {
-            .comment => |comment| {
-                _ = self.take();
-                return .{ .comment = comment };
-            },
+            .slash3 => return .{ .comment = try self.commentPattern() },
             .set_ref => |ref| {
                 if (ref.path.len != 0) return self.fail("a set is declared with a plain ^name in its own file", .{});
                 _ = self.take();
@@ -461,19 +519,35 @@ const Parser = struct {
                 _ = self.take();
                 try self.expect(.lbrace, "{ after a kind name");
                 var rules: [4]?*const Control = @splat(null);
+                var docs: [4]std.ArrayList(*const Pattern) = @splat(.empty);
+                var pending: std.ArrayList(*const Pattern) = .empty;
                 while (self.tag() != .rbrace) {
-                    const rule = switch (self.peek().kind) {
+                    if (self.tag() == .slash3) {
+                        try pending.append(self.arena, try self.commentPattern());
+                        continue;
+                    }
+                    if (self.removedControl()) return self.fail(removed.message, .{});
+                    const token = self.peek();
+                    const rule = switch (token.kind) {
                         .ident => |text| std.meta.stringToEnum(tree.Rule, text),
-                        .comment => return self.fail("a comment goes before the kind, or inside one of its rules", .{}),
                         else => null,
                     } orelse return self.fail("expected new, set, get or end", .{});
                     _ = self.take();
                     try self.expect(.lbrace, "{");
-                    rules[@backingInt(rule)] = try self.control();
+                    const index = @backingInt(rule);
+                    try docs[index].appendSlice(self.arena, pending.items);
+                    try self.site(token, .rule, @tagName(rule).len, pending.items);
+                    pending.clearRetainingCapacity();
+                    rules[index] = try self.control();
                     try self.expect(.rbrace, "}");
                 }
                 _ = self.take();
-                return .{ .kind = .{ .name = name, .rules = rules } };
+                return .{ .kind = .{
+                    .name = name,
+                    .rules = rules,
+                    .rule_docs = .{ docs[0].items, docs[1].items, docs[2].items, docs[3].items },
+                    .trailing_docs = pending.items,
+                } };
             },
             else => {},
         }

@@ -1,6 +1,7 @@
-(comment) @comment
+((comment) @comment
+ (#set! priority 110))
 
-["get" "set" "nop" "die" "exe" "new" "all" "any" "one" "job" "end"] @keyword
+["get" "set" "die" "exe" "new" "all" "any" "one" "job" "end"] @keyword
 "req" @keyword.import
 
 (word_declaration name: (local_word) @function)

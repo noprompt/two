@@ -33,6 +33,7 @@ pub const Pattern = union(enum) {
     float_type: []const u8,
     int_type: Width,
     symbol: Name,
+    word_ref: Name, // Only in parsed comment operands.
     variable: []const u8,
     custom: struct { kind: Name, variable: []const u8 },
     set_ref: Name,
@@ -57,11 +58,10 @@ pub const Pattern = union(enum) {
 pub const Control = union(enum) {
     get: *const Pattern,
     set: *const Pattern,
-    nop: *const Pattern,
     die: *const Pattern,
     new: *const Pattern,
     exe: Name,
-    comment: []const u8,
+    comment: *const Pattern,
     group: *const Control,
     block: *const Control,
     all: *const Control,
@@ -77,10 +77,15 @@ pub const Rule = enum { new, set, get, end };
 pub const Body = union(enum) { block: *const Control, inline_body: *const Control, native: []const u8 };
 pub const Declaration = union(enum) {
     req: []const u8,
-    comment: []const u8,
+    comment: *const Pattern,
     set: struct { name: []const u8, pattern: *const Pattern },
     word: struct { name: []const u8, body: Body },
-    kind: struct { name: []const u8, rules: [4]?*const Control },
+    kind: struct {
+        name: []const u8,
+        rules: [4]?*const Control,
+        rule_docs: [4][]const *const Pattern,
+        trailing_docs: []const *const Pattern,
+    },
 };
 
 pub const Storage = struct {
@@ -110,9 +115,18 @@ pub const Storage = struct {
     }
 };
 
+pub const Site = struct {
+    label: []const u8,
+    offset: usize,
+    line: usize,
+    kind: enum { word, set, kind, rule, req },
+    docs: []const *const Pattern,
+};
+
 pub const Document = struct {
     storage: Storage,
     declarations: []const Declaration,
+    sites: []const Site = &.{},
     text: []const u8,
 
     pub fn deinit(self: *Document) void {

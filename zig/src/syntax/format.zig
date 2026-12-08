@@ -23,24 +23,22 @@ pub fn program(allocator: Allocator, document: *const tree.Document, out: *Write
     };
 
     var parts: std.ArrayList([]const Line) = .empty;
-    var lines: Lines = .empty;
+    var reqs: Lines = .empty;
+    var pending: Lines = .empty;
+    try parts.append(fmt.arena, &.{});
     for (document.declarations) |decl| {
-        if (decl == .req) try fmt.declaration(&lines, decl);
-    }
-    if (lines.items.len != 0) try parts.append(fmt.arena, lines.items);
-
-    lines = .empty;
-    for (document.declarations) |decl| {
-        if (decl == .req) continue;
-        try fmt.declaration(&lines, decl);
-        if (decl != .comment) {
-            try parts.append(fmt.arena, lines.items);
-            lines = .empty;
+        try fmt.declaration(&pending, decl);
+        switch (decl) {
+            .comment => continue,
+            .req => try reqs.appendSlice(fmt.arena, pending.items),
+            else => try parts.append(fmt.arena, pending.items),
         }
+        pending = .empty;
     }
-    if (lines.items.len != 0) try parts.append(fmt.arena, lines.items);
-
-    for (parts.items, 0..) |part, i| {
+    if (pending.items.len != 0) try parts.append(fmt.arena, pending.items);
+    parts.items[0] = reqs.items;
+    const blocks = if (reqs.items.len == 0) parts.items[1..] else parts.items;
+    for (blocks, 0..) |part, i| {
         if (i != 0) try out.writeAll("\n\n");
         for (part, 0..) |line, j| {
             if (j != 0) try out.writeByte('\n');
@@ -138,6 +136,7 @@ const Formatter = struct {
             .float_type => |format| try out.print("^{s}", .{format}),
             .int_type => |w| try width(out, w),
             .symbol => |ref| try nameRef(out, ':', ref),
+            .word_ref => |ref| try nameRef(out, '.', ref),
             .set_ref => |ref| try nameRef(out, '^', ref),
             .variable => |name| try out.print("?'{s}", .{name}),
             .custom => |ref| try out.print("{s}@{s}'{s}", .{ ref.kind.path, ref.kind.name, ref.variable }),
@@ -223,13 +222,12 @@ const Formatter = struct {
         try lines.append(self.arena, try std.fmt.allocPrint(self.arena, spec, args));
     }
 
-    fn comment(self: Formatter, lines: *Lines, text: []const u8) Allocator.Error!void {
-        if (text.len == 0) return lines.append(self.arena, "///");
-        try self.add(lines, "/// {s}", .{text});
-    }
-
-    fn isComment(line: Line) bool {
-        return std.mem.startsWith(u8, lexer.trim(line), "///");
+    fn patternLine(self: Formatter, lines: *Lines, leader: []const u8, p: *const Pattern) Error!void {
+        var output: Writer.Allocating = .init(self.arena);
+        defer output.deinit();
+        try output.writer.print("{s} ", .{leader});
+        try self.pattern(&output.writer, p);
+        try lines.append(self.arena, try output.toOwnedSlice());
     }
 
     fn prefix(self: Formatter, lines: []Line, leader: []const u8) Allocator.Error!void {
@@ -244,11 +242,7 @@ const Formatter = struct {
 
     fn close(self: Formatter, lines: *Lines, closing: []const u8) Allocator.Error!void {
         const last = &lines.items[lines.items.len - 1];
-        if (isComment(last.*)) {
-            try lines.append(self.arena, closing);
-        } else {
-            last.* = try std.fmt.allocPrint(self.arena, "{s} {s}", .{ last.*, closing });
-        }
+        last.* = try std.fmt.allocPrint(self.arena, "{s} {s}", .{ last.*, closing });
     }
 
     fn body(self: Formatter, lines: *Lines, comptime opening: []const u8, comptime closing: []const u8, c: *const Control) Error!void {
@@ -263,7 +257,7 @@ const Formatter = struct {
                 for (arm.sequence) |part| try self.control(lines, part);
             } else try self.control(lines, arm);
             const arm_lines = lines.items[start..];
-            if (arms.len == 1 and arm_lines.len == 1 and !isComment(arm_lines[0])) {
+            if (arms.len == 1 and arm_lines.len == 1) {
                 try self.prefix(arm_lines, opening ++ " ");
             } else {
                 try self.prefix(arm_lines, if (i == 0) opening ++ "  " else sep);
@@ -274,13 +268,7 @@ const Formatter = struct {
 
     fn control(self: Formatter, lines: *Lines, c: *const Control) Error!void {
         switch (c.*) {
-            .get, .set, .nop, .die, .new => |p| {
-                var output: Writer.Allocating = .init(self.arena);
-                defer output.deinit();
-                try output.writer.print("{s} ", .{@tagName(c.*)});
-                try self.pattern(&output.writer, p);
-                try lines.append(self.arena, try output.toOwnedSlice());
-            },
+            .get, .set, .die, .new => |p| try self.patternLine(lines, @tagName(c.*), p),
             .exe => |ref| {
                 var output: Writer.Allocating = .init(self.arena);
                 defer output.deinit();
@@ -288,7 +276,7 @@ const Formatter = struct {
                 try nameRef(&output.writer, '.', ref);
                 try lines.append(self.arena, try output.toOwnedSlice());
             },
-            .comment => |text| try self.comment(lines, text),
+            .comment => |p| try self.patternLine(lines, "///", p),
             .group => |q| try self.body(lines, "(", ")", q),
             .block => |q| try self.body(lines, "{", "}", q),
             .sequence, .alternative, .soft_cut => try self.body(lines, "(", ")", c),
@@ -309,7 +297,7 @@ const Formatter = struct {
 
     fn declaration(self: Formatter, lines: *Lines, decl: Declaration) Error!void {
         switch (decl) {
-            .comment => |text| try self.comment(lines, text),
+            .comment => |p| try self.patternLine(lines, "///", p),
             .req => |path| try self.add(lines, "req {s}", .{path}),
             .set => |set| {
                 var output: Writer.Allocating = .init(self.arena);
@@ -334,11 +322,14 @@ const Formatter = struct {
                 for (kind.rules, 0..) |maybe_rule, i| {
                     if (maybe_rule) |rule| {
                         if (lines.items.len != start) try lines.append(self.arena, "");
+                        for (kind.rule_docs[i]) |p| try self.patternLine(lines, "///", p);
                         const name: tree.Rule = @fromBackingInt(@intCast(i));
                         try lines.append(self.arena, @tagName(name));
                         try self.body(lines, "{", "}", rule);
                     }
                 }
+                if (kind.trailing_docs.len != 0 and lines.items.len != start) try lines.append(self.arena, "");
+                for (kind.trailing_docs) |p| try self.patternLine(lines, "///", p);
                 if (lines.items.len == start) {
                     try lines.append(self.arena, "{}");
                 } else {

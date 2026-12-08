@@ -22,6 +22,7 @@ type pat =
   | PChar of pat                    (* char(p): a one-character string with code point p *)
   | PIn of pat                      (* in(S): any element of the set S; S is an input *)
   | PSym of name_ref                (* :x  m:x  /a/b:x *)
+  | PWord of name_ref               (* a word reference, allowed only in comment operands *)
   | PVar of string                  (* ?'x *)
   | PCustom of name_ref * string    (* @kind'name *)
   | PType of width                  (* ^uN, ^iN *)
@@ -51,7 +52,6 @@ let rep_max = Z.pred (Z.shift_left Z.one 64)
 type ctl =
   | Get of pat
   | Set of pat
-  | Nop of pat
   | Die of pat                      (* die p: the program cannot run; stop with the message p *)
   | Seq of ctl * ctl
   | Alt of ctl * ctl                (* | *)
@@ -64,7 +64,7 @@ type ctl =
   | Any of ctl                      (* any ( a | b ): the answers of one arm *)
   | Job of ctl                      (* job o: run o as a new job; the object becomes its handle *)
   | All of ctl                    (* all o: all answers; in an effect word, the rest runs once per answer *)
-  | Comment of string               (* /// text: does nothing *)
+  | Comment of pat                    (* /// p: does nothing *)
 
 type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by word key *)
 
@@ -73,9 +73,9 @@ type body = BBlock of ctl | BInline of ctl | BNative of string  (* a builtin, by
 type decl =
   | DReq of string list               (* req a/b: this file uses the module a/b *)
   | DSet of string * pat              (* ^name p: the set of every object p can build *)
-  | DComment of string                (* /// text *)
+  | DComment of pat                   (* /// p *)
   | DWord of string * body
-  | DKind of string * ctl option * ctl option * ctl option * ctl option   (* new, set, get, end *)
+  | DKind of string * ctl option * ctl option * ctl option * ctl option * (string * pat list) list   (* new, set, get, end, rule docs *)
 
 
 let rep_lo = PNum Z.zero

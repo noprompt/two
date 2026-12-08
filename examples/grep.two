@@ -25,7 +25,7 @@ req std/io
                 set ?'before . ?'needle . ?'after )
          get [?'out ?'line]
          exe lines!write
-      ;  nop "no match: skip the line" )
+      ;  /// "no match: skip the line" )
       get [?'in ?'out ?'needle]
       exe !each-line
-   ;  nop "end of input" ) }
+   ;  /// "end of input" ) }

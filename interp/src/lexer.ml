@@ -21,10 +21,10 @@ type tok =
   | WREF of name_ref               (* a/b.name *)
   | IDENT of string
   | FUNC of string                 (* name( with no space: a pattern function *)
-  | COMMENT of string              (* /// text, to the end of the line *)
+  | SLASH3                          (* /// *)
   | EOF
 
-type token = { tok : tok; ws : bool; line : int }
+type token = { tok : tok; ws : bool; line : int; offset : int }
 
 exception Error of int * string
 
@@ -70,8 +70,9 @@ let classify_run line s =
 let tokenize src =
   let n = String.length src in
   let toks = ref [] and i = ref 0 and line = ref 1 and ws = ref true in
+  let start = ref 0 in
   let push t =
-    toks := { tok = t; ws = !ws; line = !line } :: !toks;
+    toks := { tok = t; ws = !ws; line = !line; offset = !start } :: !toks;
     ws := false
   in
   let peek k = if !i + k < n then src.[!i + k] else '\000' in
@@ -124,7 +125,8 @@ let tokenize src =
     let c = src.[!i] in
     if c = '\n' then (incr line; incr i; ws := true)
     else if c = ' ' || c = '\t' || c = '\r' then (incr i; ws := true)
-    else
+    else begin
+      start := !i;
       match c with
       | '[' -> incr i; push LBRACK
       | ']' -> incr i; push RBRACK
@@ -141,8 +143,7 @@ let tokenize src =
       | '\\' when peek 1 = '.' -> i := !i + 2; push DISJ
       | '/' when peek 1 = '/' && peek 2 = '/' ->
           i := !i + 3;
-          let text = read_while (fun c -> c <> '\n') in
-          push (COMMENT (String.trim text))
+          push SLASH3
       | '.' when is_ident (peek 1) -> incr i; push (DOTNAME (name "."))
       | '!' when is_ident (peek 1) -> incr i; push (BANGNAME (name "!"))
       | '-' when is_digit (peek 1) -> (
@@ -239,7 +240,8 @@ let tokenize src =
       | c when is_digit c -> ( match number () with `Int d -> push (NUM (Z.of_string d)) | `Flt t -> push (FLT t))
       | c when is_ident c || c = '/' ->
           let s =
-            read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!' || c = '^')
+            read_while (fun c -> is_ident c || (c = '/' && not (peek 1 = '/' && peek 2 = '/'))
+                                || c = ':' || c = '.' || c = '!' || c = '^')
           in
           if peek 0 = '@' && s.[0] <> '/' && String.for_all (fun c -> is_ident c || c = '/') s then
             push (custom s)
@@ -247,6 +249,8 @@ let tokenize src =
            | IDENT f when peek 0 = '(' -> incr i; push (FUNC f)
            | t -> push t)
       | c -> err (Printf.sprintf "unexpected character %C" c)
+    end
   done;
+  start := n;
   push EOF;
   Array.of_list (List.rev !toks)

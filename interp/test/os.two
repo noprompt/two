@@ -2,12 +2,12 @@ req std/io
 req std/os
 req std/proc
 
-/// [program [arguments] input] → prints what std/proc!run answers
+/// "[program [arguments] input] → prints what std/proc!run answers"
 !run
 {  exe std/proc!run
    exe std/io!print }
 
-/// prints the arguments, the working directory's kind, and one variable
+/// "prints the arguments, the working directory's kind, and one variable"
 !show
 {  exe std/os!args
    exe std/io!print
@@ -18,7 +18,7 @@ req std/proc
    exe std/os!env
    exe std/io!print }
 
-/// writes before exiting: the output must not be lost
+/// "writes before exiting: the output must not be lost"
 !leave
 {  set ?'status
    exe std/io!stdout

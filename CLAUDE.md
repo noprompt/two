@@ -60,8 +60,8 @@ standard layout. The shared suite checks the layout of examples and fixtures.
 
 - The design decisions in `doc/roadmap.md` are settled; don't reopen one
   without saying so. In particular: no booleans, no aliases or private
-  words, names from other modules written in full, control keywords of
-  exactly three letters, answers never deduplicated, answer order not
+  words, names from other modules written in full, control spellings of
+  exactly three characters, answers never deduplicated, answer order not
   promised.
 - Change the spec (`doc/two.md`) together with the implementation, and
   add a check to `interp/test/run.sh` for new behaviour.

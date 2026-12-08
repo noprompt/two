@@ -24,12 +24,12 @@ req std/io
          set ?'answer
          get [?'out ?'answer]
          exe lines!write
-      ;  nop "a notification: nothing to send" )
+      ;  /// "a notification: nothing to send" )
       get [?'in ?'out]
       exe !serve
-   ;  nop "the client closed the connection" ) }
+   ;  /// "the client closed the connection" ) }
 
-/// one line of JSON in, one line of JSON out (pure)
+/// "one line of JSON in, one line of JSON out (pure)"
 .reply
 {  exe json.decode
    (  set [json:ok ?'request]
@@ -41,7 +41,7 @@ req std/io
    set ?'text
    get ?'text . "\n" }
 
-/// requests have an id; notifications don't, so they get no answer
+/// "requests have an id; notifications don't, so they get no answer"
 .handle
 {  set {("id" ?'id)} \. ?'rest
    get ?'rest

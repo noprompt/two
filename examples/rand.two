@@ -1,12 +1,12 @@
 req sets
 
-/// first answer: a uniformly random u32; all answers: every u32 once
+/// "first answer: a uniformly random u32; all answers: every u32 once"
 .any-u32
 {  get ^u32
    set {?'x} \. ?'rest
    get ?'x }
 
-/// first answer: a uniformly random ordering of the set
+/// "first answer: a uniformly random ordering of the set"
 .shuffle
 { exe sets.permutations }
 

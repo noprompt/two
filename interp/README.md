@@ -119,6 +119,9 @@ building, and their rules then run left to right as blocks (§5.3).
 Variables use `kind'var`, for example `?'x` and `@mut'x`. A custom kind
 from a required module keeps its full path, as in `mod/a@k'v`.
 
+The `/// p` control passes its object through. Its operand is parsed for
+formatting and documentation, and can contain unresolved names.
+
 ## Effect words
 
 A pure word runs as a lazy stream of answers. An effect word (`!word`) runs

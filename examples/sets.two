@@ -1,17 +1,17 @@
-/// [a b] succeeds when a is a subset of b: a ∪ b = b
+/// "[a b] succeeds when a is a subset of b: a ∪ b = b"
 .subset
 {  set [?'a ?'b]
    get ?'a . ?'b
    set ?'b
    get [?'a ?'b] }
 
-/// [a b] gives a ∩ b: a common part i whose leftovers are disjoint
+/// "[a b] gives a ∩ b: a common part i whose leftovers are disjoint"
 .intersection
 {  set [(?'i \. ?'x) (?'i \. ?'y)]
    get ?'x \. ?'y
    get ?'i }
 
-/// every subset exactly once; with . instead of \. it would be 3^n answers
+/// "every subset exactly once; with . instead of \\. it would be 3^n answers"
 .powerset
 {  set ?'sub \. ?'rest
    get ?'sub }
@@ -25,7 +25,7 @@
    set ?'p
    get [?'x] . ?'p }
 
-/// one: take the set apart once, so {1 2 3} gives 6 once
+/// "one: take the set apart once, so {1 2 3} gives 6 once"
 .sum-once
 {  set {}
    get 0
@@ -35,7 +35,7 @@
    set ?'n
    get ?'x + ?'n }
 
-/// honest, so {1 2 3} gives 6 six times: once per order of picking
+/// "honest, so {1 2 3} gives 6 six times: once per order of picking"
 .sum
 {  set {}
    get 0

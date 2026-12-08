@@ -1,6 +1,6 @@
 @k
 {  new
-   { nop "the state is the value" }
+   { /// "the state is the value" }
 
    set
    {  set [?'in ?'old]
@@ -12,7 +12,7 @@
 
 @!k
 {  new
-   { nop "the state is the value" }
+   { /// "the state is the value" }
 
    set
    {  set [?'in ?'old]

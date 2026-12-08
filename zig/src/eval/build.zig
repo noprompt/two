@@ -29,6 +29,7 @@ fn setResult(result: value.Error!Value) c.Error!?Value {
 pub fn construct(ctx: *Context, p: *const Pattern, env: Env, width: ?Width, fw: Format) c.Error!?Value {
     const heap = ctx.heap();
     switch (p.*) {
+        .word_ref => unreachable,
         .number => |v| return if (c.fits(heap, v, width)) heap.retain(v) else null,
         .bytes => |v| return heap.retain(v),
         .string => |v| return string(heap, v),

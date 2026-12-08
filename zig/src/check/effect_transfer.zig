@@ -114,6 +114,7 @@ const Transfer = struct {
         const allocator = self.alloc();
         var results: std.ArrayList(Built) = .empty;
         switch (p.*) {
+            .word_ref => unreachable,
             .variable => |name| {
                 if (st.lookup(name)) |object| return self.result(st, object);
                 if (!self.lenient) return &.{};
@@ -214,6 +215,7 @@ const Transfer = struct {
     fn match(self: Transfer, p: *const Pattern, object: Term, st: State) Error![]const State {
         const allocator = self.alloc();
         switch (p.*) {
+            .word_ref => unreachable,
             .variable => |name| {
                 if (st.lookup(name)) |other| return self.unify(st, other, object);
                 return self.single(try self.bind(st, name, object));
@@ -818,7 +820,7 @@ const Transfer = struct {
         const allocator = self.alloc();
         var results: std.ArrayList(State) = .empty;
         switch (c.*) {
-            .nop, .comment, .new => return states,
+            .comment, .new => return states,
             .die => return &.{},
             .group, .one, .any, .all => |child| return self.execute(child, states, stack),
             .job => |child| {
@@ -1123,7 +1125,7 @@ test "controls and compound patterns transfer as in OCaml" {
     const source =
         \\.get { get [("ab" :tag) <1 2> 42 1.0] }
         \\.set { set [?'x ?'x] get ?'x }
-        \\.nop { nop [] }
+        \\.nothing { /// [] }
         \\.die { die [] }
         \\.all { all (get 1 | get 2) }
         \\.any { any (get 1 | get 2) }
@@ -1156,8 +1158,8 @@ test "controls and compound patterns transfer as in OCaml" {
         \\.recursive-call { exe .recursive get ?'saved }
         \\.scoped { set ?'x { set 7 get [] } get ?'x }
         \\.get-set-width { get [^i8 ^f32 char(65) 7^u8] }
-        \\.comment { get 3 /// comment
-        \\           nop [] }
+        \\.comment { get 3 /// "comment"
+        \\           /// [] }
         \\.crowded { (get 0 set ?'x | get 1 set ?'x | get 2 set ?'x | get 3 set ?'x | get 4 set ?'x | get 5 set ?'x | get 6 set ?'x
         \\                  | get 7 set ?'x | get 8 set ?'x | get 9 set ?'x | get 10 set ?'x | get 11 set ?'x | get 12 set ?'x | get 13 set ?'x
         \\                  | get 14 set ?'x | get 15 set ?'x | get 16 set ?'x | get 17 set ?'x | get 18 set ?'x | get 19 set ?'x | get 20 set ?'x
@@ -1219,7 +1221,7 @@ test "controls and compound patterns transfer as in OCaml" {
         \\     (transfer:b [])}
         \\transfer.new
         \\    {(?'a ?'a)}
-        \\transfer.nop
+        \\transfer.nothing
         \\    {(?'a ?'a)}
         \\transfer.one
         \\    {(?'a 1)

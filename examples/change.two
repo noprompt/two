@@ -2,16 +2,16 @@ req std/int
 req std/io
 req std/os
 
-/// the coins there are
+/// "the coins there are"
 ^coin {1 5 10 25}
 
-/// an amount → [a b c], three coins that add up to it
+/// "an amount → [a b c], three coins that add up to it"
 .three-coins
 {  set ?'a + ?'b + ?'c
    get [?'a ?'b ?'c]
    set [in(^coin) in(^coin) in(^coin)] }
 
-/// two change.two --main !main -- 31
+/// "two change.two --main !main -- 31"
 !main
 {  exe std/os!args
    (  (  set [?'arg]
@@ -29,7 +29,7 @@ req std/os
          get 2
          exe std/os!exit ) ) }
 
-/// [a b c] → "a + b + c\n"
+/// "[a b c] → \"a + b + c\\n\""
 .show
 {  set [?'a ?'b ?'c]
    get ?'a

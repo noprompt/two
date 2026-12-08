@@ -5,7 +5,7 @@
               | @kind { new { ctl }  set { ctl }  get { ctl } }
    ctl      ::= seq ( | seq )*   or   seq ( ; seq )*     (mixing needs parentheses)
    seq      ::= atom+
-   atom     ::= get pat | set pat | nop pat | exe word | ( ctl ) | { ctl }
+   atom     ::= get pat | set pat | /// pat | exe word | ( ctl ) | { ctl }
               | all atom | any atom | one atom
    pat      ::= term ( . term )*   or   term ( \. term )*   or   term ( + term )*
    term     ::= prim ( * prim )*
@@ -17,11 +17,24 @@ open Lexer
 
 exception Error of int * string
 
-type st = { toks : token array; mutable pos : int }
+type site = { token : token; label : string; docs : pat list }
+
+type st = {
+  toks : token array;
+  mutable pos : int;
+  mutable in_comment : bool;
+  on_site : site -> unit;
+}
 
 let peek s = s.toks.(s.pos)
 let advance s = s.pos <- s.pos + 1
 let fail s msg = raise (Error ((peek s).line, msg))
+
+let removed_control = function
+  | IDENT "nop" | FUNC "nop" -> Some "nop is gone: write /// p"
+  | _ -> None
+
+let reject_removed s = Option.iter (fail s) (removed_control (peek s).tok)
 
 let expect s t what =
   if (peek s).tok = t then advance s else fail s ("expected " ^ what)
@@ -64,7 +77,11 @@ and prim s =
   | _ -> b
 
 and base s =
+  reject_removed s;
   match (peek s).tok with
+  | DOTNAME n when s.in_comment -> advance s; PWord { absolute = false; path = []; name = n }
+  | BANGNAME n when s.in_comment -> advance s; PWord { absolute = false; path = []; name = "!" ^ n }
+  | WREF r when s.in_comment -> advance s; PWord r
   | NUM n -> advance s; PNum n
   | STR str -> advance s; string_pat s str
   | QVAR x -> advance s; PVar x
@@ -161,7 +178,7 @@ and base s =
       | [ k; v ] -> PEntry (k, v)
       | [] -> fail s "() is empty: write (p) to group, or (key value) for an entry"
       | _ -> fail s "( ) holds one pattern (grouping) or two (an entry, (key value)); use <…> for a vector or […] for a list")
-  | COMMENT _ -> fail s "a comment can't go inside a pattern"
+  | SLASH3 -> fail s "/// can't go inside a pattern"
   | _ -> fail s "expected a pattern"
 
 and items s close =
@@ -172,8 +189,14 @@ and items s close =
   in
   go []
 
+let comment_pattern s =
+  advance s;
+  s.in_comment <- true;
+  Fun.protect ~finally:(fun () -> s.in_comment <- false) (fun () -> pattern s)
+
 let starts_atom = function
-  | IDENT ("get" | "set" | "nop" | "die" | "exe" | "new" | "all" | "any" | "one" | "job") | LPAREN | LBRACE | COMMENT _ -> true
+  | t when removed_control t <> None -> true
+  | IDENT ("get" | "set" | "die" | "exe" | "new" | "all" | "any" | "one" | "job") | LPAREN | LBRACE | SLASH3 -> true
   | _ -> false
 
 let rec control s =
@@ -203,12 +226,12 @@ and sequence s =
   go a
 
 and atom s =
+  reject_removed s;
   match (peek s).tok with
   | IDENT "get" -> advance s; Get (pattern s)
   | IDENT "set" -> advance s; Set (pattern s)
-  | IDENT "nop" -> advance s; Nop (pattern s)
   | IDENT "die" -> advance s; Die (pattern s)
-  | COMMENT text -> advance s; Comment text
+  | SLASH3 -> Comment (comment_pattern s)
   | IDENT "new" -> advance s; New (pattern s)
   | IDENT "any" -> advance s; Any (atom s)
   | IDENT "one" -> advance s; One (atom s)
@@ -231,21 +254,33 @@ and atom s =
       let c = control s in
       expect s RBRACE "}";
       Block c
-  | _ -> fail s "expected get, set, nop, exe, all, any, one, ( or {"
+  | _ -> fail s "expected get, set, ///, exe, all, any, one, ( or {"
 
-let keywords = [ "get"; "set"; "nop"; "die"; "exe"; "new"; "all"; "any"; "one"; "job"; "max"; "min"; "char"; "in" ]
+let keywords = [ "get"; "set"; "die"; "exe"; "new"; "all"; "any"; "one"; "job"; "max"; "min"; "char"; "in" ]
 
 let rec decls s close =
-  let rec go acc =
-    if (peek s).tok = close then List.rev acc
-    else if (peek s).tok = EOF then fail s "unexpected end of input"
-    else go (decl s :: acc)
+  let rec go pending acc =
+    let token = peek s in
+    if token.tok = close then List.rev acc
+    else if token.tok = EOF then fail s "unexpected end of input"
+    else
+      let d = decl s in
+      match d with
+      | DComment p -> go (p :: pending) (d :: acc)
+      | _ ->
+          let label = match token.tok with
+            | DOTNAME n -> "." ^ n | BANGNAME n -> "!" ^ n | KIND n -> "@" ^ n
+            | SETREF r -> "^" ^ r.name | IDENT n -> n | _ -> assert false
+          in
+          s.on_site { token; label; docs = List.rev pending };
+          go [] (d :: acc)
   in
-  go []
+  go [] []
 
 and decl s =
+  reject_removed s;
   match (peek s).tok with
-  | COMMENT text -> advance s; DComment text
+  | SLASH3 -> DComment (comment_pattern s)
   | SETREF { path = []; name; _ } ->
       (* ^name p: a set declaration; the pattern runs to the next declaration *)
       advance s;
@@ -279,30 +314,34 @@ and decl s =
       advance s;
       expect s LBRACE "{ after a kind name";
       let rules = Hashtbl.create 3 in
-      let rec go () =
-        match (peek s).tok with
-        | RBRACE -> advance s
+      let rec go pending docs =
+        reject_removed s;
+        let token = peek s in
+        match token.tok with
+        | RBRACE -> advance s; List.rev (("", List.rev pending) :: docs)
         | IDENT (("new" | "set" | "get" | "end") as r) ->
             advance s;
             expect s LBRACE "{";
             let c = control s in
             expect s RBRACE "}";
             Hashtbl.replace rules r c;
-            go ()
-        | COMMENT _ -> fail s "a comment goes before the kind, or inside one of its rules"
+            let pending = List.rev pending in
+            s.on_site { token; label = r; docs = pending };
+            go [] ((r, pending) :: docs)
+        | SLASH3 -> let p = comment_pattern s in go (p :: pending) docs
         | _ -> fail s "expected new, set, get or end"
       in
-      go ();
+      let docs = go [] [] in
       let rule r = Hashtbl.find_opt rules r in
-      DKind (k, rule "new", rule "set", rule "get", rule "end")
+      DKind (k, rule "new", rule "set", rule "get", rule "end", docs)
   | _ -> fail s "expected req, a .word, a !word, an @kind or a ^set declaration"
 
-let parse_program src =
-  let s = { toks = tokenize src; pos = 0 } in
+let parse_program ?(on_site = ignore) src =
+  let s = { toks = tokenize src; pos = 0; in_comment = false; on_site } in
   decls s EOF
 
 let parse_pattern src =
-  let s = { toks = tokenize src; pos = 0 } in
+  let s = { toks = tokenize src; pos = 0; in_comment = false; on_site = ignore } in
   let p = pattern s in
   if (peek s).tok <> EOF then fail s "trailing input after pattern";
   p

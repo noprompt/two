@@ -675,6 +675,10 @@ shl|[1 70]|
 CASES
 os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $TWO test/bytes.two --main '!tour'
 
+check comment-pass 41 --main comments.pass --input 41
+check comment-arm 42 --main comments.arm --input 42
+check comment-kind 43 --main comments.kind --input 43
+
 # All replay records have been emitted by this point.
 if [[ ${TWO_RECORD_ONLY:-} == 1 && -n ${TWO_RECORD:-} ]]; then
   printf '\0' >> "$TWO_RECORD"
@@ -722,9 +726,14 @@ if [ "$got" == "error: the pure word job-in-pure.x calls the effect word job (st
 # /// comments survive formatting, and don't change what a program does.
 cdir=$(mktemp -d); c="$cdir/comments.two"
 $TWO --fmt test/comments.two > "$c"
-if $TWO --fmt "$c" | cmp -s - "$c" && [ "$(grep -c '///' "$c")" -eq 6 ] \
+if $TWO --fmt "$c" | cmp -s - "$c" && cmp -s "$c" test/comments.two \
+   && grep -Fxq '      /// "the last line of a block" ) }' "$c" \
    && [ "$($TWO "$c" --main comments.pick)" == "comments:two" ] && [ "$($TWO test/comments.two --main comments.inc --input 41)" == "42" ]; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL comments"; fi
+removed='nop is gone: write /// p'
+printf '.old { get 1 %s [] }\n' "${removed%% *}" > "$cdir/old.two"
+os_check removed-control "line 1: $removed" 1 "$TWO" --fmt "$cdir/old.two"
+os_check comment-analysis '0 warnings' 0 "$TWO" --check test/comments.two
 rm -rf "$cdir"
 
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
@@ -733,6 +742,8 @@ got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" 2>&1)
 want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
 warnings: 5 clean: []
 hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?'a . []) ?'b^u32)} \`\`\`
+doc hover: doc
+pattern hover: [lists:tag .missing-word]
 definition: 10
 symbols: ['.reverse', '.length', '.at-least-2']
 syntax error: [(3, 1, 'unexpected end of input')]
@@ -750,8 +761,8 @@ if python3 ../doc/make_patterns.py --two "$TWO" --check; then pass=$((pass+1)); 
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
-grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex" && timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
+grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes|comments)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes|comments)[.!]' "$COVER" > "$COVER.t"
+got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex" && timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two test/comments.two --effects --cover "$COVER.t") 2>&1)
 cover_status=$?
 rm -f "$COVER.ex" "$COVER.t"
 if [ "$cover_status" -eq 0 ] && [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
@@ -767,7 +778,7 @@ cat test/cover.txt >> "$SEEDS"
 compiled_dir=$(mktemp -d)
 CEX=$compiled_dir/examples; CT=$compiled_dir/tests
 "$TWOC" -o "$CEX" --root ../examples ../examples/*.two > "$compiled_dir/examples.log" 2>&1 || cat "$compiled_dir/examples.log" >&2
-"$TWOC" -o "$CT" --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two > "$compiled_dir/tests.log" 2>&1 || cat "$compiled_dir/tests.log" >&2
+"$TWOC" -o "$CT" --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two test/comments.two > "$compiled_dir/tests.log" 2>&1 || cat "$compiled_dir/tests.log" >&2
 diffs=""; cdiffs=""
 while IFS= read -r line; do
   w=${line%% *}; i=${line#* }

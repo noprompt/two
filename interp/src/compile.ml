@@ -414,7 +414,7 @@ let with_lets lets body = List.fold_right (fun (i, code) body -> pf "(let %s = %
 (* The pattern an arm starts by matching its input against. *)
 let rec lead = function
   | Set p -> Some p
-  | Seq ((Nop _ | Comment _), b) -> lead b
+  | Seq (Comment _, b) -> lead b
   | Seq (a, _) -> lead a
   | Group a | Block a | One a -> lead a
   | _ -> None
@@ -523,7 +523,7 @@ let refutes st a b =
             let seed = Key.of_seed "compile" in
             let rec run sub cur = function
               | [] -> false
-              | (Nop _ | Comment _) :: rest -> run sub cur rest
+              | Comment _ :: rest -> run sub cur rest
               | Get p :: rest ->
                   if has_in p then false
                   else if List.for_all (fun x -> Build.SMap.mem (Build.var_key x) sub) (vars p) then
@@ -662,7 +662,7 @@ let call st prefix key (w : value) =
    Rt.Fail. Raises Not_semi if it may have several. *)
 let rec semi st env c (w : value) (k : value -> binding SM.t -> string) =
   match c with
-  | Nop _ | Comment _ -> k w env
+  | Comment _ -> k w env
   | Die p -> pf "(Rt.die %s [ %s ])" (pat_const st p) (pairs env (vars p))
   | Get p ->
       if has_in p then raise (Not_semi "get in(…)");
@@ -854,7 +854,7 @@ let rec multi st env c (w : value) key (k : value -> binding SM.t -> string -> s
       | Any _ -> raise (Unsupported "any")
       | New _ -> raise (Unsupported "new")
       | Job _ -> raise (Unsupported "job")
-      | Nop _ | Comment _ | Die _ -> assert false)
+      | Comment _ | Die _ -> assert false)
 
 (* ---- programs ---- *)
 

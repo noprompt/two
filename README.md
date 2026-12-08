@@ -3,7 +3,8 @@
 Two is an experimental concatenative pattern-matching language. Given a
 pattern, `get` builds an object and `set` finds every way the pattern
 could have built it. Search includes duplicate answers. A seed determines the order of answers. Effect words act on the world, and jobs communicate through
-mailboxes.
+mailboxes. The `/// p` control passes its object through and takes one
+parsed-only operand. Write prose as `/// "text"`.
 
 ## Build and test
 

@@ -18,7 +18,7 @@ is defined by `doc/two.md`; this page is about the work.
 | Native extensions | Zig loads shared libraries through the same C ABI used by its standard library. |
 | [SDL3 window extension](../ext/window/README.md) | Opens, clears, presents, polls, and closes a window in the dummy-driver smoke test. |
 | [Editor support](../editors/README.md) | Neovim plugin and Tree-sitter grammar with headless tests, plus Vim and Emacs syntax and formatting support. |
-| Shared tests | `interp/test/run.sh` passes all 467 checks, including guide freshness, with either runtime. The Zig run needs no OCaml build. |
+| Shared tests | `interp/test/run.sh` checks both runtimes, including guide freshness. The Zig run needs no OCaml build. |
 
 ## Zig port completed
 
@@ -94,8 +94,10 @@ on purpose.
 
 **Syntax and names**
 
-- Control keywords are exactly three letters: `get set nop die exe new
+- Controls use three-character spellings: `get set /// die exe new
   all any one job` (and `req`, `end` in declarations), so code aligns.
+  `///` takes one operand, which is parsed but never resolved or
+  evaluated, and passes its object through; it replaced `nop`.
 - A file is a module named by its path from the project root; `std/…` is
   built in. Names from other modules are always written in full
   (`mod/a.word`, `mod/a!word`, `mod/a:sym`, `mod/a^set`, `mod/a@kind'var`).
@@ -127,7 +129,7 @@ From `doc/two.md` §11 and work so far.
 - Listing a finite declared set that is not a language (undecided).
 - Timeouts (a `!take` or read that gives up), TLS, HTTP.
 - `std/proc!run` and writes still block every job.
-- Language server support for load error positions, hover and definitions
+- Language server support for load error positions, hover on references and definitions
   for sets, symbols and kinds, and completion.
 - The explicit `new` control, effectful custom kinds, and scope-exit
   `end` rules are parsed. Execution is deferred.

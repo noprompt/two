@@ -54,6 +54,7 @@ let rec prefix_cmp l p =
       if c <> 0 then c else prefix_cmp l' p'
 
 let rec kind_of = function
+  | PWord _ -> assert false
   | PNum _ | PWidth _ -> Some 0
   | PSym _ -> Some 1
   | PStr _ | PChar _ -> Some 2

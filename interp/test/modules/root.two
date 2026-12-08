@@ -1,7 +1,7 @@
 req a
 req b/c
 
-/// a word in a, which itself uses b/c and, in a cycle, root
+/// "a word in a, which itself uses b/c and, in a cycle, root"
 .main
 {  get 2
    exe a.twice

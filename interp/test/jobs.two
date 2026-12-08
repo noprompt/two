@@ -2,12 +2,12 @@ req std/io
 req std/job
 req std/time
 
-/// what a worker understands, and what it answers
+/// "what a worker understands, and what it answers"
 ^request ^([in({:square :stop}) in(^u64) in(std/job^job)])
 
 ^reply ^([:result in(^u64)])
 
-/// asks a worker for two squares, out of order with other mail
+/// "asks a worker for two squares, out of order with other mail"
 !main
 {  job ( exe !worker )
    set ?'worker
@@ -44,7 +44,7 @@ req std/time
    |  set [:stop ?'x ?'from]
       get :stopped ) }
 
-/// a job that dies, one that fails, and one that finishes
+/// "a job that dies, one that fails, and one that finishes"
 !endings
 {  job ( die "out of ideas" )
    exe std/job!wait
@@ -59,7 +59,7 @@ req std/time
    exe std/job!wait
    exe std/io!print }
 
-/// three jobs print; the seed decides the order
+/// "three jobs print; the seed decides the order"
 !race
 {  job ( exe !say-after-pause )
    set ?'a
@@ -80,7 +80,7 @@ req std/time
 {  exe std/job!self
    exe std/io!print }
 
-/// sleeping jobs overlap: three 100 ms sleeps take about 100 ms
+/// "sleeping jobs overlap: three 100 ms sleeps take about 100 ms"
 !naps
 {  exe std/time!now
    set ?'start
@@ -107,12 +107,12 @@ req std/time
 {  get 100
    exe std/time!sleep }
 
-/// waiting for mail that can never come
+/// "waiting for mail that can never come"
 !stuck
 {  get ^reply
    exe std/job!take }
 
-/// a job's variables are its own
+/// "a job's variables are its own"
 !copies
 {  get 1
    set ?'x

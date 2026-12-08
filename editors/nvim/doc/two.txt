@@ -3,7 +3,7 @@
                                                                   *two*
 Two editor support                                       Neovim 0.11+
 
-The plugin detects *.two, sets 'commentstring' to "/// %s", and uses
+The plugin detects *.two, sets 'commentstring' to '/// "%s"', and uses
 three-space indentation. Tree-sitter provides highlighting and folds.
 With no available parser, the plugin uses the shared Vim syntax file
 when syntax highlighting is enabled.

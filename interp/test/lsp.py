@@ -47,6 +47,27 @@ if mode == "--hover-only":
     req("shutdown", None)
     note("exit", None)
     sys.exit(p.wait())
+# Hover uses the unsaved declaration's docs, with inert names in patterns.
+for operand, label in [('"doc"', 'doc hover'), ('[lists:tag .missing-word]', 'pattern hover')]:
+    assert not change("lists.two", f"/// {operand}\n.documented {{ /// .missing-word }}\n")
+    result = req("textDocument/hover", {
+        "textDocument": {"uri": uri("lists.two")},
+        "position": {"line": 1, "character": 2},
+    })
+    print(label + ":", result["contents"]["value"].split("\n\n", 1)[1])
+assert not change("lists.two", """/// "kind docs
+.ghost"
+@keeper { /// [:state]
+          new { /// "pass" } }
+""")
+for line, column, expected in [(2, 1, "kind docs\n.ghost"), (3, 11, "[:state]")]:
+    result = req("textDocument/hover", {
+        "textDocument": {"uri": uri("lists.two")},
+        "position": {"line": line, "character": column},
+    })
+    assert result["contents"]["value"] == expected, result
+assert [s["name"] for s in req("textDocument/documentSymbol", {"textDocument": {"uri": uri("lists.two")}})] == ["@keeper"]
+assert not change("lists.two", text_of("lists.two"))
 print("definition:", req("textDocument/definition", at("lists.two", "exe .length", 5))["range"]["start"]["line"] + 1)
 print("symbols:", [s["name"] for s in req("textDocument/documentSymbol", {"textDocument": {"uri": uri("lists.two")}})][:3])
 print("syntax error:", change("lists.two", ".a\n{ get [1 2\n"))

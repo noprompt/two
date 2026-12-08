@@ -38,4 +38,4 @@ req std/io
       exe lines!write
       get [?'in ?'out (?'n + 1)]
       exe !number
-   ;  nop "end of file" ) }
+   ;  /// "end of file" ) }

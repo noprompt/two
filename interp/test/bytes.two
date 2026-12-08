@@ -3,17 +3,17 @@ req std/bytes
 req std/fs
 req std/io
 
-/// a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest
+/// "a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest"
 .header
 {  set x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest
    get [?'count ?'offset ?'rest] }
 
-/// the same pattern, the other way: [count offset rest] → bytes
+/// "the same pattern, the other way: [count offset rest] → bytes"
 .write-header
 {  set [?'count ?'offset ?'rest]
    get x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest }
 
-/// length-prefixed strings, one after another: bytes → a list of texts
+/// "length-prefixed strings, one after another: bytes → a list of texts"
 .strings
 {  set x""
    get []
@@ -23,7 +23,7 @@ req std/io
    set ?'more
    get [?'text] . ?'more }
 
-/// a byte → its two halves
+/// "a byte → its two halves"
 .nibbles
 {  set u8(16 * ?'hi^u4 + ?'lo^u4)
    get [?'hi ?'lo] }
@@ -89,7 +89,7 @@ req std/io
 .count
 { exe std/bits.count }
 
-/// writes bytes to a file, reads them back whole, then in chunks through a handle
+/// "writes bytes to a file, reads them back whole, then in chunks through a handle"
 !tour
 {  exe std/fs!temp-dir
    set [std/fs:ok ?'dir]

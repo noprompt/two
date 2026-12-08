@@ -8,6 +8,14 @@ text (search order depends on the seed), and "none" means the
 program fails. Symbols are qualified by their module, so `:red` written
 in module `patterns` prints as `patterns:red`.
 
+## Comments `/// p`
+
+A comment control passes the current object through. Two parses its operand and leaves the names and variables in it untouched.
+
+| Program | Answers |
+|---|---|
+| `get 7 /// [?'unused .unresolved]` | `7` |
+
 ## Numbers and symbols
 
 A constant builds itself and matches only itself.

@@ -930,7 +930,7 @@ permanent-shaped set pattern.
 ```
 o ∈ Op  ::=  get p          replace the object with σ(p)
           |  set p          match the object against p, extending σ
-          |  nop p          pass the object through unchanged; p is a comment and is never evaluated
+          |  /// p          pass the object through unchanged, parsing p only
           |  die p          the program cannot run: stop it, with σ(p) as the message
           |  o o            sequence: the second runs on the first's results
           |  o | o          both: every answer of either arm
@@ -961,8 +961,8 @@ step with several answers inside an effect word. There is no `catch`; §6
 gives the meaning, and the analyzer (§5.7) reports most of them before the
 program runs.
 
-In a control position `{ … }` is a block; in a pattern position (after
-`get` or `set`) it is a set. The grammar always knows which, so this is not
+In a control position `{ … }` is a block; in a pattern position (for example, after
+`get`, `set` or `///`) it is a set. The grammar always knows which, so this is not
 an ambiguity, though the surface syntax may add modifiers later.
 
 **Quantifiers.** Three keywords say how many answers a control gives,
@@ -1035,7 +1035,7 @@ repeated `?` variable.
 A custom kind `@K` is declared with three rules (§5.4), and `@K'name` names
 an instance of it. Write `@!K'name` for an effectful kind. A variable's
 kind and name are adjacent to the apostrophe. Slashes separate module path
-components outside strings and comments.
+components in names.
 
 ```
 variable ::= ?'name | @name'name | @!name'name | path@name'name | path@!name'name
@@ -1056,7 +1056,7 @@ the runtime matches the output (for example `set [?'out ?'new]` after
 rules can recurse it cannot decide them in general.
 
 ```
-@mut   { new { nop "the state is the value" }  set { set [?'in ?'cur]  get ?'in }         get { set ?'v  get [?'v ?'v] } }
+@mut   { new { /// "the state is the value" }  set { set [?'in ?'cur]  get ?'in }         get { set ?'v  get [?'v ?'v] } }
 @fifo  { new { set ?'v  get [?'v] } set { set [?'in ?'q]   get ?'q . [?'in] } get { set [?'v] . ?'q  get [?'v ?'q] } }
 @count { new { get 1 }             set { set [?'in ?'n]    get ?'n . 1 }      get { set ?'n  get [?'n ?'n] } }
 ```
@@ -1106,12 +1106,14 @@ A program contains only declarations. Nothing executes at the top level.
 blocks inside a file.
 
 ```
-file  ::= (req path)* decl*
+file  ::= ((/// p)* req path)* decl*
 decl  ::= .f { o }                                          word with a function body
         | .f ( o )                                          word that runs in the caller's scope
         | !f { o }  |  !f ( o )                             effect word (§5.6)
-        | @K { new { o }  set { o }  get { o } }             custom variable kind
+        | @K { ((/// p)* rule)* (/// p)* }                          custom variable kind
         | ^s S                                              set: a name for the set S
+        | /// p                                             documentation
+rule  ::= (new | set | get | end) { o }
 ```
 
 **Names.** Words and symbols are separate namespaces with separate
@@ -1140,11 +1142,11 @@ is not ordered: modules may require each other in a cycle, since loading a
 module runs nothing. There are no aliases and no private words.
 
 ```
-/// mod/a.two
+/// "mod/a.two"
 .word
 {  … }
 
-/// root.two
+/// "root.two"
 req mod/a
 
 !main
@@ -1217,12 +1219,19 @@ the last line, on the right (as in Hehner's style).
    set ?'y }
 ```
 
-**Comments** are written `/// text` and run to the end of the line. They
-may stand before any declaration (including at the top level) and between
-controls, but not inside a pattern, and the formatter keeps them: a comment
-stays attached to the declaration after it, and a closing bracket never
-follows a comment on the same line. `nop p` remains for a step that does
-nothing, such as an arm of `;`.
+**Comments** use the control `/// p`, with one pattern operand. The
+operand is parsed and formatted. Names in it are left unresolved, and
+it has no evaluation, analysis, or effects. Word references such as
+`!each-line` and `[?'x .f]` are also valid in this operand. As a step,
+`/// p` passes the object and bindings through unchanged, even as an
+entire arm or kind rule. It can also precede declarations and kind
+rules as documentation. Hover on a documented declaration shows the
+decoded string text or the formatted pattern.
+
+Write each line of prose as its own `/// "…"`. The formatter keeps
+documentation with the following declaration and places closing
+brackets after `/// p` as after any control, as in
+`;  /// "end of input" ) }`. A `///` control cannot occur inside a pattern.
 
 Groups nest the same way. A body with a single control stays on one line:
 `.f { get 1 }`. Compound items inside a literal are parenthesised, as in
@@ -1673,7 +1682,7 @@ Ans(set p)(w, σ)    =  ⟦(w, σ′) | σ′ ∈ match(p, w, σ)⟧
 Ans(o₁ o₂)(w, σ)    =  Σ over (w′, σ′) ∈ Ans(o₁)(w, σ) of Ans(o₂)(w′, σ′)
 Ans(o₁ | o₂)(w, σ)  =  Ans(o₁)(w, σ) + Ans(o₂)(w, σ)
 Ans(o₁ ; o₂)(w, σ)  =  Ans(o₁)(w, σ)                     if non-empty, otherwise Ans(o₂)(w, σ)
-Ans(nop p)(w, σ)    =  ⟦(w, σ)⟧
+Ans(/// p)(w, σ)    =  ⟦(w, σ)⟧
 Ans(( o ))(w, σ)    =  Ans(o)(w, σ)
 Ans({ o })(w, σ)    =  ⟦(w′, σ) | (w′, σ′) ∈ Ans(o)(w, ∅)⟧
 Ans(exe f)(w, σ)    =  Ans(Δ(f))(w, σ)                   for a { } body this is the block rule
@@ -1769,7 +1778,7 @@ failed.
                                                            f(j) = [⟨pass, w, decode(j), κ⟩α·j]  if decode(j) ≠ ⊥
                                                            f(j) = []                            otherwise
 
-⟨nop p, w, σ, κ⟩α           ↦  [⟨pass, w, σ, κ⟩α]
+⟨/// p, w, σ, κ⟩α           ↦  [⟨pass, w, σ, κ⟩α]
 ⟨( o ), w, σ, κ⟩α           ↦  [⟨o, w, σ, κ⟩α]
 ⟨{ o }, w, σ, κ⟩α           ↦  [⟨o, w, ∅, restore(σ, κ)⟩α]
 ⟨pass, w, σ′, restore(σ, κ)⟩α ↦ [⟨pass, w, σ, κ⟩α]

@@ -79,7 +79,7 @@ req std/text
 .show-base
 { exe std/int.show-base }
 
-/// "k=v, k=v" → a map of trimmed keys to integer values
+/// "\"k=v, k=v\" → a map of trimmed keys to integer values"
 .config
 {  set ?'text
    get [?'text ","]

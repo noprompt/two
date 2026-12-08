@@ -462,6 +462,7 @@ let rec build p st : (term * st) list =
   | PCustom _ ->
       (* reading runs the kind's get rule, which is not modelled: any object *)
       let st, v = fresh_st st top in [ (v, st) ]
+  | PWord _ -> assert false
   | PNum z -> [ (Num z, st) ]
   | PSym r -> [ (Sym (sym_key r), st) ]
   | PStr a -> [ (Seq (KStr, Array.to_list (Array.map (fun c -> A (Num (Z.of_int c))) a)), st) ]
@@ -576,6 +577,7 @@ and am p t st : st list =
       | Some u -> unify_st st u t
       | None -> [ { st with env = SMap.add (var_name x) t st.env } ])
   | PCustom _ -> [ st ] (* writing runs the kind's set rule: no constraint *)
+  | PWord _ -> assert false
   | PNum z -> unify_st st (Num z) t
   | PSym r -> unify_st st (Sym (sym_key r)) t
   | PType _ | PLang _ | PSetRef _ | PFType _ -> refine_st st t { none with set = true }
@@ -1473,7 +1475,7 @@ let analyze (prog : Resolve.program) =
     match c with
     | Get p -> bind (fun st -> List.map (fun (t, st) -> { st with cur = t }) (build p st)) sts
     | Set p -> bind (fun st -> am p st.cur st) sts
-    | Nop _ | Comment _ | New _ -> sts
+    | Comment _ | New _ -> sts
     | Die _ -> [] (* the run stops: no answers come out of here *)
     | Syntax.Seq (a, b) -> exec b (exec a sts)
     | Alt (a, b) | Soft (a, b) -> exec a sts @ exec b sts
@@ -1506,7 +1508,7 @@ let analyze (prog : Resolve.program) =
   let run_word body =
     let h, v = new_var IMap.empty top in
     let st = { heap = h; cur = v; inp = v; env = SMap.empty } in
-    let c = match body with BBlock c -> Block c | BInline c -> c | BNative _ -> Nop PNil in
+    let c = match body with BBlock c -> Block c | BInline c -> c | BNative _ -> Comment PNil in
     lenient := (match body with BInline _ -> true | _ -> false);
     let r = List.map (fun st -> entry_of st) (shrink_states (exec c [ st ])) in
     lenient := false;

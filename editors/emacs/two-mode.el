@@ -15,7 +15,7 @@
   :type 'string :group 'two)
 
 (defconst two-font-lock-keywords
-  `((,(regexp-opt '("get" "set" "nop" "die" "exe" "new" "all" "any" "one" "job") 'symbols)
+  `((,(regexp-opt '("get" "set" "die" "exe" "new" "all" "any" "one" "job") 'symbols)
      . font-lock-keyword-face)
     (,(regexp-opt '("req" "end") 'symbols) . font-lock-preprocessor-face)
     ("^[ \t]*\\([.!][A-Za-z0-9_-]+\\)" 1 font-lock-function-name-face)
@@ -26,7 +26,8 @@
     ("\\(?:[A-Za-z0-9_/-]+\\)?\\^[A-Za-z][A-Za-z0-9_-]*" . font-lock-type-face)
     ("\\(?:[A-Za-z0-9_/-]+\\)?:[A-Za-z][A-Za-z0-9_-]*" . font-lock-constant-face)
     (,(concat (regexp-opt '("many" "char" "byte" "sized" "in" "max" "min" "utf8" "latin1" "utf16le" "utf16be") 'symbols) "(")
-     1 font-lock-builtin-face)))
+     1 font-lock-builtin-face)
+    (two--match-comment (0 font-lock-comment-face t))))
 
 (defvar two-mode-syntax-table
   (let ((st (make-syntax-table)))
@@ -42,15 +43,43 @@
     (modify-syntax-entry ?> ")<" st)
     st))
 
-(defun two--syntax-propertize (start end)
-  "Mark /// to the end of the line as a comment between START and END."
-  (goto-char start)
-  (while (re-search-forward "///" end t)
-    (unless (nth 3 (save-excursion (syntax-ppss (match-beginning 0))))
-      (put-text-property (match-beginning 0) (1+ (match-beginning 0)) 'syntax-table (string-to-syntax "<"))
-      (end-of-line)
-      (when (< (point) (point-max))
-        (put-text-property (point) (1+ (point)) 'syntax-table (string-to-syntax ">"))))))
+(defun two--comment-atom ()
+  "Move over an operand atom and its optional width."
+  (skip-chars-forward " \t\r\n")
+  (cond
+   ((looking-at "[xb]\"") (forward-char 1) (forward-sexp 1))
+   ((looking-at "\\(?:[A-Za-z0-9_-]+\\|\\^\\)(")
+    (goto-char (1- (match-end 0))) (forward-sexp 1))
+   ((memq (char-after) '(?\" ?\[ ?\{ ?\( ?<)) (forward-sexp 1))
+   ((looking-at "-?[0-9]+\\(?:\\.[0-9]+\\)?\\(?:[eE][-+]?[0-9]+\\)?")
+    (goto-char (match-end 0)))
+   ((looking-at "\\(?:[A-Za-z0-9_?:^@!-]\\|\\.[A-Za-z0-9_-]\\)[A-Za-z0-9_/?:^@.!'-]*")
+    (let* ((end (match-end 0))
+           (next (save-excursion (search-forward "///" end t))))
+      (goto-char (if next (- next 3) end)))))
+  (when (looking-at "\\^\\(?:[ui][0-9]+\\|f\\(?:8\\(?:e[45]m[23]\\)?\\|16\\|32\\|64\\)\\)")
+    (goto-char (match-end 0))))
+
+(defun two--match-comment (limit)
+  "Find the next /// control before LIMIT and match through its operand."
+  (catch 'comment
+    (while (re-search-forward "///" limit t)
+      (let ((start (match-beginning 0)))
+        (unless (nth 3 (save-excursion (syntax-ppss start)))
+          (goto-char (+ start 3))
+          (condition-case nil
+              (progn
+                (two--comment-atom)
+                (while (looking-at "[ \t\r\n]*\\(?:[+*]\\|\\\\\\.\\|\\.\\(?:[^A-Za-z0-9_-]\\|$\\)\\)")
+                  (skip-chars-forward " \t\r\n")
+                  (forward-char (if (eq (char-after) ?\\) 2 1))
+                  (two--comment-atom)))
+            (scan-error (goto-char (+ start 3))))
+          (when (> (line-number-at-pos) (line-number-at-pos start))
+            (put-text-property start (point) 'font-lock-multiline t))
+          (set-match-data (list start (point)))
+          (throw 'comment t))))
+    nil))
 
 (defun two-format-buffer ()
   "Put the buffer in the standard layout (two --fmt)."
@@ -63,12 +92,12 @@
 (define-derived-mode two-mode prog-mode "Two"
   "Major mode for the Two language."
   :syntax-table two-mode-syntax-table
-  (setq-local comment-start "/// ")
-  (setq-local comment-start-skip "///+ *")
-  (setq-local comment-end "")
+  (setq-local comment-start "/// \"")
+  (setq-local comment-start-skip "///[ \t]*\"")
+  (setq-local comment-end "\"")
   (setq-local indent-tabs-mode nil)
   (setq-local tab-width 3)
-  (setq-local syntax-propertize-function #'two--syntax-propertize)
+  (setq-local font-lock-multiline t)
   (setq-local font-lock-defaults '(two-font-lock-keywords)))
 
 ;;;###autoload

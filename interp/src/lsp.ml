@@ -210,7 +210,7 @@ let load file =
   let where = ref "" in
   let prelude = Parser.parse_program Prelude.source in
   let sources = Load.project ~root ~files:[ file ] ~modules:[] ~where in
-  (Resolve.program ~prelude sources, Syntax.path_key (Load.module_of ~root file))
+  (Resolve.program ~prelude sources, Syntax.path_key (Load.module_of ~root file), sources)
 
 let diagnostics uri =
   let file = file_of_uri uri in
@@ -225,7 +225,7 @@ let diagnostics uri =
         | exception (Load.Error m | Resolve.Error m) -> [ diag 1 0 m ]
         | exception (Lexer.Error (_, m) | Parser.Error (_, m)) -> [ diag 1 0 ("in a module this file needs: " ^ m) ]
         | exception _ -> []
-        | (prog, _), modkey ->
+        | (prog, _), modkey, _ ->
             let ws = try Analyze.program prog with _ -> [] in
             List.filter_map
               (fun (w : Analyze.warning) ->
@@ -272,14 +272,52 @@ let key_of modkey (r : Syntax.name_ref) =
 
 let effects_cache : (string * (string * string list) list) option ref = ref None
 
+let word_doc sources path name =
+  let rec find pending = function
+    | Syntax.DComment p :: rest -> find (Format.doc_text p :: pending) rest
+    | Syntax.DWord (n, _) :: _ when n = name -> List.rev pending
+    | _ :: rest -> find [] rest
+    | [] -> []
+  in
+  match List.find_opt (fun (s : Resolve.source) -> Syntax.path_key s.spath = path) sources with
+  | Some s -> find [] s.decls
+  | None -> []
+
+let sites text =
+  let out = ref [] in
+  match Parser.parse_program ~on_site:(fun s -> out := s :: !out) text with
+  | exception (Lexer.Error _ | Parser.Error _) -> None
+  | _ -> Some (List.rev !out)
+
+let site_column text (s : Parser.site) =
+  let offset = s.token.offset in
+  let start = if offset = 0 then 0 else
+    match String.rindex_from_opt text (offset - 1) '\n' with Some p -> p + 1 | None -> 0 in
+  offset - start
+
+let hover_contents value = Obj [ ("contents", Obj [ ("kind", Str "markdown"); ("value", Str value) ]) ]
+
+let declaration_hover text l c =
+  let at_site (s : Parser.site) =
+    s.token.line = l + 1 && s.docs <> [] &&
+    let start = site_column text s in
+    start <= c && c <= start + String.length s.label
+  in
+  match sites text with
+  | Some ss -> (
+      match List.find_opt at_site ss with
+      | Some s -> hover_contents (String.concat "\n" (List.map Format.doc_text s.docs))
+      | None -> Null)
+  | None -> Null
+
 let hover uri l c =
   let file = file_of_uri uri in
   let text = match Hashtbl.find_opt docs uri with Some t -> t | None -> "" in
   match word_at text l c with
-  | None -> Null
+  | None -> declaration_hover text l c
   | Some r -> (
       try
-        let (prog, _), modkey = load file in
+        let (prog, _), modkey, sources = load file in
         let stamp = Digest.string (String.concat "\000" (Hashtbl.fold (fun u t acc -> u :: t :: acc) docs [])) in
         let effects =
           match !effects_cache with
@@ -294,9 +332,11 @@ let hover uri l c =
         match List.assoc_opt key effects with
         | Some es ->
             let body = match es with [] -> "{}" | es -> "{" ^ String.concat "\n " es ^ "}" in
-            Obj [ ("contents", Obj [ ("kind", Str "markdown"); ("value", Str (Printf.sprintf "`%s`: every `(in out)` it can have\n```two\n%s\n```" key body)) ]) ]
-        | None -> Null
-      with _ -> Null)
+            let path = if r.path = [] then modkey else Syntax.path_key r.path in
+            let docs = match word_doc sources path r.name with [] -> "" | ps -> "\n\n" ^ String.concat "\n" ps in
+            hover_contents (Printf.sprintf "`%s`: every `(in out)` it can have\n```two\n%s\n```%s" key body docs)
+        | None -> declaration_hover text l c
+      with _ -> declaration_hover text l c)
 
 let definition uri l c =
   let file = file_of_uri uri in
@@ -319,8 +359,22 @@ let definition uri l c =
         | None -> Null
       with _ -> Null)
 
+let symbol uri name kind l start =
+  Obj [ ("name", Str name); ("kind", num kind);
+        ("location", Obj [ ("uri", Str uri); ("range", range l start l (start + String.length name)) ]) ]
+
+let symbol_kind = function '^' -> 13 | '@' -> 5 | _ -> 12
+
 let symbols uri =
   let text = match Hashtbl.find_opt docs uri with Some t -> t | None -> "" in
+  match sites text with
+  | Some ss ->
+      Arr (List.filter_map (fun (s : Parser.site) ->
+        match s.token.tok with
+        | Lexer.DOTNAME _ | Lexer.BANGNAME _ | Lexer.SETREF _ | Lexer.KIND _ ->
+            Some (symbol uri s.label (symbol_kind s.label.[0]) (s.token.line - 1) (site_column text s))
+        | _ -> None) ss)
+  | None ->
   let out = ref [] in
   Array.iteri
     (fun i l ->
@@ -329,10 +383,7 @@ let symbols uri =
         while !j < String.length l && (match l.[!j] with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true | _ -> false) do incr j done;
         if !j > 1 then
           out :=
-            Obj
-              [ ("name", Str (String.sub l 0 !j));
-                ("kind", num (match l.[0] with '^' -> 13 | '@' -> 5 | _ -> 12));
-                ("location", Obj [ ("uri", Str uri); ("range", range i 0 i !j) ]) ]
+            symbol uri (String.sub l 0 !j) (symbol_kind l.[0]) i 0
             :: !out
       end)
     (lines text);

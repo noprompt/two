@@ -16,7 +16,7 @@
    set ?'n
    get (?'n + 1)^u32 }
 
-/// keep the numbers that are 2 or more, in order
+/// "keep the numbers that are 2 or more, in order"
 .at-least-2
 {  set []
    get []
@@ -31,7 +31,7 @@
       set 2
       get ?'kept ) }
 
-/// [x xs] succeeds once for every occurrence of x in xs
+/// "[x xs] succeeds once for every occurrence of x in xs"
 .member
 {  set [?'x ?'xs]
    get ?'xs

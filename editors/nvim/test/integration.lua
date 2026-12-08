@@ -31,7 +31,7 @@ end
 print('Passed health check')
 
 local example = edit(repo .. '/examples/hello.two')
-assert(vim.bo.commentstring == '/// %s')
+assert(vim.bo.commentstring == '/// "%s"')
 assert(vim.treesitter.highlighter.active[example], 'Tree-sitter highlighter did not start')
 assert(vim.wo.foldmethod == 'expr' and vim.wo.foldexpr == 'v:lua.vim.treesitter.foldexpr()')
 vim.cmd('normal! zM')
@@ -62,7 +62,8 @@ check_captures(example, {
   variable = '?\'out',
 })
 local comments = edit(repo .. '/interp/test/comments.two')
-check_captures(comments, { comment = '/// Adds one.' })
+check_captures(comments, { comment = [=[/// "Adds one."]=] })
+check_captures(comments, { comment = [=[/// [?'unbound missing@!kind'v !each-line .f]]=] })
 assert(vim.treesitter.query.get('two', 'locals'))
 print('Passed filetype, comments, highlights, folding and example LSP attachment')
 

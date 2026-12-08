@@ -36,11 +36,11 @@ pub const Kind = union(enum) {
     word_ref: tree.Name,
     ident: []const u8,
     func: []const u8,
-    comment: []const u8,
+    slash3,
     eof,
 };
 
-pub const Token = struct { kind: Kind, ws: bool, line: usize };
+pub const Token = struct { kind: Kind, ws: bool, line: usize, offset: usize };
 
 /// Tokens and their payloads borrow from the source or the caller's arena.
 pub fn tokenize(arena: Allocator, source: []const u8, diag_allocator: Allocator, diag: *tree.Diagnostic) tree.Error![]const Token {
@@ -55,13 +55,14 @@ pub fn tokenize(arena: Allocator, source: []const u8, diag_allocator: Allocator,
                 ws = true;
             },
             else => {
+                const offset = lex.pos;
                 const kind = try lex.next();
-                try tokens.append(arena, .{ .kind = kind, .ws = ws, .line = lex.line });
+                try tokens.append(arena, .{ .kind = kind, .ws = ws, .line = lex.line, .offset = offset });
                 ws = false;
             },
         }
     }
-    try tokens.append(arena, .{ .kind = .eof, .ws = ws, .line = lex.line });
+    try tokens.append(arena, .{ .kind = .eof, .ws = ws, .line = lex.line, .offset = lex.pos });
     return tokens.items;
 }
 
@@ -71,10 +72,6 @@ fn isIdent(c: u8) bool {
 
 fn isRun(c: u8) bool {
     return isIdent(c) or std.mem.indexOfScalar(u8, "/:.!^", c) != null;
-}
-
-fn isCommentText(c: u8) bool {
-    return c != '\n';
 }
 
 fn isDigit(c: u8) bool {
@@ -95,6 +92,10 @@ const Lexer = struct {
 
     fn peek(self: *const Lexer, offset: usize) u8 {
         return if (self.pos + offset < self.source.len) self.source[self.pos + offset] else 0;
+    }
+
+    fn atSlash3(self: *const Lexer) bool {
+        return self.peek(0) == '/' and self.peek(1) == '/' and self.peek(2) == '/';
     }
 
     fn read(self: *Lexer, comptime predicate: fn (u8) bool) []const u8 {
@@ -171,7 +172,9 @@ const Lexer = struct {
     }
 
     fn run(self: *Lexer) tree.Error!Kind {
-        const text = self.read(isRun);
+        const start = self.pos;
+        while (isRun(self.peek(0)) and !self.atSlash3()) self.pos += 1;
+        const text = self.source[start..self.pos];
         if (text[0] == '/') return self.fail("paths start at the project root, so there is no leading /: {s}", .{text});
         if (self.peek(0) == '@' and std.mem.indexOfAny(u8, text, ":^!.") == null)
             return self.custom(text);
@@ -303,9 +306,9 @@ const Lexer = struct {
                 self.pos += 2;
                 return .disj;
             },
-            '/' => if (following == '/' and self.peek(2) == '/') {
+            '/' => if (self.atSlash3()) {
                 self.pos += 3;
-                return .{ .comment = trim(self.read(isCommentText)) };
+                return .slash3;
             },
             '.', '!' => if (isIdent(following)) {
                 const start = self.pos;

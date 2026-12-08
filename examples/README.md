@@ -179,6 +179,6 @@ These looked like friction at first, and turned out to be the design:
   names the parts it doesn't use (`?'before`, `?'other-people`).
 
 Everything else first listed here has since been fixed: `one` folds over a
-set once, numbers default to 64 bits, `///` comments work at every level,
+set once, numbers default to 64 bits, `/// p` takes a parsed-only operand in steps and before declarations,
 and the analyzer (`two --check`) catches the `;` precedence trap, reused
 variables and `.` where `\.` was meant.

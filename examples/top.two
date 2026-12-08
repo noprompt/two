@@ -1,6 +1,6 @@
 @max
 {  new
-   { nop "the first value is the largest so far" }
+   { /// "the first value is the largest so far" }
 
    set
    {  set [?'x ?'m]

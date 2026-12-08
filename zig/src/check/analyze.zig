@@ -276,7 +276,7 @@ const Analyzer = struct {
 
     fn control(self: *Analyzer, scope: Scope, bound: Names, c: *const Control) Error!Names {
         switch (c.*) {
-            .nop, .comment => {},
+            .comment => {},
             .die, .get => |p| {
                 if (c.* == .get) {
                     try self.kinds(scope, c, p);

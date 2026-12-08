@@ -95,6 +95,7 @@ and atom p =
   | PIn q -> "in(" ^ pat q ^ ")"
   | PLang q -> "^(" ^ pat q ^ ")"
   | PRep (q, lo, hi) -> "many(" ^ items (q :: rep_counts lo hi) ^ ")"
+  | PWord r -> name_ref "." r
   | PSym r -> name_ref ":" r
   | PVar x -> "?'" ^ x
   | PCustom (k, x) -> kind_key k ^ "'" ^ x
@@ -124,8 +125,8 @@ let rec arms_of = function
 
 let rec seq_items = function Seq (a, b) -> seq_items a @ seq_items b | c -> [ c ]
 
-let comment text = if text = "" then "///" else "/// " ^ text
-let is_comment l = let t = String.trim l in String.length t >= 3 && String.sub t 0 3 = "///"
+let comment p = "/// " ^ pat p
+let doc_text = function PStr a -> Obj.utf8_encode (Obj.str_of_array a) | p -> pat p
 
 let indent k lines = List.map (fun l -> String.make k ' ' ^ l) lines
 
@@ -135,22 +136,16 @@ let prefix p = function
 
 let rec body opening closing c =
   let op, arms = arms_of c in
-  match arms with
-  | [ a ]
-    when match List.concat_map ctl (seq_items a) with [ l ] -> not (is_comment l) | _ -> false ->
-      [ opening ^ " " ^ List.hd (List.concat_map ctl (seq_items a)) ^ " " ^ closing ]
+  let lines = List.map (fun a -> List.concat_map ctl (seq_items a)) arms in
+  match lines with
+  | [ [ l ] ] -> [ opening ^ " " ^ l ^ " " ^ closing ]
   | _ ->
-  let arm i a =
-    let lines = List.concat_map ctl (seq_items a) in
-    prefix ((if i = 0 then opening else op) ^ "  ") lines
-  in
-  close closing (List.concat (List.mapi arm arms))
+      close closing
+        (List.concat (List.mapi (fun i -> prefix ((if i = 0 then opening else op) ^ "  ")) lines))
 
-(* The closing bracket goes at the end of the last line, unless that line
-   is a comment, which would swallow it. *)
+(* The closing bracket goes at the end of the last line. *)
 and close closing lines =
   match List.rev lines with
-  | last :: _ when is_comment last -> lines @ [ closing ]
   | last :: rest -> List.rev ((last ^ " " ^ closing) :: rest)
   | [] -> [ closing ]
 
@@ -158,7 +153,6 @@ and ctl c =
   match c with
   | Get p -> [ "get " ^ pat p ]
   | Set p -> [ "set " ^ pat p ]
-  | Nop p -> [ "nop " ^ pat p ]
   | Die p -> [ "die " ^ pat p ]
   | Exe r -> [ "exe " ^ name_ref "." r ]
   | New p -> [ "new " ^ pat p ]
@@ -181,9 +175,12 @@ and decl d =
   | DWord (n, BBlock c) -> word n :: body "{" "}" c
   | DWord (n, BInline c) -> word n :: body "(" ")" c
   | DWord (_, BNative _) -> []
-  | DKind (n, a, b, c, d) ->
-      let rule r = function Some c -> r :: body "{" "}" c | None -> [] in
-      ("@" ^ n) :: block_lines [ rule "new" a; rule "set" b; rule "get" c; rule "end" d ]
+  | DKind (n, a, b, c, d, docs) ->
+      let comments r =
+        List.concat_map (fun (key, ps) -> if r = key then List.map comment ps else []) docs
+      in
+      let rule r = function Some c -> comments r @ (r :: body "{" "}" c) | None -> [] in
+      ("@" ^ n) :: block_lines [ rule "new" a; rule "set" b; rule "get" c; rule "end" d; comments "" ]
 
 (* A comment stays attached to the declaration after it. *)
 and block ds = block_lines (attach ds)
@@ -205,7 +202,12 @@ and block_lines parts =
 
 (* The reqs come first, one per line, then the declarations. *)
 let program ds =
-  let reqs = List.filter (function DReq _ -> true | _ -> false) ds in
-  let rest = List.filter (function DReq _ -> false | _ -> true) ds in
+  let rec split pending reqs rest = function
+    | [] -> (List.rev reqs, List.rev_append rest (List.rev pending))
+    | (DComment _ as d) :: tail -> split (d :: pending) reqs rest tail
+    | (DReq _ as d) :: tail -> split [] (d :: pending @ reqs) rest tail
+    | d :: tail -> split [] reqs (d :: pending @ rest) tail
+  in
+  let reqs, rest = split [] [] [] ds in
   let parts = (if reqs = [] then [] else [ List.concat_map decl reqs ]) @ attach rest in
   String.concat "\n\n" (List.map (String.concat "\n") parts) ^ "\n"

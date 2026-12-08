@@ -1,8 +1,8 @@
 req std/ascii
 req std/unicode
 
-/// The values .decode gives and .encode takes. Membership is a match, so
-/// set in(^value) checks that an object is one.
+/// "The values .decode gives and .encode takes. Membership is a match, so"
+/// "set in(^value) checks that an object is one."
 ^value {:null :true :false} . ^number . ^text . ^array . ^object
 
 ^number ^i64 . ^u64
@@ -11,14 +11,14 @@ req std/unicode
 
 ^array ^([] . many([in(^value)]))
 
-/// an object: entries whose keys are text, one value each
+/// "an object: entries whose keys are text, one value each"
 ^object ^(many({(in(^text) in(^value))}))
 
-/// an object → itself, if it is a JSON value
+/// "an object → itself, if it is a JSON value"
 .is-value
 { set in(^value) }
 
-/// a string → [json:ok v], where v is in ^value, or [json:error [line column] message]
+/// "a string → [json:ok v], where v is in ^value, or [json:error [line column] message]"
 .decode
 {  set ?'text
    get [1 1 ?'text]
@@ -33,8 +33,8 @@ req std/unicode
       |  set [?'l ?'c (char(?'ch) . ?'r)]
          get [:error [?'l ?'c] "unexpected text after the value"] ) ) }
 
-/// [line column rest] with leading whitespace skipped; JSON's whitespace is
-/// narrower than std/ascii^space, and a newline starts a new line
+/// "[line column rest] with leading whitespace skipped; JSON's whitespace is"
+/// "narrower than std/ascii^space, and a newline starts a new line"
 .ws
 {  (  set [?'l ?'c (in({" " "\t" "\r"}) . ?'r)]
       get [?'l (?'c + 1) ?'r]
@@ -42,9 +42,9 @@ req std/unicode
    |  set [?'l ?'c ("\n" . ?'r)]
       get [(?'l + 1) 1 ?'r]
       exe .ws )
-;  nop "no more whitespace" }
+;  /// "no more whitespace" }
 
-/// [line column rest] → [:ok value state] or [:error position message]
+/// "[line column rest] → [:ok value state] or [:error position message]"
 .value
 {  exe .ws
    (  (  set [?'l ?'c ("null" . ?'r)]
@@ -82,7 +82,7 @@ req std/unicode
       |  set [?'l ?'c (char(?'ch) . ?'r)]
          get [:error [?'l ?'c] "expected a value"] ) ) }
 
-/// [:ok n state] → [:ok -n state]; errors pass through
+/// "[:ok n state] → [:ok -n state]; errors pass through"
 .negate
 {  set [:ok ?'n ?'s]
    get 0
@@ -91,7 +91,7 @@ req std/unicode
 |  set [:error ?'at ?'msg]
    get [:error ?'at ?'msg] }
 
-/// a code point → the value of the digit it is; fails for anything else
+/// "a code point → the value of the digit it is; fails for anything else"
 .digit
 {  set ?'ch
    get char(?'ch)
@@ -100,7 +100,7 @@ req std/unicode
    set 48 + ?'d
    get ?'d }
 
-/// [line column rest value-so-far]
+/// "[line column rest value-so-far]"
 .number
 {  (  set [?'l ?'c (char(?'ch) . ?'r) ?'acc]
       get ?'ch
@@ -117,7 +117,7 @@ req std/unicode
 ;  (  set [?'l ?'c ?'r ?'acc]
       get [:ok ?'acc [?'l ?'c ?'r]] ) }
 
-/// [line column rest text-so-far start], just after the opening quote
+/// "[line column rest text-so-far start], just after the opening quote"
 .string
 {  (  set [?'l ?'c ("\"" . ?'r) ?'acc ?'start]
       get [:ok ?'acc [?'l (?'c + 1) ?'r]]
@@ -130,7 +130,7 @@ req std/unicode
       exe .string
    |  set [?'l ?'c (char(?'ch) . ?'r) ?'acc ?'start]
       get {char(?'ch)} \. {"\"" "\\"}
-      nop "JSON's control characters are 0-31; std/ascii^control also has DEL, which JSON allows"
+      /// "JSON's control characters are 0-31; std/ascii^control also has DEL, which JSON allows"
       get max(?'ch 32)
       set ?'ch
       get [?'l (?'c + 1) ?'r (?'acc . char(?'ch)) ?'start]
@@ -145,7 +145,7 @@ req std/unicode
    |  set [?'l ?'c "" ?'acc ?'start]
       get [:error ?'start "unterminated string"] ) }
 
-/// [line column rest start], just after [
+/// "[line column rest start], just after ["
 .array
 {  set [?'l ?'c ?'r ?'start]
    get [?'l ?'c ?'r]
@@ -175,7 +175,7 @@ req std/unicode
       ;  (  set [?'l ?'c ?'r]
             get [:error [?'l ?'c] "expected , or ]"] ) ) ) }
 
-/// [line column rest start], just after {
+/// "[line column rest start], just after {"
 .object
 {  set [?'l ?'c ?'r ?'start]
    get [?'l ?'c ?'r]
@@ -210,7 +210,7 @@ req std/unicode
       ;  (  set [?'l2 ?'c2 ?'r2]
             get [:error [?'l2 ?'c2] "expected :"] ) ) ) }
 
-/// add one key/value pair, then expect , or }
+/// "add one key/value pair, then expect , or }"
 .member
 {  set [?'res ?'k ?'acc ?'start ?'keypos]
    get ?'res
@@ -232,7 +232,7 @@ req std/unicode
                   get [:error [?'l ?'c] "expected , or }"] ) ) )
       ;  ( get [:error ?'keypos "duplicate key"] ) ) ) }
 
-/// value → text
+/// "value → text"
 .encode
 {  set :null
    get "null"
@@ -350,7 +350,7 @@ req std/unicode
    set ?'e
    get char(?'ch) . ?'e }
 
-/// a number in decimal: n = 10·q + d, solved by matching
+/// "a number in decimal: n = 10·q + d, solved by matching"
 .digits
 {  set ?'n
    get max(?'n 9)
@@ -368,7 +368,7 @@ req std/unicode
    set ?'front
    get ?'front . char(?'d + 48) }
 
-/// a string → the value it decodes to, checked against ^value
+/// "a string → the value it decodes to, checked against ^value"
 .decoded-value
 {  exe .decode
    set [:ok ?'v]

@@ -1,12 +1,16 @@
 # Editor support
 
 Both Two implementations provide an LSP server, including hover with
-inferred effects. Follow the [build and PATH instructions](../README.md)
+inferred effects and documentation. Follow the [build and PATH instructions](../README.md)
 to make either executable available as `two`. Neovim can also launch
 either executable by absolute path through the `cmd` option below.
 
 Variables use `kind'var`, for example `?'x` and `@mut'x`. A custom kind
 from a required module keeps its full path, as in `mod/a@k'v`.
+
+Write prose as `/// "text"`. The editor highlights the full operand,
+including nested patterns. Closing brackets can follow the operand
+on the same line.
 
 ## The language server
 
@@ -15,7 +19,7 @@ from a required module keeps its full path, as in `mod/a@k'v`.
 | Feature | What it does |
 |---|---|
 | Diagnostics | syntax errors, load errors (an unknown word, a missing module) and the analyzer's warnings (`two --check`), as you type |
-| Hover | on a word's name: its inferred effect, a set of `<In Out>` entries (`two --effects`) |
+| Hover | declaration documentation from preceding `/// p` controls, plus inferred effects on word names (`two --effects`) |
 | Go to definition | on a word's name, in this module or another |
 | Document symbols | the file's words, sets and kinds |
 | Formatting | the standard layout (`two --fmt`) |
@@ -27,7 +31,7 @@ has no position yet, so it is shown on the first line.
 ## Neovim
 
 The plugin in `editors/nvim` requires Neovim 0.11 or later. It detects
-`.two` files, sets up `///` comments, and uses Tree-sitter for highlighting
+`.two` files, sets up the `/// "%s"` comment template, and uses Tree-sitter for highlighting
 and folding when the parser is installed. It uses the Vim syntax file
 as a fallback. The grammar also ships locals queries. Run `require('two').setup()` to enable `two --lsp`.
 

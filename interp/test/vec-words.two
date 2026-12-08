@@ -33,13 +33,13 @@ req std/vec
 .list
 { exe std/vec.list }
 
-/// rotate a 2D point a quarter turn
+/// "rotate a 2D point a quarter turn"
 .rotate
 {  set ?'p
    get [<<0 -1> <1 0>> ?'p]
    exe std/vec.matmul }
 
-/// squared length
+/// "squared length"
 .norm2
 {  set ?'v
    get [?'v ?'v]

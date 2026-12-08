@@ -26,7 +26,7 @@ fn children(ctl: *const Control) []const *const Control {
 fn direct(ctl: *const Control) bool {
     return switch (ctl.*) {
         .get, .set => |pattern| Stream.supportsDirect(pattern, ctl.* == .set),
-        .nop, .comment => true,
+        .comment => true,
         else => false,
     };
 }
