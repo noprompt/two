@@ -53,7 +53,7 @@ export fn two_release(p: ?*anyopaque, x: u64) void {
 }
 
 export fn two_kind_of(p: ?*anyopaque, x: u64) c_int {
-    return @intFromEnum(vmOf(p).heap.tag(v(x)));
+    return @backingInt(vmOf(p).heap.tag(v(x)));
 }
 
 export fn two_int(p: ?*anyopaque, n: i64) u64 {
@@ -86,6 +86,62 @@ export fn two_vec(p: ?*anyopaque, items: ?[*]const u64, n: usize) u64 {
 
 export fn two_set(p: ?*anyopaque, items: ?[*]const u64, n: usize) u64 {
     return orNone(vmOf(p).heap.set(take(items, n)));
+}
+
+export fn two_range(p: ?*anyopaque, low: u64, high: u64, items: ?[*]const u64, n: usize) u64 {
+    const heap = &vmOf(p).heap;
+    const lo = v(low);
+    const hi = v(high);
+    const exclusions = take(items, n);
+    if (!isKind(heap, lo, .int) or !isKind(heap, hi, .int)) {
+        heap.releaseAll(exclusions);
+        heap.releaseAll(&.{ lo, hi });
+        return 0;
+    }
+    for (exclusions) |item| {
+        if (!isKind(heap, item, .int)) {
+            heap.releaseAll(exclusions);
+            heap.releaseAll(&.{ lo, hi });
+            return 0;
+        }
+    }
+    return orNone(heap.range(lo, hi, exclusions));
+}
+
+fn isKind(heap: *const Heap, x: Value, tag: value.Tag) bool {
+    return !x.isNone() and heap.tag(x) == tag;
+}
+
+const CInterval = extern struct { lo: u32, hi: u32 };
+
+export fn two_chars(p: ?*anyopaque, intervals: ?[*]const CInterval, n: usize) u64 {
+    const heap = &vmOf(p).heap;
+    const input = if (n == 0) &.{} else intervals.?[0..n];
+    const ivs = heap.gpa.alloc(value.Interval, n) catch return 0;
+    defer heap.gpa.free(ivs);
+    for (input, ivs) |i, *out| {
+        if (i.lo > 0x10ffff or i.hi > 0x10ffff) return 0;
+        out.* = .{ .lo = @intCast(i.lo), .hi = @intCast(i.hi) };
+    }
+    return orNone(heap.chars(ivs));
+}
+
+export fn two_named_set(p: ?*anyopaque, name: [*:0]const u8) u64 {
+    return orNone(vmOf(p).heap.named(std.mem.span(name)));
+}
+
+export fn two_float_set(p: ?*anyopaque, name: [*:0]const u8) u64 {
+    const fmt = value.fl.Format.find(std.mem.span(name)) orelse return 0;
+    return orNone(vmOf(p).heap.floatSet(fmt));
+}
+
+export fn two_union(p: ?*anyopaque, a: u64, b: u64) u64 {
+    const heap = &vmOf(p).heap;
+    if (!isKind(heap, v(a), .set) or !isKind(heap, v(b), .set)) {
+        heap.releaseAll(&.{ v(a), v(b) });
+        return 0;
+    }
+    return orNone(heap.unionOf(v(a), v(b)));
 }
 
 export fn two_entry(p: ?*anyopaque, key: u64, val: u64) u64 {
@@ -121,7 +177,8 @@ export fn two_get_bytes(p: ?*anyopaque, x: u64, data: *[*]const u8, len: *usize)
 }
 
 fn elements(heap: *Heap, x: Value) []const Value {
-    return switch (heap.tag(x)) {
+    if (!x.isPointer()) return &.{};
+    return switch (x.header().kind) {
         .list => heap.listItems(x),
         .vec, .set => heap.arrayItems(x),
         else => &.{},

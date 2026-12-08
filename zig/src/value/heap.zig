@@ -13,6 +13,7 @@
 const std = @import("std");
 const big = std.math.big;
 const Allocator = std.mem.Allocator;
+const fl = @import("fl.zig");
 
 const word = @import("word.zig");
 const Value = word.Value;
@@ -21,7 +22,7 @@ const Tag = word.Tag;
 pub const Error = error{ OutOfMemory, Conflict, BadUtf8 };
 
 /// The kinds of block. A view shares the buffer of another block.
-pub const Kind = enum(u8) { big_int, float, str, bytes, list, entry, vec, set, handle };
+pub const Kind = enum(u8) { big_int, float, str, bytes, list, entry, vec, set, handle, range, chars, named, union_set, language, floats, regex };
 
 /// Aligned to 8, so a pointer to it has its low three bits free (word.zig).
 pub const Header = struct {
@@ -55,6 +56,52 @@ pub const Entry = struct { h: Header, key: Value, val: Value };
 
 /// A set (sorted, without duplicates) or a vector.
 pub const Array = struct { h: Header, items: []Value };
+
+pub const Interval = struct { lo: u21, hi: u21 };
+pub const Chars = struct { h: Header, intervals: []const Interval };
+pub const Range = struct { h: Header, lo: Value, hi: Value, excluded: []const Value };
+pub const Named = struct { h: Header, name: Value };
+pub const Floats = struct { h: Header, format: fl.Format };
+pub const LanguageKind = enum { str, list };
+pub const Language = struct { h: Header, kind: LanguageKind, rx: Rx, excluded: []const Value, name: ?Value };
+
+pub const Rx = struct {
+    value: Value,
+
+    pub fn data(rx: Rx) *const Regex {
+        return block(Regex, rx.value.header());
+    }
+};
+
+pub const Regex = struct {
+    h: Header,
+    node: Node,
+
+    pub const Node = union(enum) {
+        none,
+        eps,
+        atom: Value,
+        cat: [2]Rx,
+        alt: [2]Rx,
+        rep: struct { rx: Rx, lo: Value, hi: Value },
+        in: struct { set: Value, rx: Rx },
+
+        fn children(node: Node, buf: *[3]Value) []const Value {
+            return switch (node) {
+                .none, .eps => &.{},
+                .atom => |v| take(buf, .{v}),
+                .cat, .alt => |rs| take(buf, .{ rs[0].value, rs[1].value }),
+                .rep => |r| take(buf, .{ r.rx.value, r.lo, r.hi }),
+                .in => |r| take(buf, .{ r.set, r.rx.value }),
+            };
+        }
+
+        fn take(buf: *[3]Value, values: anytype) []const Value {
+            inline for (values, 0..) |v, i| buf[i] = v;
+            return buf[0..values.len];
+        }
+    };
+};
 
 /// A kind of handle, as an extension declares it (doc/two.md §13.2).
 pub const HandleType = extern struct {
@@ -142,11 +189,39 @@ pub const Heap = struct {
                 heap.dropValue(e.val);
                 gpa.destroy(e);
             },
-            .vec, .set => {
+            .vec, .set, .union_set => {
                 const a = block(Array, h);
                 for (a.items) |x| heap.dropValue(x);
                 gpa.free(a.items);
                 gpa.destroy(a);
+            },
+            .range => {
+                const r = block(Range, h);
+                heap.dropValue(r.lo);
+                heap.dropValue(r.hi);
+                for (r.excluded) |v| heap.dropValue(v);
+                gpa.free(r.excluded);
+                gpa.destroy(r);
+            },
+            .chars => {
+                const c = block(Chars, h);
+                gpa.free(c.intervals);
+                gpa.destroy(c);
+            },
+            .named => gpa.destroy(block(Named, h)),
+            .floats => gpa.destroy(block(Floats, h)),
+            .language => {
+                const l = block(Language, h);
+                heap.dropValue(l.rx.value);
+                for (l.excluded) |v| heap.dropValue(v);
+                gpa.free(l.excluded);
+                gpa.destroy(l);
+            },
+            .regex => {
+                const r = block(Regex, h);
+                var buf: [3]Value = undefined;
+                for (r.node.children(&buf)) |v| heap.dropValue(v);
+                gpa.destroy(r);
             },
             .handle => {
                 const hd = block(Handle, h);
@@ -175,7 +250,7 @@ pub const Heap = struct {
     }
 
     /// Give back values the caller owns, on a path that fails.
-    fn releaseAll(heap: *Heap, vs: []const Value) void {
+    pub fn releaseAll(heap: *Heap, vs: []const Value) void {
         for (vs) |v| heap.dropValue(v);
         heap.drain();
     }
@@ -195,7 +270,8 @@ pub const Heap = struct {
             .list => .list,
             .entry => .entry,
             .vec => .vec,
-            .set => .set,
+            .set, .range, .chars, .named, .union_set, .language, .floats => .set,
+            .regex => unreachable,
             .handle => .handle,
         };
     }
@@ -235,7 +311,7 @@ pub const Heap = struct {
     /// A float. There is one NaN (doc/two.md §2).
     pub fn float(heap: *Heap, x: f64) Allocator.Error!Value {
         const f = try heap.new(FloatBox, .float);
-        f.x = if (std.math.isNan(x)) std.math.nan(f64) else x;
+        f.x = fl.canon(x);
         return Value.fromHeader(&f.h);
     }
 
@@ -390,6 +466,22 @@ pub const Heap = struct {
     /// conflict (doc/two.md §2), and then nothing is made.
     pub fn set(heap: *Heap, items: []const Value) Error!Value {
         const order = @import("order.zig");
+        const xs = try heap.sortedValues(items);
+        errdefer heap.gpa.free(xs);
+        errdefer heap.releaseAll(xs);
+        // Entries with one key are next to each other.
+        if (xs.len > 1) for (xs[0 .. xs.len - 1], xs[1..]) |a, b| {
+            if (heap.tag(a) == .entry and heap.tag(b) == .entry and
+                order.compare(heap, heap.entryKey(a), heap.entryKey(b)) == .eq)
+                return error.Conflict;
+        };
+        const a = try heap.new(Array, .set);
+        a.items = xs;
+        return Value.fromHeader(&a.h);
+    }
+
+    fn sortedValues(heap: *Heap, items: []const Value) Error![]Value {
+        const order = @import("order.zig");
         const xs = heap.gpa.dupe(Value, items) catch |e| {
             heap.releaseAll(items);
             return e;
@@ -399,10 +491,9 @@ pub const Heap = struct {
                 return order.compare(hp, a, b) == .lt;
             }
         }.lt);
-        // drop duplicates, which are next to each other once sorted
         var n: usize = 0;
         for (xs) |x| {
-            if (n > 0 and order.compare(heap, xs[n - 1], x) == .eq) {
+            if (n > 0 and order.equal(heap, xs[n - 1], x)) {
                 heap.dropValue(x);
             } else {
                 xs[n] = x;
@@ -410,27 +501,95 @@ pub const Heap = struct {
             }
         }
         heap.drain();
-        // entries with one key are next to each other too
-        var i: usize = 1;
-        while (i < n) : (i += 1) {
-            const a = xs[i - 1];
-            const b = xs[i];
-            if (heap.tag(a) == .entry and heap.tag(b) == .entry and
-                order.compare(heap, heap.entryKey(a), heap.entryKey(b)) == .eq)
-            {
-                heap.releaseAll(xs[0..n]);
-                heap.gpa.free(xs);
-                return error.Conflict;
-            }
-        }
-        const kept = heap.gpa.realloc(xs, n) catch xs[0..n];
-        const a = heap.new(Array, .set) catch |e| {
-            heap.releaseAll(kept);
-            heap.gpa.free(kept);
-            return e;
+        return heap.gpa.realloc(xs, n) catch |err| {
+            heap.releaseAll(xs[0..n]);
+            heap.gpa.free(xs);
+            return err;
         };
-        a.items = kept;
-        return Value.fromHeader(&a.h);
+    }
+
+    // ---- described sets ----
+
+    pub const range = @import("sets.zig").range;
+    pub const chars = @import("sets.zig").chars;
+    pub const unionOf = @import("sets.zig").unionOf;
+    pub const floatSet = @import("sets.zig").floatSet;
+    pub const builtinChars = @import("sets.zig").builtinChars;
+
+    pub fn storeRange(heap: *Heap, lo: Value, hi: Value, excluded: []const Value) Error!Value {
+        errdefer heap.releaseAll(excluded);
+        errdefer heap.releaseAll(&.{ lo, hi });
+        const owned = try heap.gpa.dupe(Value, excluded);
+        errdefer heap.gpa.free(owned);
+        const r = try heap.new(Range, .range);
+        r.* = .{ .h = r.h, .lo = lo, .hi = hi, .excluded = owned };
+        return Value.fromHeader(&r.h);
+    }
+
+    pub fn rangeView(_: *const Heap, v: Value) *const Range {
+        return block(Range, v.header());
+    }
+
+    pub fn storeChars(heap: *Heap, intervals: []const Interval) Error!Value {
+        const owned = try heap.gpa.dupe(Interval, intervals);
+        errdefer heap.gpa.free(owned);
+        const c = try heap.new(Chars, .chars);
+        c.intervals = owned;
+        return Value.fromHeader(&c.h);
+    }
+
+    pub fn charIntervals(_: *const Heap, v: Value) []const Interval {
+        return block(Chars, v.header()).intervals;
+    }
+
+    pub fn named(heap: *Heap, name: []const u8) Error!Value {
+        const id = try heap.sym(name);
+        const n = try heap.new(Named, .named);
+        n.name = id;
+        return Value.fromHeader(&n.h);
+    }
+
+    pub fn namedName(heap: *const Heap, v: Value) []const u8 {
+        return heap.symName(block(Named, v.header()).name);
+    }
+
+    pub fn unionParts(heap: *Heap, parts: []const Value) Error!Value {
+        return heap.array(.union_set, parts);
+    }
+
+    pub fn storeFloats(heap: *Heap, format: fl.Format) Error!Value {
+        const f = try heap.new(Floats, .floats);
+        f.format = format;
+        return Value.fromHeader(&f.h);
+    }
+
+    pub fn floatFormat(_: *const Heap, v: Value) fl.Format {
+        return block(Floats, v.header()).format;
+    }
+
+    pub fn regex(heap: *Heap, node: Regex.Node) Error!Rx {
+        const r = heap.new(Regex, .regex) catch |err| {
+            var buf: [3]Value = undefined;
+            heap.releaseAll(node.children(&buf));
+            return err;
+        };
+        r.node = node;
+        return .{ .value = Value.fromHeader(&r.h) };
+    }
+
+    pub fn language(heap: *Heap, kind: LanguageKind, rx: Rx, excluded: []const Value, name: ?[]const u8) Error!Value {
+        errdefer heap.release(rx.value);
+        const owned = try heap.sortedValues(excluded);
+        errdefer heap.gpa.free(owned);
+        errdefer heap.releaseAll(owned);
+        const id = if (name) |n| try heap.sym(n) else null;
+        const l = try heap.new(Language, .language);
+        l.* = .{ .h = l.h, .kind = kind, .rx = rx, .excluded = owned, .name = id };
+        return Value.fromHeader(&l.h);
+    }
+
+    pub fn languageView(_: *const Heap, v: Value) *const Language {
+        return block(Language, v.header());
     }
 
     // ---- handles ----
@@ -518,6 +677,7 @@ fn countRelease(data: ?*anyopaque) callconv(.c) void {
 test "a handle is released once, when its last reference goes" {
     var heap = Heap.init(testing.allocator);
     defer heap.deinit();
+    defer testing.expectEqual(@as(usize, 0), heap.live) catch @panic("leaked value");
     const ty = HandleType{ .name = "test", .release = countRelease };
     const other = HandleType{ .name = "other", .release = null };
     released = 0;
@@ -535,6 +695,7 @@ test "a handle is released once, when its last reference goes" {
 test "symbols are interned" {
     var heap = Heap.init(testing.allocator);
     defer heap.deinit();
+    defer testing.expectEqual(@as(usize, 0), heap.live) catch @panic("leaked value");
     const a = try heap.sym("std/io:ok");
     const b = try heap.sym("std/io:ok");
     try testing.expectEqual(a.bits, b.bits);
@@ -562,5 +723,6 @@ test "a set is sorted and has each element once; one key with two values is a co
 test "a string must be UTF-8" {
     var heap = Heap.init(testing.allocator);
     defer heap.deinit();
+    defer testing.expectEqual(@as(usize, 0), heap.live) catch @panic("leaked value");
     try testing.expectError(error.BadUtf8, heap.strUtf8("\xff"));
 }

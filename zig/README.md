@@ -21,8 +21,8 @@ A layer uses only the layers above it here; nothing reaches back up.
 
 | Layer | What | Port of | Status |
 |---|---|---|---|
-| `value` | objects, reference counting, canonical order, printing | `obj.ml`, `fl.ml` (part) | started |
-| `ext` | the C interface (`include/two.h`): its types and value functions | new | started |
+| `value` | objects, reference counting, canonical order, printing | `obj.ml`, `fl.ml` | value kinds, exact arithmetic, order and printing implemented |
+| `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | |

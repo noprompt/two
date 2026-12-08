@@ -32,6 +32,35 @@ int main(void) {
     CHECK(two_set(vm, bad, 2) == TWO_NONE);
     CHECK(two_str(vm, "\xff", 1) == TWO_NONE);
 
+    /* Described sets have kind TWO_SET and no listed elements. */
+    two_value large = two_range(vm, two_int(vm, INT64_MIN), two_int(vm, INT64_MAX), NULL, 0);
+    CHECK(large != TWO_NONE && two_kind_of(vm, large) == TWO_SET);
+    CHECK(two_len(vm, large) == 0 && two_at(vm, large, 0) == TWO_NONE);
+    n = two_format(vm, large, buf, sizeof buf);
+    CHECK(n == sizeof "^i64" - 1 && memcmp(buf, "^i64", n) == 0);
+    two_release(vm, large);
+
+    const two_interval digit_interval = {'0', '9'};
+    two_value digits = two_chars(vm, &digit_interval, 1);
+    n = two_format(vm, digits, buf, sizeof buf);
+    CHECK(n == sizeof "std/ascii^digit" - 1 && memcmp(buf, "std/ascii^digit", n) == 0);
+    CHECK(two_len(vm, digits) == 10);
+    two_release(vm, digits);
+
+    two_value format = two_float_set(vm, "f16");
+    n = two_format(vm, format, buf, sizeof buf);
+    CHECK(n == sizeof "^f16" - 1 && memcmp(buf, "^f16", n) == 0);
+    two_value named = two_named_set(vm, "gl/key^code");
+    CHECK(named != TWO_NONE && two_kind_of(vm, named) == TWO_SET);
+    two_value described = two_union(vm, named, format);
+    CHECK(described != TWO_NONE && two_kind_of(vm, described) == TWO_SET);
+    CHECK(two_at(vm, described, 0) == TWO_NONE);
+    two_release(vm, described);
+
+    two_value invalid_bound = two_float(vm, 1.0);
+    CHECK(two_range(vm, invalid_bound, two_int(vm, INT64_MAX), NULL, 0) == TWO_NONE);
+    CHECK(two_union(vm, two_float_set(vm, "f64"), two_float(vm, 1.0)) == TWO_NONE);
+
     /* a handle is released once, when its last reference goes */
     two_value h = two_handle(vm, &window, &failures);
     CHECK(two_handle_data(vm, h, &window) == &failures);

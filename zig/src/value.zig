@@ -11,9 +11,18 @@ pub const equal = @import("value/order.zig").equal;
 pub const write = @import("value/print.zig").write;
 pub const toOwned = @import("value/print.zig").toOwned;
 
+pub const integer = @import("value/integer.zig");
+pub const fl = @import("value/fl.zig");
+pub const sets = @import("value/sets.zig");
+pub const Interval = @import("value/heap.zig").Interval;
+pub const Rx = @import("value/heap.zig").Rx;
+pub const RegexNode = @import("value/heap.zig").Regex.Node;
+pub const LanguageKind = @import("value/heap.zig").LanguageKind;
+
 test {
     _ = @import("value/word.zig");
     _ = @import("value/heap.zig");
     _ = @import("value/order.zig");
     _ = @import("value/print.zig");
+    _ = @import("value/tests.zig");
 }

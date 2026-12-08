@@ -70,11 +70,24 @@ two_value two_vec(two_vm *vm, const two_value *items, size_t n);   /* takes the 
 two_value two_entry(two_vm *vm, two_value key, two_value val);     /* takes both */
 two_value two_set(two_vm *vm, const two_value *items, size_t n);   /* takes the items; TWO_NONE on a conflict */
 
+/* Described sets still have kind TWO_SET. Small ranges and character sets
+ * are normalized to listed sets. The range takes both bounds and all exclusions. */
+typedef struct two_interval {
+    uint32_t lo;
+    uint32_t hi;
+} two_interval;
+
+two_value two_range(two_vm *vm, two_value lo, two_value hi, const two_value *excluded, size_t n);
+two_value two_chars(two_vm *vm, const two_interval *intervals, size_t n);
+two_value two_named_set(two_vm *vm, const char *full_name);         /* "gl/key^code" */
+two_value two_float_set(two_vm *vm, const char *format);            /* "f16", etc. */
+two_value two_union(two_vm *vm, two_value a, two_value b);          /* takes both sets */
+
 /* accessors: 1 and the result if v is of that kind, 0 otherwise */
 int two_get_int64(two_vm *vm, two_value v, int64_t *out);
 int two_get_float(two_vm *vm, two_value v, double *out);
 int two_get_bytes(two_vm *vm, two_value v, const uint8_t **data, size_t *len);
-size_t two_len(two_vm *vm, two_value v);                 /* elements of a list, vector or set */
+size_t two_len(two_vm *vm, two_value v);                 /* elements of a list, vector or listed set */
 two_value two_at(two_vm *vm, two_value v, size_t i);     /* borrowed */
 two_value two_key(two_vm *vm, two_value entry);          /* borrowed */
 two_value two_val(two_vm *vm, two_value entry);          /* borrowed */
