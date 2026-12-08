@@ -104,7 +104,7 @@ type ctx = {
   where : string;
   open_scope : bool;
   stack : string list;
-  effect : bool;  (* in an effect word, outside one/any/all: a step must have one answer *)
+  in_effect : bool;  (* in an effect word, outside one/any/all: a step must have one answer *)
 }
 
 (* Can matching p give several answers, given the bound variables? A
@@ -206,7 +206,7 @@ let rec ctl ctx bound c =
   | Set p ->
       kinds ctx c p;
       pick_union ctx c p;
-      if ctx.effect && several bound p then
+      if ctx.in_effect && several bound p then
         warn ctx c
           "this set can match in several ways inside an effect word, which stops the program when it does: choose with one ( … ) or all ( … )";
       let b = binds p in
@@ -244,7 +244,7 @@ let rec ctl ctx bound c =
   | Alt _ ->
       let results = List.map (ctl ctx bound) (arms c) in
       List.fold_left S.inter (List.hd results) (List.tl results)
-  | Any a | One a | All a -> ctl { ctx with effect = false } bound a
+  | Any a | One a | All a -> ctl { ctx with in_effect = false } bound a
   | Job a ->
       (* a job has its own copy of the variables: what it binds stays there *)
       ignore (ctl ctx bound a);
@@ -281,7 +281,7 @@ let program (prog : Resolve.program) =
   found := [];
   SMap.iter
     (fun k b ->
-      let ctx = { prog; where = k; open_scope = false; stack = [ k ]; effect = Resolve.is_effect (word_name k) } in
+      let ctx = { prog; where = k; open_scope = false; stack = [ k ]; in_effect = Resolve.is_effect (word_name k) } in
       match b with
       | BBlock c -> ignore (ctl ctx S.empty c)
       | BInline c ->
@@ -303,7 +303,7 @@ let program (prog : Resolve.program) =
     (fun k (r : Resolve.kind) ->
       List.iter
         (fun (name, c) ->
-          ignore (ctl { prog; where = k ^ " " ^ name; open_scope = false; stack = []; effect = false } S.empty c))
+          ignore (ctl { prog; where = k ^ " " ^ name; open_scope = false; stack = []; in_effect = false } S.empty c))
         (List.filter_map (fun (n, c) -> Option.map (fun c -> (n, c)) c)
            [ ("new", r.knew); ("set", r.kset); ("get", r.kget); ("end", r.kend) ]))
     prog.kinds;
