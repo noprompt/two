@@ -8,27 +8,52 @@ answers, never changes them).
 Read first:
 
 - `doc/roadmap.md`: the state of each part, the settled design decisions,
-  the plan for the Zig runtime, and what is open.
+  the completed Zig port, and the next steps.
 - `doc/two.md`: the spec. Sections are cited as §n throughout the code.
 
 ## Layout
 
-- `interp/`: the OCaml reference implementation (interpreter, compiler
-  `twoc`, language server `two --lsp`). `interp/README.md` lists every
-  source file.
-- `zig/`: the Zig runtime in progress (`zig/README.md`).
-- `examples/`, `editors/`, `doc/patterns.md` (generated).
+- `interp/` contains the OCaml oracle, its compiler and language server,
+  and the shared suite. See `interp/README.md` for the source map.
+- `zig/` contains the Zig runtime, compiler, language server, C ABI
+  (`include/two.h`), and differential tests. See `zig/README.md`.
+- `ext/window/` contains the SDL3 extension and its smoke test.
+- `editors/` contains the Neovim plugin, Tree-sitter grammar, and
+  Vim and Emacs support.
+- `examples/` contains programs and the source examples for the generated
+  `doc/patterns.md`.
 
 ## Commands
 
-```bash
-cd interp && dune build && ./test/run.sh   # all checks must pass
-cd zig && zig build test                   # Zig 0.17.1
-python3 doc/make_patterns.py               # regenerate doc/patterns.md after changing the pattern examples
+From the checkout root, build both runtimes before running the checks.
+
+```sh
+(cd interp && dune build)
+(cd zig && zig build && zig build test)  # Zig 0.17.1
+interp/test/run.sh --no-build
+TWO="$PWD/zig/zig-out/bin/two" interp/test/run.sh --no-build
+
+for test in fmt load eval edge check compile; do
+  "zig/test/$test.sh" --no-build || break
+done
+zig/test/ext.sh
+zig/test/lsp.py
+
+make -C ext/window check
+(cd editors/tree-sitter-two && tree-sitter test)
+editors/tree-sitter-two/test/parse-corpus.sh
+editors/nvim/test/run.sh
+
+python3 doc/make_patterns.py --check
 ```
 
-`two --fmt FILE` is the standard layout; the test suite fails on an
-example or test file that is not formatted.
+The shared suite needs localhost TCP access. The window check needs SDL3
+and uses its dummy video driver. The Neovim tests use `two` on PATH when
+available. See `editors/README.md` for setup.
+
+Run `python3 doc/make_patterns.py` to regenerate the guide after changing
+pattern examples. `two --fmt FILE` prints the standard layout. The shared
+suite checks the layout of examples and fixtures.
 
 ## Working rules
 

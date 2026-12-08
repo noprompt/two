@@ -1,74 +1,48 @@
 # Two
 
-Two is a concatenative, pattern-matching language in which every pattern
-runs both ways and search is exhaustive, reproducible and unbiased.
+Two is an experimental concatenative pattern-matching language. Given a
+pattern, `get` builds an object and `set` finds every way the pattern
+could have built it. Search includes duplicate answers. A seed determines the order of answers. Effect words act on the world, and jobs communicate through
+mailboxes.
 
-- **Two verbs.** `get p` builds an object from a pattern; `set p` finds
-  every way that pattern could have built the current object. Each way is
-  an answer.
-- **Unbiased search.** A seed decides the order answers come in, never
-  which ones exist.
-- **Everything is finite or testable.** Numbers have widths, floats are
-  finite sets of values, and infinite sets can be tested but not listed.
-- **No functions, booleans or exceptions.** Success and failure are the
-  truth values, expected problems are data, and `die` is the only hard
-  stop.
-- **Effects are marked.** Pure words explore; `!` words act on the world.
-- **Jobs share nothing.** `job ( … )` runs an effect word alongside the
-  others; jobs talk through mailboxes, and the seed picks whose turn it is.
+## Build and test
 
-```
-/// the coins there are
-^coin {1 5 10 25}
+Run these commands from the checkout root. The **OCaml implementation**
+is the reference and requires OCaml 4.14 or later, Dune 3, and Zarith.
 
-/// an amount → [a b c], three coins that add up to it
-.three-coins
-{  set ?/a + ?/b + ?/c
-   get [?/a ?/b ?/c]
-   set [in(^coin) in(^coin) in(^coin)] }
+```sh
+(cd interp && dune build)
+interp/test/run.sh --no-build
 ```
 
-`set ?/a + ?/b + ?/c` runs addition backwards: every way to split the
-amount into three numbers is an answer, and the last line keeps the splits
-made of coins. The whole program is `examples/change.two`.
+The **Zig implementation** requires Zig 0.17.1. It runs whole programs
+and provides the formatter, analyzer, effect inference, language server,
+compiler, and native extension loader. Both implementations pass the
+shared suite. The pattern-guide freshness check still uses OCaml.
 
-The same idea reads and writes binary data with one pattern:
-
-```
-set b"DATA" . u16le(?/count) . u32le(?/offset) . ?/rest
-```
-
-## Where things are
-
-| Path | What |
-|---|---|
-| `doc/two.md` | the language: objects, patterns, matching, control, effects, the standard modules, and what is still open |
-| `doc/roadmap.md` | where each part stands, the settled design decisions, the plan for the Zig runtime, and what is open |
-| `doc/patterns.md` | every pattern by example, with answers produced by the interpreter |
-| `editors/` | syntax files for Vim, Neovim and Emacs, and how to use the language server (`two --lsp`) |
-| `interp/` | the reference interpreter and the compiler (`twoc`), in OCaml, with their tests (`interp/README.md`) |
-| `zig/` | the Zig runtime in progress: objects, memory and the C interface for extensions (`zig/README.md`) |
-| `examples/` | programs: a JSON codec, a JSON-RPC server, command-line tools, a TCP echo server, small searches (`examples/README.md`) |
-
-## Trying it
-
-Needs OCaml (4.14 or later), dune and Zarith.
-
-```bash
-cd interp && dune build
+```sh
+(cd zig && zig build && zig build test)
+TWO="$PWD/zig/zig-out/bin/two" interp/test/run.sh --no-build
 ```
 
-```bash
-./_build/default/bin/main.exe ../examples/change.two --main !main -- 31
+The shared suite uses Python 3, localhost TCP, and the OCaml build above.
+
+## Put Two on PATH
+
+From the checkout root, choose one executable and use a directory on your
+`PATH`. These commands use `~/.local/bin`. If a `two` link already
+exists there, update it to point to your chosen binary.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/zig/zig-out/bin/two" "$HOME/.local/bin/two"  # Zig
+# Or use the OCaml reference:
+# ln -s "$PWD/interp/_build/default/bin/main.exe" "$HOME/.local/bin/two"
+export PATH="$HOME/.local/bin:$PATH"
+two examples/change.two --main '!main' -- 31
 ```
 
-```bash
-./test/run.sh
-```
-
-For the Zig runtime and native extensions, see [zig/README.md](zig/README.md).
-The [SDL3 window example](ext/window/README.md) shows how to build and
-load an extension.
-
-Two is experimental: the design is still moving, and the interpreter
-favours being right over being fast.
+[Language spec](doc/two.md) · [Pattern guide](doc/patterns.md) ·
+[Examples](examples/README.md) · [Roadmap](doc/roadmap.md) ·
+[OCaml reference](interp/README.md) · [Zig runtime](zig/README.md) ·
+[Editor setup](editors/README.md) · [SDL3 extension](ext/window/README.md)

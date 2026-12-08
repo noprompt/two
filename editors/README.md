@@ -1,17 +1,9 @@
 # Editor support
 
-Two parts: files that teach an editor the syntax, and a language server
-built into the interpreter (`two --lsp`) that any editor with LSP support
-can use. Build from the checkout root and put `two` on your `PATH`.
-
-```bash
-(cd zig && zig build)
-ln -s "$PWD/zig/zig-out/bin/two" ~/.local/bin/two
-```
-
-For hover with inferred effects, build the OCaml runtime with
-`(cd interp && dune build)` and use `interp/_build/default/bin/main.exe`
-as `two`. Hover in the Zig runtime is pending effect inference.
+Both Two implementations provide an LSP server, including hover with
+inferred effects. Follow the [build and PATH instructions](../README.md)
+to make either executable available as `two`. Neovim can also launch
+either executable by absolute path through the `cmd` option below.
 
 ## The language server
 
@@ -20,7 +12,7 @@ as `two`. Hover in the Zig runtime is pending effect inference.
 | Feature | What it does |
 |---|---|
 | Diagnostics | syntax errors, load errors (an unknown word, a missing module) and the analyzer's warnings (`two --check`), as you type |
-| Hover | on a word's name: its inferred effect, every `(in out)` it can have (`two --effects`) |
+| Hover | on a word's name: its inferred effect, a set of `<In Out>` entries (`two --effects`) |
 | Go to definition | on a word's name, in this module or another |
 | Document symbols | the file's words, sets and kinds |
 | Formatting | the standard layout (`two --fmt`) |
@@ -34,7 +26,7 @@ has no position yet, so it is shown on the first line.
 The plugin in `editors/nvim` requires Neovim 0.11 or later. It detects
 `.two` files, sets up `///` comments, and uses Tree-sitter for highlighting
 and folding when the parser is installed. It uses the Vim syntax file
-as a fallback. Run `require('two').setup()` to enable `two --lsp`.
+as a fallback. The grammar also ships locals queries. Run `require('two').setup()` to enable `two --lsp`.
 
 ### Install the plugin
 
@@ -81,8 +73,8 @@ With a recent Tree-sitter CLI and host compiler, you can also run
 `tree-sitter build editors/tree-sitter-two -o "$site/parser/two.so"`.
 Restart Neovim after installation. The plugin looks for
 `parser/two.so` on the runtime path. Use `parser_path` to point to a
-parser library elsewhere. Generation is only needed after editing
-`grammar.js`; run `tree-sitter generate --abi 15` from
+parser library elsewhere. After editing `grammar.js`, regenerate the
+parser with `tree-sitter generate --abi 15` from
 `editors/tree-sitter-two` with the Tree-sitter CLI and Node.
 
 ### Language server and options
@@ -99,7 +91,8 @@ require("two").setup({
 })
 ```
 
-Use `:TwoFormat` to format the current buffer through the attached server.
+Replace `"two"` in `cmd` with the absolute path to either built binary
+if it is outside your editor’s PATH. Use `:TwoFormat` to format the current buffer through the attached server.
 Set `format_on_save = true` to format synchronously before writing. Set
 `folds = false` to keep your own fold settings.
 
@@ -124,11 +117,13 @@ editors/tree-sitter-two/test/parse-corpus.sh
 editors/nvim/test/run.sh
 ```
 
-The corpus checker uses `two --fmt` to identify reference syntax
-rejections and requires every other example and interpreter fixture to
-parse without errors or missing nodes. The headless tests use `two` on PATH when available, with the local
-OCaml executable as the fallback. They compile the parser into a temporary
-runtime.
+The corpus checker uses the checkout’s OCaml formatter to identify
+reference syntax rejections and checks that the accepted files parse
+without errors or missing nodes. The Neovim tests use `two` on PATH
+with the local OCaml executable as a fallback. They use the OCaml build
+directory for scratch space and compile the parser into a temporary
+runtime. To test the other server, select its executable on PATH and
+rerun `editors/nvim/test/run.sh`.
 
 ## Vim
 

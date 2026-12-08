@@ -1,30 +1,45 @@
 # Two in Zig
 
-The runtime Two is moving to, so that it can be extended in C (graphics
-APIs, native libraries) and embedded. The OCaml implementation in
-`../interp` is the reference until this one catches up: the same test
-suite is meant to run against both.
+The Zig implementation runs Two programs, provides the language tools
+and compiler, and exposes a C ABI for extensions and embedding. It
+passes the shared suite against the OCaml reference.
 
-Needs Zig 0.17.1 (`build.zig.zon`).
+Needs Zig 0.17.1 (`build.zig.zon`). From `zig/`:
 
-```bash
-zig build            # zig-out/bin/two
-zig build test       # unit tests, C ABI test, and Linux shared-library tests
-zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
-./test/fmt.sh         # build both runtimes and compare their formatters
-./test/load.sh        # compare load diagnostics with OCaml
-./test/eval.sh        # compare pure answers with OCaml, including duplicates
-./test/compile.sh     # build the corpus and replay the same pure runs
-./test/check.sh       # compare analyzer warnings, inferred effects, and exit status with OCaml
-./test/lsp.py         # compare LSP requests, including hover, with OCaml (build both runtimes first)
-./test/edge.sh        # compare cut-off searches, wide arithmetic, and float edges
+```sh
+zig build        # zig-out/bin/two
+zig build test   # unit and C ABI tests, plus shared-library tests on Linux
+zig build lib    # zig-out/lib/libtwo.a and zig-out/include/two.h
 ```
+
+| Script in `zig/test/` | Check |
+|---|---|
+| `fmt.sh` | Compare formatter output, diagnostics, and exit status. |
+| `load.sh` | Compare project loading and diagnostics. |
+| `eval.sh` | Compare pure answer multisets with OCaml, including duplicates. |
+| `edge.sh` | Compare cut-off searches, wide arithmetic, and float behavior. |
+| `check.sh` | Compare analyzer warnings, inferred effects, and exit status. |
+| `compile.sh` | Build standalone programs and replay pure runs against OCaml. |
+| `ext.sh` | Exercise Linux shared-library loading, cleanup, and startup failures. |
+| `lsp.py` | Compare editor requests against OCaml, including effect hover. Build both executables first. |
+
+Run the scripts from `zig/` or by path from the checkout root. The shell
+comparisons accept `--no-build` to use existing binaries, except
+`ext.sh`, which builds its own test libraries by default. The
+shared harness also checks answer coverage. Build the OCaml reference
+first for guide freshness, then run the harness from `zig/`:
+
+```sh
+TWO="$PWD/zig-out/bin/two" ../interp/test/run.sh --no-build
+```
+
+The networking checks require localhost TCP access.
 
 ## Layers
 
 Each layer is a file in `src/` (its facade, with a comment saying what it
 is for) and, once it has more than one file, a directory of the same name.
-A layer uses only the layers above it here; nothing reaches back up.
+The order follows `src/two.zig`. Each layer depends on earlier layers.
 
 | Layer | What | Port of | Status |
 |---|---|---|---|
@@ -35,15 +50,14 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, bounded shuffling and lazy nested search, committed effect controls, and cooperative jobs implemented |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer, project-wide effect inference, and answer coverage implemented and checked against OCaml |
-| `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
+| `lib` | standard-library native modules | `builtins.ml` | C and Zig implementations registered through `two.h` |
 | `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, effect hover, definitions, symbols, and formatting checked against OCaml |
 | `compile` | pure words to native Zig | `compile.ml`, `rt.ml` | cardinality reports, direct straight-line functions, lazy streams, and standalone executables with evaluator fallback |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
 libraries alive through VM teardown. Run `zig-out/bin/two --fmt FILE` to
 format a file. The formatter comparison checks stdout, stderr and exit
-status on the shared corpus and on additional inputs. Pass `--no-build`
-to the comparison scripts to use existing binaries.
+status on the shared corpus and on additional inputs.
 
 Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
 `--root DIR --main mod/a.word` to load from the entry module. Use
@@ -54,15 +68,11 @@ own output. Arguments after `--` are available through `std/os!args`.
 
 Run `zig-out/bin/two --check FILE…` to report analyzer warnings.
 `zig-out/bin/two --effects FILE…` prints inferred input/output patterns.
-Add `--cover RUNS` to check answers from a file of word and input pairs.
+Add `--cover RUNS` to check that each answer falls within its inferred
+effect. Each line is a qualified word name followed by an input pattern.
 Run `zig-out/bin/two --lsp` to start the editor server. Pass `--ext LIBRARY`
 before `--lsp` to make an extension’s words and sets available to the
 server. See [editor support](../editors/README.md) for installation.
-
-The shared harness accepts
-`TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
-directory. Pattern-guide freshness uses OCaml. The remaining checks use the
-selected runtime. The networking checks require localhost TCP access.
 
 ## Compiling a program
 
@@ -72,14 +82,16 @@ From this directory:
 zig build
 ./zig-out/bin/two --compile-report ../examples/json.two
 ./zig-out/bin/two --compile ../examples/json.two --main .decode
-./twoc -o json ../examples/json.two --main .decode
-./json --input '"[1, 2, null]"'
+./twoc -o /tmp/two-json ../examples/json.two --main .decode
+/tmp/two-json --input '"[1, 2, null]"'
 ```
 
-`twoc -o EXE FILE… [--main MODULE.WORD] [--root DIR]` links the
+`twoc -o EXE FILE… [--main MODULE.WORD] [--root DIR] [--ext LIBRARY]` links the
 generated Zig with the runtime and embeds all loaded source modules.
-The executable takes the usual run options without source files. With
-multiple files, an unqualified `--main .word` refers to the first module.
+`twoc` uses the local Zig binary by default. If `TWO` is set, it must
+point to a Zig Two executable. The generated executable takes the usual
+run options with the source files embedded. With multiple files, an
+unqualified `--main .word` refers to the first module.
 If no default entry was specified when building, give `--main` at run
 time. For a project that requires a shared extension, pass its
 `--ext LIBRARY` both to `twoc` for name resolution and to the standalone
@@ -114,7 +126,7 @@ straight-line evaluation encounters a suspension.
 
 ## Values and memory
 
-`doc/two.md` §12 is the design. In short:
+[The spec](../doc/two.md) §12 describes the memory model. In short:
 
 - A value is one word: small integers (63 bits), symbols and job handles
   live in the word; everything else is a pointer to a block with a
@@ -134,20 +146,39 @@ their tests hold strings taken from it.
 
 ## Extensions
 
-`doc/two.md` §13 is the design and `include/two.h` the interface.
+[The spec](../doc/two.md) §13 describes extensions and
+[`include/two.h`](include/two.h) defines the ABI.
 Build a shared library exporting `two_extension_init` with the signature
-in `two.h`. Check the ABI version before registering modules with
-`two_register_module`. Keep module paths, word descriptors and handle
+in `two.h`. Compare the ABI argument with `TWO_ABI_VERSION` before
+registering modules with `two_register_module`. Keep module paths, word descriptors and handle
 types valid for their runtime lifetimes, typically in static storage.
 Use `.name` for pure words and `!name` for effects. A registered word
 borrows its input and hands ownership of each answer to `two_answer`.
-Use `two_registry_vm` to construct sets during registration.
+Use `two_registry_vm` to get the VM for constructing sets, then call
+`two_register_set` after registering the module. An effect
+word can wait on a file descriptor or timer by returning without an
+answer after requesting a wait. The scheduler then calls it again with
+the same input. Keep Two value access on the runtime thread.
 
-On Linux, compile with `cc -shared -fPIC -Izig/include -o myext.so myext.c`
-from the repository root. The runtime provides the `two.h` symbols at
-load time. Start it with `zig/zig-out/bin/two --ext ./myext.so app.two
---main '!main'`. In `app.two`, use `req` with the module path and call
-its words by full name. Repeat `--ext` for additional libraries.
+On Linux, try the C test extension from the checkout root. The
+executable provides the `two.h` symbols at load time. The Two
+program requires the registered module and calls its word by full name.
+
+```sh
+scratch=$(mktemp -d)
+cc -shared -fPIC -Izig/include -o "$scratch/native.so" zig/test/ext/native.c
+cat > "$scratch/app.two" <<'TWO'
+req test/native
+
+.main
+{ exe test/native.echo }
+TWO
+zig/zig-out/bin/two --ext "$scratch/native.so" "$scratch/app.two" \
+    --main .main --input '[1 "ok"]'
+```
+
+Repeat `--ext` to load multiple libraries in command-line order.
+Relative library paths are resolved from the working directory.
 
 `test/c/abi_test.c` checks the C interface through static linking.
 `test/ext.sh` runs shared-library tests, including handle cleanup and
