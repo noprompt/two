@@ -57,6 +57,7 @@ pub const Program = struct {
     kinds: Table(Kind) = .empty,
     sets: Table(Set) = .empty,
     builtin_sets: Table(void) = .empty,
+    image_storage: ?syntax.Storage = null,
     entry: ?Name = null,
     input: ?syntax.ParsedPattern = null,
 
@@ -67,6 +68,7 @@ pub const Program = struct {
     pub fn deinit(self: *Program) void {
         for (self.sources.items) |*source| source.document.deinit();
         if (self.input) |*input| input.deinit();
+        if (self.image_storage) |*storage| storage.deinit();
         self.arena.deinit();
         self.* = undefined;
     }
@@ -77,6 +79,24 @@ pub const Program = struct {
         errdefer owned.deinit();
         const copy = try self.arena.allocator().dupe(u8, path);
         try self.sources.append(self.arena.allocator(), .{ .path = copy, .document = owned });
+    }
+
+    pub fn imageNode(self: *Program, comptime T: type, item: T) Allocator.Error!*const T {
+        const node = try self.arena.allocator().create(T);
+        node.* = item;
+        return node;
+    }
+
+    pub fn imageSlice(self: *Program, comptime T: type, items: []const T) Allocator.Error![]const T {
+        return self.arena.allocator().dupe(T, items);
+    }
+
+    pub fn imageInt(self: *Program, positive: bool, limbs: []const std.math.big.Limb) Allocator.Error!value.Value {
+        return self.image_storage.?.own(try self.heap.intConst(.{ .positive = positive, .limbs = limbs }));
+    }
+
+    pub fn imageBytes(self: *Program, bytes: []const u8) Allocator.Error!value.Value {
+        return self.image_storage.?.own(try self.heap.bytes(bytes));
     }
 
     pub fn word(self: *const Program, key: []const u8) ?syntax.Body {

@@ -7,6 +7,18 @@ pub const Name = struct {
     // The module path is still slash-separated, as written in the source.
     path: []const u8 = "",
     name: []const u8,
+    linked: bool = false,
+
+    /// A compiled image can store a single string for the name and its key.
+    pub fn withKey(key: []const u8, separator: usize) Name {
+        return .{ .absolute = true, .path = key[0..separator], .name = key[separator + 1 ..], .linked = true };
+    }
+
+    pub fn tableKey(ref: Name) ?[]const u8 {
+        if (!ref.linked) return null;
+        // withKey retains both slices into the same immutable string.
+        return ref.path.ptr[0 .. ref.path.len + 1 + ref.name.len];
+    }
 };
 
 pub const Width = struct { signed: bool, bits: u62 };

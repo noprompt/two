@@ -435,8 +435,9 @@ const Machine = struct {
                     try t.enter(h, child.*);
                 },
                 .exe => |name| {
-                    const k = try c.nameKey(h.gpa, name, '.');
-                    defer h.gpa.free(k);
+                    const linked = name.tableKey();
+                    const k = linked orelse try c.nameKey(h.gpa, name, '.');
+                    defer if (linked == null) h.gpa.free(k);
                     const body = m.ctx.program.word(k) orelse return m.ctx.fail("runtime error: unknown word {s}", .{k});
                     switch (body) {
                         .block => |child| try t.enter(h, .{ .block = child }),

@@ -190,6 +190,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     var program = two.load.project(init.gpa, heap, init.io, .{
         .files = files.items,
         .embedded = if (generated.enabled) generated.sources else null,
+        .image = if (generated.enabled and libraries.items.len == 0 and !check and !effects and entry != null) generated.loadImage else null,
         .root = root,
         .main = if (check or effects) null else entry,
         .input = input,
@@ -230,7 +231,7 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         const words = try two.compile.analyze(arena, &program);
         switch (compile) {
             .off => unreachable,
-            .code => try two.compile.emit(out, &program, words),
+            .code => try two.compile.emit(out, &program, words, libraries.items.len == 0),
             .report => try two.compile.report(out, words),
         }
         return 0;

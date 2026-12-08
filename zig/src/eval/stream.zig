@@ -44,6 +44,26 @@ const Code = union(enum) {
     compiled_block: *const Control,
 };
 
+// Plain construction and destructuring do not observe choice keys.
+// Derive the scheduler's exact key only when crossing into a search or
+// suspending a tail step. Stack-local prefixes share their computed key.
+const PlainKey = struct {
+    key: ?Key = null,
+    parent: ?*PlainKey = null,
+    tag: u8 = 0,
+    index: u1 = 0,
+
+    fn child(parent: *PlainKey, tag: u8, index: u1) PlainKey {
+        return .{ .parent = parent, .tag = tag, .index = index };
+    }
+
+    fn get(self: *PlainKey) Key {
+        if (self.key == null)
+            self.key = self.parent.?.get().child(self.tag, self.index);
+        return self.key.?;
+    }
+};
+
 const PlainStep = struct {
     body: *const Control,
     input: Answer,
@@ -93,23 +113,44 @@ const TailCall = struct {
     }
 };
 pub const Plain = union(enum) { deferred, failure, answer: Answer, tail_call: TailCall };
-pub const CompiledWord = union(enum) {
-    function: *const fn (*Context, *const Control, Answer, Key) c.Error!Plain,
-    stream: *const fn (*Context, *const Control, Answer, Key) c.Error!*Stream,
+pub const CompiledWord = struct {
+    run: *const fn (*Context, *const Control, Answer, Key) c.Error!Plain,
+    probe: bool = true,
 };
-pub const Lowered = *const fn (*Context, *const Control, Answer, Key) c.Error!Stream.Node;
+
+const PlainBudget = struct {
+    remaining: usize = 128,
+    root: *const Control,
+    recursive: bool = false,
+};
+pub const Lowered = *const fn (*Context, *const Control, Answer) c.Error!?Answer;
 
 const Step = union(enum) { exhausted, delayed, answer: Answer };
 
+const DirectSuffix = struct {
+    controls: []const *const Control,
+    first: Lowered,
+
+    fn run(suffix: DirectSuffix, ctx: *Context, input: Answer) c.Error!Stream.Node {
+        var answer = try suffix.first(ctx, suffix.controls[0], input) orelse return .empty;
+        for (suffix.controls[1..]) |ctl| {
+            const previous = answer;
+            defer previous.deinit(ctx.heap());
+            answer = try ctx.lowered.get(ctl).?(ctx, ctl, previous) orelse return .empty;
+        }
+        return .{ .single = answer };
+    }
+};
+
 const Action = union(enum) {
     sequence: []const *const Control,
+    direct_suffix: DirectSuffix,
     write: *const custom.Plan,
     rule: struct { plan: *const custom.Plan, saved: Answer, index: usize, read: bool },
 };
 
 pub const Stream = struct {
     pub const Lowered = @import("stream.zig").Lowered;
-    pub const lower = @import("stream.zig").lower;
     pub const PlainResult = Plain;
     pub const WordCode = CompiledWord;
     pub const Input = Answer;
@@ -154,43 +195,44 @@ pub const Stream = struct {
 
     pub fn direct(comptime control_tag: std.meta.Tag(Control), comptime pattern_tag: std.meta.Tag(syntax.Pattern)) Stream.Lowered {
         return struct {
-            fn run(ctx: *Context, ctl: *const Control, input: Answer, _: Key) c.Error!Node {
+            fn run(ctx: *Context, ctl: *const Control, input: Answer) c.Error!?Answer {
                 const heap = ctx.heap();
                 const pattern = @field(ctl.*, @tagName(control_tag));
                 if (control_tag == .set) {
                     var env = c.retain(input.env);
                     defer c.release(heap, env);
-                    if (!try direct_match.destructure(ctx, pattern_tag, pattern, input.object, &env)) return .empty;
-                    return .{ .single = .{ .object = heap.retain(input.object), .env = c.retain(env) } };
+                    if (!try direct_match.destructure(ctx, pattern_tag, pattern, input.object, &env)) return null;
+                    return .{ .object = heap.retain(input.object), .env = c.retain(env) };
                 }
                 const object = switch (pattern_tag) {
-                    .variable => heap.retain(c.lookup(input.env, pattern.variable) orelse return .empty),
+                    .variable => heap.retain(c.lookup(input.env, pattern.variable) orelse return null),
                     .number, .bytes => heap.retain(@field(pattern.*, @tagName(pattern_tag))),
-                    else => try build.build(ctx, pattern, input.env) orelse return .empty,
+                    else => try build.build(ctx, pattern, input.env) orelse return null,
                 };
-                return .{ .single = .{ .object = object, .env = c.retain(input.env) } };
+                return .{ .object = object, .env = c.retain(input.env) };
             }
         }.run;
     }
 
+    pub fn identity(ctx: *Context, _: *const Control, input: Answer) c.Error!?Answer {
+        return input.clone(ctx.heap());
+    }
+
     /// A straight sequence emitted as a Zig inline loop over known steps.
-    pub fn runLinear(ctx: *Context, ctl: *const Control, input: Answer, key: Key, comptime steps: []const Stream.Lowered) c.Error!Plain {
+    pub fn runLinear(ctx: *Context, ctl: *const Control, input: Answer, comptime steps: []const Stream.Lowered) c.Error!Plain {
         const items = if (ctl.* == .sequence) ctl.sequence else &.{ctl};
         const heap = ctx.heap();
         var answer = input.clone(heap);
-        defer answer.deinit(heap);
+        errdefer answer.deinit(heap);
         inline for (steps, 0..) |run, index| {
-            const result = try run(ctx, items[index], answer, key);
-            switch (result) {
-                .empty => return .failure,
-                .single => |produced| {
-                    answer.deinit(heap);
-                    answer = produced;
-                },
-                else => unreachable,
-            }
+            const produced = try run(ctx, items[index], answer) orelse {
+                answer.deinit(heap);
+                return .failure;
+            };
+            answer.deinit(heap);
+            answer = produced;
         }
-        return .{ .answer = answer.clone(heap) };
+        return .{ .answer = answer };
     }
 
     /// Return a scalar result when this activation can finish without a
@@ -232,8 +274,9 @@ pub const Stream = struct {
 
     fn plainActivation(ctx: *Context, ctl: *const Control, input: Answer, key: Key) c.Error!Plain {
         const examined = ctx.examined;
-        var fuel: usize = 128;
-        const result = plainControl(ctx, ctl, input, key, &fuel, true) catch |err| switch (err) {
+        var fuel: PlainBudget = .{ .root = ctl };
+        var path: PlainKey = .{ .key = key };
+        const result = plainControl(ctx, ctl, input, &path, &fuel, true) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Runtime => blk: {
                 if (ctx.message) |message| ctx.heap().gpa.free(message);
@@ -241,28 +284,36 @@ pub const Stream = struct {
                 break :blk Plain.deferred;
             },
         };
-        if (result == .deferred) ctx.examined = examined;
+        if (result == .deferred) {
+            ctx.examined = examined;
+            // A non-tail self call that ran out of native stack budget is
+            // cheaper on the scheduler than repeatedly replaying its prefix.
+            if (fuel.remaining == 0 and fuel.recursive) {
+                if (ctx.compiled_words.getPtr(ctl)) |word| word.probe = false;
+            }
+        }
         return result;
     }
 
     fn plainCallee(ctx: *Context, name: syntax.Name) c.Error!?*const Control {
         var buffer: [128]u8 = undefined;
-        const word = std.fmt.bufPrint(&buffer, "{s}.{s}", .{ name.path, name.name }) catch
-            try c.nameKey(ctx.heap().gpa, name, '.');
-        defer if (word.ptr != &buffer) ctx.heap().gpa.free(word);
+        const linked = name.tableKey();
+        const word = linked orelse (std.fmt.bufPrint(&buffer, "{s}.{s}", .{ name.path, name.name }) catch
+            try c.nameKey(ctx.heap().gpa, name, '.'));
+        defer if (linked == null and word.ptr != &buffer) ctx.heap().gpa.free(word);
         const body = ctx.program.word(word) orelse return null;
         if (body != .block) return null;
         const compiled = ctx.compiled_words.get(body.block) orelse return null;
-        return if (compiled == .function) body.block else null;
+        return if (compiled.probe) body.block else null;
     }
 
     fn deferPlainCall(ctx: *Context, key: Key) *?u64 {
         return &ctx.plain_deferred[key.words[0] % ctx.plain_deferred.len];
     }
 
-    fn plainControl(ctx: *Context, ctl: *const Control, input: Answer, key: Key, fuel: *usize, tail: bool) c.Error!Plain {
-        if (fuel.* == 0) return .deferred;
-        fuel.* -= 1;
+    fn plainControl(ctx: *Context, ctl: *const Control, input: Answer, key: *PlainKey, fuel: *PlainBudget, tail: bool) c.Error!Plain {
+        if (fuel.remaining == 0) return .deferred;
+        fuel.remaining -= 1;
         const heap = ctx.heap();
         switch (ctl.*) {
             .exe => |name| {
@@ -270,15 +321,19 @@ pub const Stream = struct {
                 // Share the caller's fuel so recursion can always hand control
                 // back to the fair scheduler without growing the native stack.
                 const body = (try plainCallee(ctx, name)) orelse return .deferred;
-                const call_key = key.child(5, 0);
+                var call_key = key.child(5, 0);
                 if (tail) return .{ .tail_call = .{ .step = .{
                     .body = body,
                     .input = .{ .object = heap.retain(input.object) },
-                    .key = call_key,
+                    .key = call_key.get(),
                     .call = true,
                 } } };
-                const result = try plainBlock(ctx, body, input, call_key, fuel, false);
-                if (result == .deferred and fuel.* == 0) deferPlainCall(ctx, call_key).* = call_key.words[0];
+                if (body == fuel.root) fuel.recursive = true;
+                const result = try plainBlock(ctx, body, input, &call_key, fuel, false);
+                if (result == .deferred and fuel.remaining == 0) {
+                    const suspended_key = call_key.get();
+                    deferPlainCall(ctx, suspended_key).* = suspended_key.words[0];
+                }
                 return result;
             },
             .any, .job, .new, .die => return .deferred,
@@ -289,7 +344,7 @@ pub const Stream = struct {
             .one => {
                 // Pull one scheduler step only. A delayed search must keep
                 // its original position relative to competing branches.
-                const stream = try control(ctx, ctl, input, key);
+                const stream = try control(ctx, ctl, input, key.get());
                 defer stream.destroy(ctx);
                 var pull: Pull = .{ .current = stream };
                 defer pull.deinit(heap.gpa);
@@ -299,8 +354,29 @@ pub const Stream = struct {
                     .answer => |answer| .{ .answer = answer },
                 };
             },
-            .comment, .nop, .get, .set => {
-                var node: Stream = .{ .node = try expand(ctx, .{ .control = ctl }, input, key) };
+            .comment, .nop => return .{ .answer = input.clone(heap) },
+            .get, .set => {
+                if (ctl.* == .set and ctl.set.* == .operation and ctl.set.operation.op == .add and input.object.isSmall()) {
+                    switch (matcher.smallSumResult(heap, ctl.set.operation.items, input.object.smallValue(), input.env)) {
+                        .unsupported => {},
+                        .failure => return .failure,
+                        .success => return .{ .answer = input.clone(heap) },
+                        .binding => |binding| {
+                            const pattern = binding.pattern;
+                            const variable = if (pattern.* == .int_width) blk: {
+                                if (!c.fits(heap, binding.object, pattern.int_width.width)) return .failure;
+                                break :blk pattern.int_width.pattern.variable;
+                            } else pattern.variable;
+                            const env = try c.bind(heap, input.env, variable, binding.object);
+                            return .{ .answer = .{ .object = input.object, .env = env } };
+                        },
+                    }
+                }
+                if (ctx.lowered.get(ctl)) |run| {
+                    const answer = try run(ctx, ctl, input) orelse return .failure;
+                    return .{ .answer = answer };
+                }
+                var node: Stream = .{ .node = try interpret(ctx, ctl, input, key.get()) };
                 defer node.clear(ctx);
                 switch (node.node) {
                     .empty => return .failure,
@@ -319,43 +395,49 @@ pub const Stream = struct {
         }
     }
 
-    fn plainBlock(ctx: *Context, body: *const Control, input: Answer, key: Key, fuel: *usize, tail: bool) c.Error!Plain {
+    fn plainBlock(ctx: *Context, body: *const Control, input: Answer, key: *PlainKey, fuel: *PlainBudget, tail: bool) c.Error!Plain {
         const result = try plainControl(ctx, body, .{ .object = input.object }, key, fuel, tail);
         if (result != .answer) return result;
         c.release(ctx.heap(), result.answer.env);
         return .{ .answer = .{ .object = result.answer.object, .env = c.retain(input.env) } };
     }
 
-    fn plainSequence(ctx: *Context, items: []const *const Control, input: Answer, key: Key, fuel: *usize, tail: bool, skip_set: bool) c.Error!Plain {
+    fn plainSequence(ctx: *Context, items: []const *const Control, input: Answer, key: *PlainKey, fuel: *PlainBudget, tail: bool, skip_set: bool) c.Error!Plain {
         if (items.len == 1) return plainControl(ctx, items[0], input, key, fuel, tail);
-        if (fuel.* == 0) return .deferred;
-        fuel.* -= 1;
+        if (fuel.remaining == 0) return .deferred;
+        fuel.remaining -= 1;
         const last = items[items.len - 1];
         const previous = items[items.len - 2];
+        var right_key = key.child(2, 0);
         if (skip_set and items.len == 2)
-            return plainControl(ctx, last, input, key.child(2, 0), fuel, tail);
+            return plainControl(ctx, last, input, &right_key, fuel, tail);
+        var left_key = key.child(1, 0);
         // In tail position, let the trampoline carry the call. Entering
         // the callee here would make a fixed-list tail call consume stack.
         if (!tail and previous.* == .get and last.* == .exe) {
             var arguments: [6]*const syntax.Pattern = undefined;
             var parameters: [6]*const syntax.Pattern = undefined;
             if (try listCallShape(ctx, previous.get, last.exe, &arguments, &parameters)) |shape| {
+                var prefix_key = left_key.child(1, 0);
                 const prefix = if (items.len == 2)
                     Plain{ .answer = input.clone(ctx.heap()) }
                 else
-                    try plainSequence(ctx, items[0 .. items.len - 2], input, key.child(1, 0).child(1, 0), fuel, false, skip_set);
+                    try plainSequence(ctx, items[0 .. items.len - 2], input, &prefix_key, fuel, false, skip_set);
                 if (prefix != .answer) return prefix;
                 defer prefix.answer.deinit(ctx.heap());
-                const call_key = key.child(2, 0).child(5, 0);
-                const result = try plainListCall(ctx, shape.body, arguments[0..shape.len], parameters[0..shape.len], prefix.answer.env, call_key, fuel);
-                if (result == .deferred and fuel.* == 0) deferPlainCall(ctx, call_key).* = call_key.words[0];
+                var call_key = right_key.child(5, 0);
+                const result = try plainListCall(ctx, shape.body, arguments[0..shape.len], parameters[0..shape.len], prefix.answer.env, &call_key, fuel);
+                if (result == .deferred and fuel.remaining == 0) {
+                    const suspended_key = call_key.get();
+                    deferPlainCall(ctx, suspended_key).* = suspended_key.words[0];
+                }
                 return result;
             }
         }
-        const head = try plainSequence(ctx, items[0 .. items.len - 1], input, key.child(1, 0), fuel, false, skip_set);
+        const head = try plainSequence(ctx, items[0 .. items.len - 1], input, &left_key, fuel, false, skip_set);
         if (head != .answer) return head;
         defer head.answer.deinit(ctx.heap());
-        return plainControl(ctx, last, head.answer, key.child(2, 0), fuel, tail);
+        return plainControl(ctx, last, head.answer, &right_key, fuel, tail);
     }
 
     const CallShape = struct { body: []const *const Control, len: usize };
@@ -399,7 +481,7 @@ pub const Stream = struct {
     // Specialize a call whose input is a constructed fixed list and whose
     // callee destructures it before its first get. Only the elements are
     // built; the callee's local bindings own any values they retain.
-    fn plainListCall(ctx: *Context, items: []const *const Control, builds: []const *const syntax.Pattern, patterns: []const *const syntax.Pattern, caller: c.Env, key: Key, fuel: *usize) c.Error!Plain {
+    fn plainListCall(ctx: *Context, items: []const *const Control, builds: []const *const syntax.Pattern, patterns: []const *const syntax.Pattern, caller: c.Env, key: *PlainKey, fuel: *PlainBudget) c.Error!Plain {
         const heap = ctx.heap();
         var values: [6]Value = undefined;
         var count: usize = 0;
@@ -419,27 +501,28 @@ pub const Stream = struct {
         return .{ .answer = .{ .object = result.answer.object, .env = c.retain(caller) } };
     }
 
-    fn plainChoice(ctx: *Context, items: []const *const Control, soft: bool, input: Answer, key: Key, fuel: *usize, tail: bool) c.Error!Plain {
+    fn plainChoice(ctx: *Context, items: []const *const Control, soft: bool, input: Answer, key: *PlainKey, fuel: *PlainBudget, tail: bool) c.Error!Plain {
         if (items.len == 1) return plainControl(ctx, items[0], input, key, fuel, tail);
-        if (fuel.* == 0) return .deferred;
-        fuel.* -= 1;
-        const tag: i64 = if (soft) 4 else 3;
-        const first = try plainChoice(ctx, items[0 .. items.len - 1], soft, input, key.child(tag, 0), fuel, tail);
+        if (fuel.remaining == 0) return .deferred;
+        fuel.remaining -= 1;
+        const tag: u8 = if (soft) 4 else 3;
+        var left_key = key.child(tag, 0);
+        const first = try plainChoice(ctx, items[0 .. items.len - 1], soft, input, &left_key, fuel, tail);
         if (first == .deferred or (soft and first == .answer)) return first;
         const heap = ctx.heap();
         errdefer discardPlain(heap, first);
         const right = items[items.len - 1];
-        const right_key = key.child(tag, 1);
+        var right_key = key.child(tag, 1);
         if (soft and first == .tail_call) {
             // A failed tail call must still try the next soft arm, in the
             // environment that existed before trying the preferred arm.
             var call = first.tail_call;
             const fallback = try heap.gpa.create(SoftFallback);
-            fallback.* = .{ .step = .{ .body = right, .input = input.clone(heap), .key = right_key } };
+            fallback.* = .{ .step = .{ .body = right, .input = input.clone(heap), .key = right_key.get() } };
             call.append(fallback, fallback);
             return .{ .tail_call = call };
         }
-        const second = try plainControl(ctx, right, input, right_key, fuel, tail);
+        const second = try plainControl(ctx, right, input, &right_key, fuel, tail);
         if (first == .failure) return second;
         if (second == .failure) return first;
         discardPlain(ctx.heap(), first);
@@ -689,6 +772,14 @@ pub const Stream = struct {
                     defer a.deinit(heap);
                     const left = switch (b.action) {
                         .sequence => |rest| try thunk(ctx, .{ .seq = rest }, a, b.key.child(2, b.index)),
+                        .direct_suffix => |suffix| {
+                            // A direct suffix adds no suspension or alternate
+                            // answers. Yield it while keeping the source in place.
+                            const node = try suffix.run(ctx, a);
+                            if (b.source.node == .empty) s.clear(ctx);
+                            if (node == .single) return .{ .answer = node.single };
+                            return if (s.node == .empty) .exhausted else null;
+                        },
                         .write => |plan| try create(ctx, try customRule(ctx, plan, 0, false, a, b.key.child(7, b.index))),
                         .rule => |rule| try create(ctx, try customResult(ctx, rule.plan, rule.index, rule.read, rule.saved, a, b.key.child(if (rule.read) 9 else 11, b.index))),
                     };
@@ -815,8 +906,9 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
     const heap = ctx.heap();
     switch (code) {
         .entry, .word => |name| {
-            const word = try c.nameKey(heap.gpa, name, '.');
-            defer heap.gpa.free(word);
+            const linked = name.tableKey();
+            const word = linked orelse try c.nameKey(heap.gpa, name, '.');
+            defer if (linked == null) heap.gpa.free(word);
             if (load.isEffect(name.name)) return ctx.fail("runtime error: a pure computation reached the effect word {s}", .{word});
             const body = ctx.program.word(word) orelse return ctx.fail("runtime error: unknown word {s}", .{word});
             return switch (body) {
@@ -848,6 +940,23 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
         .compiled_block => |body| return blockWord(ctx, body, input, key),
         .seq => |items| {
             if (items.len == 1) return expand(ctx, .{ .control = items[0] }, input, key);
+            if (ctx.lowered.get(items[items.len - 1])) |last| {
+                var start = items.len - 1;
+                var first = last;
+                var prefix_key = key.child(1, 0);
+                while (start != 0) {
+                    first = ctx.lowered.get(items[start - 1]) orelse break;
+                    start -= 1;
+                    if (start != 0) prefix_key = prefix_key.child(1, 0);
+                }
+                const suffix: DirectSuffix = .{ .controls = items[start..], .first = first };
+                if (start == 0) return suffix.run(ctx, input);
+                return .{ .bind = .{
+                    .source = try Stream.thunk(ctx, .{ .seq = items[0..start] }, input, prefix_key),
+                    .action = .{ .direct_suffix = suffix },
+                    .key = key,
+                } };
+            }
             // Parser.ml folds left, so the final control is fed from the
             // sequence of all preceding controls.
             return .{ .bind = .{
@@ -877,7 +986,12 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
             return .{ .prefer = .{ left, right } };
         },
         .control => |ctl| {
-            if (ctx.lowered.get(ctl)) |run| return run(ctx, ctl, input, key);
+            if (ctl.* == .set or ctl.* == .get) {
+                if (ctx.lowered.get(ctl)) |run| {
+                    const answer = try run(ctx, ctl, input) orelse return .empty;
+                    return .{ .single = answer };
+                }
+            }
             return interpret(ctx, ctl, input, key);
         },
     }
@@ -886,41 +1000,36 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
 fn blockWord(ctx: *Context, body: *const Control, input: Answer, key: Key) c.Error!Stream.Node {
     const scoped: Answer = .{ .object = input.object };
     if (ctx.compiled_words.get(body)) |word| {
-        switch (word) {
-            .function => |call| switch (result: {
-                const deferred = Stream.deferPlainCall(ctx, key);
-                if (deferred.* == key.words[0]) {
-                    deferred.* = null;
-                    break :result Plain.deferred;
+        switch (result: {
+            if (!word.probe) break :result Plain.deferred;
+            const deferred = Stream.deferPlainCall(ctx, key);
+            if (deferred.* == key.words[0]) {
+                deferred.* = null;
+                break :result Plain.deferred;
+            }
+            break :result try word.run(ctx, body, scoped, key);
+        }) {
+            .deferred => {},
+            .failure => return .empty,
+            .tail_call => |pending| {
+                const heap = ctx.heap();
+                defer pending.deinit(heap);
+                var source = try pending.step.suspendStep(ctx);
+                errdefer source.destroy(ctx);
+                var next = pending.first;
+                while (next) |frame| : (next = frame.next) {
+                    const preferred = try heap.gpa.create(Stream);
+                    errdefer heap.gpa.destroy(preferred);
+                    const right = try frame.step.suspendStep(ctx);
+                    preferred.* = .{ .node = .{ .prefer = .{ source, right } } };
+                    source = preferred;
                 }
-                break :result try call(ctx, body, scoped, key);
-            }) {
-                .deferred => {},
-                .failure => return .empty,
-                .tail_call => |pending| {
-                    const heap = ctx.heap();
-                    defer pending.deinit(heap);
-                    var source = try pending.step.suspendStep(ctx);
-                    errdefer source.destroy(ctx);
-                    var next = pending.first;
-                    while (next) |frame| : (next = frame.next) {
-                        const preferred = try heap.gpa.create(Stream);
-                        errdefer heap.gpa.destroy(preferred);
-                        const right = try frame.step.suspendStep(ctx);
-                        preferred.* = .{ .node = .{ .prefer = .{ source, right } } };
-                        source = preferred;
-                    }
-                    return .{ .restore = .{ .source = source, .env = c.retain(input.env) } };
-                },
-                .answer => |answer| {
-                    c.release(ctx.heap(), answer.env);
-                    return .{ .single = .{ .object = answer.object, .env = c.retain(input.env) } };
-                },
+                return .{ .restore = .{ .source = source, .env = c.retain(input.env) } };
             },
-            .stream => |call| return .{ .restore = .{
-                .source = try call(ctx, body, scoped, key),
-                .env = c.retain(input.env),
-            } },
+            .answer => |answer| {
+                c.release(ctx.heap(), answer.env);
+                return .{ .single = .{ .object = answer.object, .env = c.retain(input.env) } };
+            },
         }
     }
     return expand(ctx, .{ .block = body }, input, key);
@@ -934,7 +1043,7 @@ fn interpret(ctx: *Context, ctl: *const Control, input: Answer, key: Key) c.Erro
 
 /// Specialize control dispatch at Zig compile time. Nested controls and
 /// runtime-only patterns still use the common scheduler and matchers.
-pub fn lower(comptime tag: std.meta.Tag(Control)) Lowered {
+fn lower(comptime tag: std.meta.Tag(Control)) *const fn (*Context, *const Control, Answer, Key) c.Error!Stream.Node {
     return struct {
         fn run(ctx: *Context, ctl: *const Control, input: Answer, key: Key) c.Error!Stream.Node {
             const heap = ctx.heap();

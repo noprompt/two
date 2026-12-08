@@ -53,11 +53,12 @@ build with `-Doptimize=ReleaseFast` (the harness passes
 
 ## Results on the host
 
+### Before
+
 A full `zig/bench/run.sh --runs 5` at `2f284cd` on the same machine, outside
 any sandbox, with the OCaml interpreter and `interp/twoc` built by dune as
 usual and nothing else running. Each cell is **milliseconds / peak MiB**
-(median wall time of five runs, maximum peak RSS). These supersede the
-OCaml columns below, which were measured with a hand-linked OCaml build.
+(median wall time of five runs, maximum peak RSS).
 
 | Case | OCaml interp. | Zig interp. | OCaml compiled | Zig compiled |
 |---|---:|---:|---:|---:|
@@ -77,6 +78,82 @@ OCaml columns below, which were measured with a hand-linked OCaml build.
 | wide-first | 12.14 / 17.2 | 10.30 / 3.8 | 8.94 / 15.8 | 8.71 / 4.0 |
 | arithmetic | 530.13 / 48.3 | 3.90 / 4.4 | 810.88 / 52.0 | 3.09 / 4.8 |
 | jobs | 502.24 / 39.8 | 75.70 / 6.0 | 488.36 / 39.9 | 75.06 / 6.0 |
+
+### After
+
+Five runs per backend with the updated ReleaseFast Zig builds. The timed
+run was pinned to CPU 4, a performance core. Dune RPC and localhost TCP
+were blocked in this sandbox. The OCaml columns use the existing
+Dune-built interpreter and standalone executables. The harness
+regenerated the standalone OCaml sources and checked them byte for
+byte against the sources used to build those executables.
+
+| Case | OCaml interp. | Zig interp. | OCaml compiled | Zig compiled |
+|---|---:|---:|---:|---:|
+| startup | 1.55 / 6.41 | 0.63 / 3.82 | 1.64 / 6.54 | 0.52 / 3.62 |
+| literal | 76.35 / 54.79 | 25.46 / 44.12 | 76.44 / 54.78 | 25.05 / 44.10 |
+| json-decode | 350.53 / 39.95 | 6.52 / 7.56 | 5.00 / 10.17 | 4.62 / 5.71 |
+| json-encode | 64.82 / 42.91 | 5.17 / 6.80 | 18.54 / 39.38 | 3.47 / 5.48 |
+| lists | 24.66 / 41.82 | 1.56 / 4.82 | 4.94 / 11.12 | 1.25 / 4.79 |
+| sets | 29.08 / 38.38 | 5.00 / 4.60 | 12.29 / 25.57 | 3.13 / 4.62 |
+| partition | 75.52 / 48.61 | 30.37 / 3.98 | 78.61 / 49.72 | 29.71 / 4.38 |
+| grep-lines | 341.96 / 54.62 | 76.23 / 20.59 | 330.67 / 56.10 | 73.69 / 20.54 |
+| guide-many | 2.93 / 7.77 | 1.37 / 5.09 | 3.95 / 8.71 | 0.66 / 4.21 |
+| guide-float | 3.21 / 7.95 | 1.17 / 5.44 | 3.92 / 8.91 | 0.73 / 4.59 |
+| guide-fold | 3.23 / 7.92 | 1.24 / 5.24 | 3.84 / 8.93 | 0.69 / 4.35 |
+| tail | 347.17 / 104.49 | 2.38 / 5.25 | 2.88 / 8.31 | 1.52 / 4.41 |
+| deep | 196.33 / 65.33 | 2.47 / 5.71 | 2.39 / 7.48 | 1.66 / 4.84 |
+| wide-first | 7.71 / 17.13 | 7.85 / 3.84 | 6.74 / 15.78 | 7.70 / 3.79 |
+| arithmetic | 291.33 / 48.47 | 2.61 / 4.46 | 412.79 / 51.88 | 2.09 / 4.58 |
+| jobs | 186.49 / 39.98 | 49.78 / 6.03 | 204.86 / 40.18 | 44.04 / 5.83 |
+
+Compiled Zig had the lower median on all 16 rows in the CPU 4 run.
+The margins vary across repeats. On CPU 2 the five-run medians favored
+the Zig interpreter on literal (24.92 vs. 25.32 ms) and wide-first
+(8.09 vs. 8.51 ms), and OCaml compiled on JSON decode
+(4.30 vs. 4.43 ms). In a separate CPU 2 run with 24 measured invocations
+per backend and rotating backend order, compiled Zig was ahead on
+literal (25.95 vs. 26.36 ms) and wide-first (7.67 vs. 7.80 ms), while
+JSON decode was 4.68 ms for Zig and 4.61 ms for OCaml. The unpinned
+five-run result favored compiled Zig for JSON decode (5.62 vs. 5.82 ms)
+and had the Zig interpreter ahead on startup and arithmetic.
+
+### What the profiles showed
+
+Both Zig executables used ReleaseFast on the same performance core.
+The runtime is linked as a Zig module with the same optimization mode
+as the CLI and generated code. User-cycle samples were collected over
+70 invocations per short case and 15 for grep. The startup-only case
+had similar cycle counts with both backends.
+
+- In compiled guide-many, parser initialization and primary parsing
+  took 10.6% of samples, resolver pattern and control processing took
+  4.2%, and binding generated controls took 2.3%. The same costs were
+  visible in guide-float, guide-fold and lists. The standalone was
+  parsing and resolving every embedded module on startup. With the
+  resolved image and cheaper binding, sampled cycles per invocation
+  fell from about 5.2 million to 1.3 million on guide-many, and from
+  10.2 million to 4.9 million on lists.
+- In compiled JSON decode, the stream pull loop and expansion took
+  18.3% combined. The plain control, sequence and choice functions
+  took 10.5%. Those two paths could run on the same input when a probe
+  exhausted its budget. JSON encode, sets and partition spent most of
+  their evaluation time in the scheduler and matcher. Compiled JSON
+  decode went from about 27.5 million sampled cycles per invocation to
+  21.2 million, versus 30.4 million for the final interpreter.
+- In compiled grep, effect dispatch and MD5 took 22.3% combined.
+  Stream advance and destruction accounted for 9.9%, versus 4.7% in
+  the interpreter. The effect entry already used the same scheduler
+  as the interpreter, so lowering pure words alone could do little
+  for this workload.
+
+Standalone runs without extensions now load a resolved project image,
+with qualified names already formed. The scheduler calls direct
+operations without constructing streams for each step of a deterministic
+suffix. The plain evaluator derives choice keys on demand, solves small
+one-unknown sums without materializing a stream, and stops probing a
+non-tail self call after the budget runs out. The regular loader remains
+available for tools and extension runs.
 
 ## Results
 

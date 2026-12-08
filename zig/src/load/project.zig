@@ -17,6 +17,7 @@ pub const Options = struct {
     root: ?[]const u8 = null,
     main: ?[]const u8 = null,
     embedded: ?[]const EmbeddedSource = null,
+    image: ?*const fn (*resolve.Program) Allocator.Error!void = null,
     overlays: []const Overlay = &.{},
     input: []const u8 = "[]",
     registry: ?*const @import("../ext.zig").Registry = null,
@@ -27,6 +28,29 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
     var program = resolve.Program.init(allocator, heap);
     errdefer program.deinit();
     program.registry = options.registry;
+    if (options.image) |image| {
+        program.image_storage = .init(allocator, heap);
+        try image(&program);
+        const resolver: resolve.Resolver = .{ .program = &program, .allocator = allocator, .diag = diag };
+        var parse_diag: syntax.Diagnostic = .{};
+        defer parse_diag.deinit(allocator);
+        const word = options.main.?;
+        var main = syntax.parseWord(allocator, heap, word, &parse_diag) catch |err| switch (err) {
+            error.InvalidSyntax => return diag.syntaxError(allocator, "--main", parse_diag),
+            else => |e| return e,
+        };
+        defer main.deinit();
+        var entry = main.root;
+        if (entry.path.len == 0) {
+            const sources = options.embedded.?;
+            if (sources.len == 0) return diag.fail(allocator, "error: --main {s} needs a module: write module.word, or name the file", .{word});
+            entry.path = sources[0].module;
+        }
+        if (!program.modules.contains(entry.path))
+            return diag.fail(allocator, "error: no module {s} in the compiled program", .{entry.path});
+        try resolveInput(&program, resolver, entry, options.input, &parse_diag);
+        return program;
+    }
     var scratch = std.heap.ArenaAllocator.init(allocator);
     defer scratch.deinit();
     const temp = scratch.allocator();
@@ -87,15 +111,17 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
     const resolver: resolve.Resolver = .{ .program = &program, .allocator = allocator, .diag = diag };
     try resolver.resolve();
 
-    if (entry) |ref| {
-        program.input = syntax.parsePattern(allocator, heap, options.input, &parse_diag) catch |err| switch (err) {
-            error.InvalidSyntax => return diag.syntaxError(allocator, "--input", parse_diag),
-            else => |e| return e,
-        };
-        program.input.?.root = try resolver.pattern(null, program.input.?.root, false);
-        program.entry = try resolver.entry(ref);
-    }
+    if (entry) |ref| try resolveInput(&program, resolver, ref, options.input, &parse_diag);
     return program;
+}
+
+fn resolveInput(program: *resolve.Program, resolver: resolve.Resolver, ref: syntax.Name, input: []const u8, parse_diag: *syntax.Diagnostic) !void {
+    program.input = syntax.parsePattern(resolver.allocator, program.heap, input, parse_diag) catch |err| switch (err) {
+        error.InvalidSyntax => return resolver.diag.syntaxError(resolver.allocator, "--input", parse_diag.*),
+        else => |e| return e,
+    };
+    program.input.?.root = try resolver.pattern(null, program.input.?.root, false);
+    program.entry = try resolver.entry(ref);
 }
 
 // Filename.dirname strips repeated separators before the basename.

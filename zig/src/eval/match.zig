@@ -54,6 +54,38 @@ pub fn match(ctx: *c.Context, p: *const Pattern, object: Value, env: Env) c.Erro
     return matches;
 }
 
+pub const SmallSum = union(enum) {
+    unsupported,
+    failure,
+    success,
+    binding: struct { pattern: *const Pattern, object: Value },
+};
+
+pub fn smallSumResult(heap: *value.Heap, operands: []const *const Pattern, target: i64, env: Env) SmallSum {
+    var difference: i128 = target;
+    var unknown: ?*const Pattern = null;
+    for (operands) |p| {
+        const operand = if (p.* == .int_width) p.int_width.pattern else p;
+        const known = switch (operand.*) {
+            .number => operand.number,
+            .variable => c.lookup(env, operand.variable),
+            else => return .unsupported,
+        };
+        if (known) |v| {
+            if (!v.isSmall()) return .unsupported;
+            if (p.* == .int_width and !c.fits(heap, v, p.int_width.width)) return .unsupported;
+            difference -= v.smallValue();
+        } else {
+            if (unknown != null) return .unsupported;
+            unknown = p;
+        }
+    }
+    const p = unknown orelse return if (difference == 0) .success else .failure;
+    if (p.* == .variable and difference < 0) return .failure;
+    if (difference < Value.small_min or difference > Value.small_max) return .unsupported;
+    return .{ .binding = .{ .pattern = p, .object = .small(@intCast(difference)) } };
+}
+
 // Keep the reference's shuffle for small matches. Charge candidate slots
 // as well as answers so a mostly rejected search cannot block the stream.
 pub fn smallMatch(ctx: *c.Context, p: *const Pattern, object: Value, env: Env, key: Key) c.Error!?Matches {
@@ -1201,31 +1233,12 @@ const Solver = struct {
     // Subtract the known operands when at most one variable needs binding.
     // Wider results and patterns with several unknowns use the full solver.
     fn smallSum(self: Solver, ps: []const *const Pattern, target: i64, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!bool {
-        var difference: i128 = target;
-        var unknown: ?*const Pattern = null;
-        for (ps) |p| {
-            const operand = if (p.* == .int_width) p.int_width.pattern else p;
-            const known = switch (operand.*) {
-                .number => operand.number,
-                .variable => c.lookup(env, operand.variable),
-                else => return false,
-            };
-            if (known) |v| {
-                if (!v.isSmall()) return false;
-                if (p.* == .int_width and !c.fits(self.ctx.heap(), v, p.int_width.width)) return false;
-                difference -= v.smallValue();
-            } else {
-                if (unknown != null) return false;
-                unknown = p;
-            }
+        switch (smallSumResult(self.ctx.heap(), ps, target, env)) {
+            .unsupported => return false,
+            .failure => {},
+            .success => try self.solve(next, env, pending),
+            .binding => |binding| try self.solve(&.{ .pattern = binding.pattern, .object = binding.object, .next = next }, env, pending),
         }
-        const p = unknown orelse {
-            if (difference == 0) try self.solve(next, env, pending);
-            return true;
-        };
-        if (p.* == .variable and difference < 0) return true;
-        if (difference < Value.small_min or difference > Value.small_max) return false;
-        try self.solve(&.{ .pattern = p, .object = .small(@intCast(difference)), .next = next }, env, pending);
         return true;
     }
 

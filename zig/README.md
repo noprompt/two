@@ -88,6 +88,10 @@ zig build
 
 `twoc -o EXE FILE… [--main MODULE.WORD] [--root DIR] [--ext LIBRARY]` links the
 generated Zig with the runtime and embeds all loaded source modules.
+For ordinary runs without extensions, it also embeds the resolved project
+tables and syntax. Startup recreates owned heap literals and resolves
+the command-line entry and input. Tooling and extension runs use the
+embedded source and the regular loader.
 `twoc` uses the local Zig binary by default. If `TWO` is set, it must
 point to a Zig Two executable. The generated executable takes the usual
 run options with the source files embedded. With multiple files, an
@@ -109,10 +113,12 @@ other compiled single-answer functions directly, including recursively.
 A bounded tail-call loop reuses the native stack and saves the remaining
 arms of a soft cut in case the preferred call fails. Calls that exhaust
 the direct evaluator's budget, or reach unsupported controls or unresolved
-search, return to the lazy scheduler. An exhausted nested call is
-remembered briefly so the scheduler can avoid probing it a second time.
-Generated stream functions use the interpreter's delay, bind, and
-interleave operations.
+search, return to the lazy scheduler. An exhausted nested call is remembered briefly so the scheduler can
+avoid probing it a second time. A non-tail self call that exhausts the
+budget continues through the scheduler for the rest of the run. Stream
+words use the scheduler directly and can still use compiled construction
+and destructuring steps. Direct operations need no choice key, so plain
+execution derives branch keys only when a search or a handoff needs one.
 
 Direct matches destructure fixed lists, vectors and entries, split lists
 and text with one variable segment, and test literal character classes.

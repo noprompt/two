@@ -125,7 +125,8 @@ fn referenceMember(ctx: *c.Context, p: *const Pattern, object: Value, env: c.Env
     const heap = ctx.heap();
     const name = p.set_ref;
     var buffer: [128]u8 = undefined;
-    if (std.fmt.bufPrint(&buffer, "{s}^{s}", .{ name.path, name.name })) |key| {
+    const key_text = if (name.tableKey()) |key| key else std.fmt.bufPrint(&buffer, "{s}^{s}", .{ name.path, name.name });
+    if (key_text) |key| {
         // Extensions take precedence over a standard set, as in build.
         if (ctx.program.registry) |registry| {
             if (registry.sets.get(key)) |set| return matcher.setMember(ctx, set, object);

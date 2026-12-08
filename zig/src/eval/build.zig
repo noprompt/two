@@ -37,8 +37,9 @@ pub fn construct(ctx: *Context, p: *const Pattern, env: Env, width: ?Width, fw: 
             else => null,
         }) |x| try heap.float(x) else null,
         .symbol => |name| {
-            const key = try c.nameKey(heap.gpa, name, ':');
-            defer heap.gpa.free(key);
+            const linked = name.tableKey();
+            const key = linked orelse try c.nameKey(heap.gpa, name, ':');
+            defer if (linked == null) heap.gpa.free(key);
             return try heap.sym(key);
         },
         .variable => |name| return if (c.lookup(env, name)) |v| heap.retain(v) else null,
@@ -47,8 +48,9 @@ pub fn construct(ctx: *Context, p: *const Pattern, env: Env, width: ?Width, fw: 
         .int_type => |w| return range(ctx, w),
         .float_type => |name| return setResult(heap.floatSet(Format.find(name).?)),
         .set_ref => |name| {
-            const key = try c.nameKey(heap.gpa, name, '^');
-            defer heap.gpa.free(key);
+            const linked = name.tableKey();
+            const key = linked orelse try c.nameKey(heap.gpa, name, '^');
+            defer if (linked == null) heap.gpa.free(key);
             if (ctx.program.registry) |registry| {
                 if (registry.sets.get(key)) |set| return heap.retain(set);
             }

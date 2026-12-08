@@ -11,6 +11,7 @@ pub const Body = tree.Body;
 pub const Rule = tree.Rule;
 pub const Declaration = tree.Declaration;
 pub const Document = tree.Document;
+pub const Storage = tree.Storage;
 /// On InvalidSyntax, the caller owns the diagnostic message.
 pub const Diagnostic = tree.Diagnostic;
 pub const Error = tree.Error;
