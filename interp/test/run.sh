@@ -5,19 +5,18 @@
 if [[ ${TWO:-} == */* && $TWO != /* ]]; then TWO="$PWD/$TWO"; fi
 if [[ ${TWOC:-} == */* && $TWOC != /* ]]; then TWOC="$PWD/$TWOC"; fi
 cd "$(dirname "$0")/.."
-if [[ ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
 OCAML_TWO=./_build/default/bin/main.exe
 TWO=${TWO:-$OCAML_TWO}
 TWOC=${TWOC:-./twoc}
 zig_runtime=no
 if [[ $TWO != "$OCAML_TWO" ]]; then
-  echo "Using OCaml for pattern-guide freshness."
   if [[ $("$TWO" --version) == *"(Zig runtime)"* ]]; then
     zig_runtime=yes
     export TWO
     if [[ $TWOC == ./twoc ]]; then TWOC=../zig/twoc; fi
   fi
 fi
+if [[ $zig_runtime == no && ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
 # Two projects: the examples, and the test modules in test/. A run goes to
 # the project of its --main word's module.
 TWOP=two_in_project
@@ -730,7 +729,7 @@ if [ "$got" == "$want" ]; then
 if [ "$(printf '.a   {get   1}\n' | $TWO --fmt /dev/stdin)" == $'.a\n{ get 1 }' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL fmt from a pipe"; fi
 
 # doc/patterns.md is generated from these runs and must be up to date.
-if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
+if python3 ../doc/make_patterns.py --two "$TWO" --check; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL doc/patterns.md is stale"; fi
 
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"

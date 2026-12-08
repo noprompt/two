@@ -44,16 +44,17 @@ make -C ext/window check
 editors/tree-sitter-two/test/parse-corpus.sh
 editors/nvim/test/run.sh
 
-python3 doc/make_patterns.py --check
+python3 doc/make_patterns.py --two zig/zig-out/bin/two --check
 ```
 
 The shared suite needs localhost TCP access. The window check needs SDL3
 and uses its dummy video driver. The Neovim tests use `two` on PATH when
 available. See `editors/README.md` for setup.
 
-Run `python3 doc/make_patterns.py` to regenerate the guide after changing
-pattern examples. `two --fmt FILE` prints the standard layout. The shared
-suite checks the layout of examples and fixtures.
+Run `python3 doc/make_patterns.py --two zig/zig-out/bin/two` to regenerate
+the guide after changing pattern examples. The generator also accepts
+`TWO` and defaults to the OCaml binary. `two --fmt FILE` prints the
+standard layout. The shared suite checks the layout of examples and fixtures.
 
 ## Working rules
 
