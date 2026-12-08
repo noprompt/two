@@ -61,3 +61,64 @@ req std/float
 
 .free-float-max
 { set max(1.0 ?/x)^f8 }
+
+.set-picks
+{  set [({?/x} \. {?/y} \. ?/rest)]
+   get :picked }
+
+.set-union
+{  set [({?/x ?/y} . ?/rest)]
+   get :covered }
+
+.set-partition
+{  set [({?/x} \. ?/left \. ?/right)]
+   get :partitioned }
+
+.set-overlap
+{  set [({?/x} . ?/left . ?/right)]
+   get :covered }
+
+.set-bindings
+{  set [({?/x} \. {?/y} \. ?/rest)]
+   get [?/x ?/y ?/rest] }
+
+.overlap-bindings
+{  set [({?/x} . ?/left . ?/right)]
+   get [?/x ?/left ?/right] }
+
+.set-with-empty
+{  set [({} \. {?/x} \. ?/rest)]
+   get :picked }
+
+.range-with-hole
+{  set [?/x ({?/x} \. ?/rest)]
+   get [?/rest]
+   exe search.set-picks }
+
+.known-set-pick
+{  set [[?/known] ({?/known} \. ?/rest)]
+   get :picked }
+
+.single-binding
+{  set [({?/x} \. ?/rest)]
+   get ?/x }
+
+.split-bindings
+{  set [(?/left \. ?/right)]
+   get [?/left ?/right] }
+
+.union-bindings
+{  set [({?/x ?/y} . ?/rest)]
+   get [?/x ?/y ?/rest] }
+
+.known-picks
+{  set [({0} \. {1} \. ?/rest)]
+   get :picked }
+
+.known-partition
+{  set [({0} \. ?/left \. ?/right)]
+   get :partitioned }
+
+.known-union
+{  set [[?/x ?/y] ({?/x ?/y} . ?/rest)]
+   get ?/rest }

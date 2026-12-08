@@ -20,7 +20,7 @@ const Equation = struct {
     repetition: ?Repeat = null,
     projected: ?*const Projection = null,
     float_retry: ?Format = null,
-    set_retry: ?SetPick = null,
+    set_retry: ?struct { state: SetPick, candidate: Value } = null,
 };
 
 const SetPick = struct {
@@ -227,7 +227,7 @@ const Solver = struct {
             }
             return;
         };
-        if (eq.set_retry) |pick_state| return self.pickSet(pick_state, eq.object, eq.next, env, pending);
+        if (eq.set_retry) |pick| return self.acceptPick(pick.state, eq.object, pick.candidate, eq.next, env, pending);
         const p = eq.pattern;
         const w = eq.object;
         const tag = heap.tag(w);
@@ -360,17 +360,7 @@ const Solver = struct {
             .operation => |op| {
                 if (op.op == .cat or op.op == .disj) {
                     if (c.size(heap, w) != null) return self.splitSequence(op.items, w, 0, eq.next, env, pending);
-                    if (tag == .set) {
-                        if (op.items.len == 2 and (op.items[0].* == .set_item or op.items[1].* == .set_item)) {
-                            const index: usize = if (op.items[0].* == .set_item) 0 else 1;
-                            const item = op.items[index].set_item;
-                            const rest = op.items[1 - index];
-                            if (!c.isListed(w) or rest.* != .set_item)
-                                return self.pick(item, rest, w, op.op == .disj, eq.next, env, pending);
-                        }
-                        if (c.isListed(w)) return self.splitSet(op.items, w, op.op == .disj, eq.next, env, pending);
-                        return self.describedSet(op.items, w, op.op == .disj, eq.next, env, pending);
-                    }
+                    if (tag == .set) return self.matchSet(op.items, w, op.op == .disj, eq.next, env, pending);
                 }
                 if (tag == .int) return self.splitNumber(op.op, op.items, w, eq.next, env, pending);
                 if (op.op == .add or op.op == .cat or op.op == .mul) {
@@ -430,41 +420,6 @@ const Solver = struct {
                     .repetition = .{ .count = r.count + 1, .offset = r.offset + n, .lo = r.lo, .hi = r.hi },
                 },
             }, env, pending);
-        }
-    }
-
-    fn pick(self: Solver, item: *const Pattern, rest: *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
-        const heap = self.ctx.heap();
-        if (!c.isListed(set)) {
-            const pick_state: SetPick = .{
-                .singles = &.{item},
-                .rests = &.{rest},
-                .original = set,
-                .disjoint = disjoint,
-            };
-            return self.pickSet(pick_state, set, next, env, pending);
-        }
-        if (try build.build(self.ctx, item, env)) |known| {
-            defer heap.release(known);
-            self.ctx.examined += 1;
-            if (try self.member(set, known)) try self.pickOne(item, rest, known, set, disjoint, next, env, pending);
-            return;
-        }
-
-        const items = heap.arrayItems(set);
-        const filter = try self.candidateFilter(item, env);
-        defer if (filter) |f| heap.release(f.key);
-        const range = if (self.ctx.use_index and filter != null)
-            candidateRange(heap, items, filter.?)
-        else
-            items;
-        const choices = try self.span(0, @as(i128, @intCast(range.len)) - 1);
-        var i = choices.lo;
-        while (i <= choices.hi) : (i += 1) {
-            const candidate = range[@intCast(i)];
-            self.ctx.examined += 1;
-            if (filter) |f| if (f.compare(heap, candidate) != .eq) continue;
-            try self.pickOne(item, rest, candidate, set, disjoint, next, env, pending);
         }
     }
 
@@ -528,7 +483,9 @@ const Solver = struct {
         return items[bound[0]..bound[1]];
     }
 
-    fn describedSet(self: Solver, ps: []const *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+    // Pick singleton operands before partitioning. Only the remaining
+    // operands share elements of the input set.
+    fn matchSet(self: Solver, ps: []const *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const patterns = try heap.gpa.alloc(*const Pattern, ps.len);
         defer heap.gpa.free(patterns);
@@ -572,17 +529,11 @@ const Solver = struct {
                 1 => {
                     if (state.disjoint)
                         return self.solve(&.{ .pattern = state.rests[0], .object = remaining, .next = next }, env, pending);
-                    return self.coveredSet(state.rests[0], state.covered, remaining, next, env, pending);
+                    var selected = try std.ArrayList(Value).initCapacity(heap.gpa, state.covered.len);
+                    defer selected.deinit(heap.gpa);
+                    return self.coveredSet(state.rests[0], state.covered, &selected, remaining, next, env, pending);
                 },
-                else => switch ((if (state.disjoint) remaining else state.original).header().kind) {
-                    .set => return self.splitSet(state.rests, remaining, state.disjoint, next, env, pending),
-                    .range => return self.ctx.fail("unsupported: listing every element of a large range", .{}),
-                    .chars => return self.ctx.fail("unsupported: listing every element of a large set of characters", .{}),
-                    else => {
-                        const count = try enumerate.cardinal(self.ctx, remaining);
-                        heap.release(count);
-                    },
-                },
+                else => return self.splitSet(state.rests, if (state.disjoint) remaining else state.original, state.covered, state.disjoint, next, env, pending),
             }
             return;
         }
@@ -593,8 +544,22 @@ const Solver = struct {
         if (try build.build(self.ctx, item, env)) |known| {
             defer heap.release(known);
             self.ctx.examined += 1;
-            if (try self.member(if (state.disjoint) remaining else state.original, known))
-                try self.acceptPick(state, remaining, known, next, env, pending);
+            if (try self.member(set, known)) try self.matchPick(state, remaining, known, next, env, pending);
+            return;
+        }
+        if (c.isListed(set)) {
+            const items = heap.arrayItems(set);
+            const filter = try self.candidateFilter(item, env);
+            defer if (filter) |f| heap.release(f.key);
+            const range = if (self.ctx.use_index and filter != null) candidateRange(heap, items, filter.?) else items;
+            const choices = try self.span(0, @as(i128, @intCast(range.len)) - 1);
+            var i = choices.lo;
+            while (i <= choices.hi) : (i += 1) {
+                const candidate = range[@intCast(i)];
+                self.ctx.examined += 1;
+                if (filter) |f| if (f.compare(heap, candidate) != .eq) continue;
+                try self.matchPick(state, remaining, candidate, next, env, pending);
+            }
             return;
         }
         if (set.header().kind == .floats)
@@ -608,22 +573,36 @@ const Solver = struct {
             budget.* -= @intCast(n);
         }
         const key = self.key orelse Key.ofSeed("0");
-        var perm: ?seed.Permutation = if (c.isListed(set)) null else try seed.Permutation.init(heap, key.child(0, state.index), heap.retain(count));
-        defer if (perm) |*p| p.deinit(heap);
+        var perm = try seed.Permutation.init(heap, key.child(0, state.index), heap.retain(count));
+        defer perm.deinit(heap);
         var index: Value = if (self.cursor) |cursor| try cursor.chooseValue(heap, count, 1) else .small(0);
         defer heap.release(index);
         while (value.compare(heap, index, count) == .lt) {
-            const rank = if (perm) |*p| try p.at(heap, index) else heap.retain(index);
+            const rank = try perm.at(heap, index);
             defer heap.release(rank);
             const candidate = try enumerate.unrank(self.ctx, set, rank);
             defer heap.release(candidate);
             self.ctx.examined += 1;
-            try self.acceptPick(state, remaining, candidate, next, env, pending);
+            try self.matchPick(state, remaining, candidate, next, env, pending);
             if (self.cursor != null) break;
             const successor = try value.integer.calculate(heap, .add, index, .small(1));
             heap.release(index);
             index = successor;
         }
+    }
+
+    fn matchPick(self: Solver, state: SetPick, remaining: Value, candidate: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const pattern = state.singles[0];
+        return self.solve(&.{
+            .pattern = pattern,
+            .object = candidate,
+            .next = &.{
+                .pattern = pattern,
+                .object = remaining,
+                .set_retry = .{ .state = state, .candidate = candidate },
+                .next = next,
+            },
+        }, env, pending);
     }
 
     fn acceptPick(self: Solver, state: SetPick, remaining: Value, item: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
@@ -632,7 +611,7 @@ const Solver = struct {
         successor.singles = state.singles[1..];
         successor.index += 1;
         const fresh = state.disjoint or !self.memberCovered(state.covered, item);
-        const remainder = if (fresh and (state.disjoint or state.rests.len != 0))
+        const remainder = if (fresh and (state.disjoint or state.rests.len == 1))
             try remove(self.ctx, remaining, item)
         else
             heap.retain(remaining);
@@ -643,11 +622,7 @@ const Solver = struct {
             null;
         defer if (covered) |items| heap.gpa.free(items);
         if (covered) |items| successor.covered = items;
-        return self.solve(&.{
-            .pattern = state.singles[0],
-            .object = item,
-            .next = &.{ .pattern = state.singles[0], .object = remainder, .set_retry = successor, .next = next },
-        }, env, pending);
+        return self.pickSet(successor, remainder, next, env, pending);
     }
 
     fn memberCovered(self: Solver, items: []const Value, item: Value) bool {
@@ -655,18 +630,25 @@ const Solver = struct {
         return false;
     }
 
-    fn coveredSet(self: Solver, p: *const Pattern, covered: []const Value, remaining: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
-        if (covered.len == 0) return self.solve(&.{ .pattern = p, .object = remaining, .next = next }, env, pending);
+    fn coveredSet(self: Solver, p: *const Pattern, covered: []const Value, selected: *std.ArrayList(Value), remaining: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
+        if (covered.len == 0) {
+            // Union the whole subset at once, as adding individual elements
+            // can produce a different description of the remainder.
+            for (selected.items) |item| _ = heap.retain(item);
+            const extra = heap.set(selected.items) catch |err| return setError(err);
+            const rest = value.sets.unionOf(heap, heap.retain(remaining), extra) catch |err| return setError(err);
+            defer heap.release(rest);
+            return self.solve(&.{ .pattern = p, .object = rest, .next = next }, env, pending);
+        }
         const choices = try self.span(0, 1);
         var i = choices.lo;
         while (i <= choices.hi) : (i += 1) {
-            const rest = if (i == 0) heap.retain(remaining) else blk: {
-                const singleton = heap.set(&.{heap.retain(covered[0])}) catch |err| return setError(err);
-                break :blk value.sets.unionOf(heap, heap.retain(remaining), singleton) catch |err| return setError(err);
+            if (i != 0) selected.appendAssumeCapacity(covered[0]);
+            defer if (i != 0) {
+                _ = selected.pop();
             };
-            defer heap.release(rest);
-            try self.coveredSet(p, covered[1..], rest, next, env, pending);
+            try self.coveredSet(p, covered[1..], selected, remaining, next, env, pending);
         }
     }
 
@@ -852,26 +834,38 @@ const Solver = struct {
         }
     }
 
-    fn splitSet(self: Solver, ps: []const *const Pattern, target: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+    fn splitSet(self: Solver, ps: []const *const Pattern, target: Value, covered: []const Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
+        switch (target.header().kind) {
+            .set => {},
+            .range => return self.ctx.fail("unsupported: listing every element of a large range", .{}),
+            .chars => return self.ctx.fail("unsupported: listing every element of a large set of characters", .{}),
+            .floats => return self.ctx.fail("unsupported: listing every value of ^{s} is not supported yet", .{@tagName(heap.floatFormat(target))}),
+            else => {
+                const count = try enumerate.cardinal(self.ctx, target);
+                heap.release(count);
+                unreachable;
+            },
+        }
         const items = heap.arrayItems(target);
         const selected = try heap.gpa.alloc(bool, std.math.mul(usize, items.len, ps.len) catch return error.OutOfMemory);
         defer heap.gpa.free(selected);
-        try self.assignSet(ps, items, selected, 0, disjoint, next, env, pending);
+        try self.assignSet(ps, items, covered, selected, 0, disjoint, next, env, pending);
     }
 
-    fn assignSet(self: Solver, ps: []const *const Pattern, items: []const Value, assigned: []bool, i: usize, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+    fn assignSet(self: Solver, ps: []const *const Pattern, items: []const Value, covered: []const Value, assigned: []bool, i: usize, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         if (i < items.len) {
             const row = assigned[i * ps.len ..][0..ps.len];
+            // The empty subset is valid when a singleton already covers this element.
             if (!disjoint)
-                return self.assignSubset(ps, items, assigned, i, row, row.len, false, next, env, pending);
+                return self.assignSubset(ps, items, covered, assigned, i, row, row.len, self.memberCovered(covered, items[i]), next, env, pending);
             const choices = try self.span(0, @as(i128, @intCast(ps.len)) - 1);
             var col = choices.lo;
             while (col <= choices.hi) : (col += 1) {
                 @memset(row, false);
                 row[@intCast(col)] = true;
-                try self.assignSet(ps, items, assigned, i + 1, disjoint, next, env, pending);
+                try self.assignSet(ps, items, covered, assigned, i + 1, disjoint, next, env, pending);
             }
             return;
         }
@@ -881,13 +875,12 @@ const Solver = struct {
         defer heap.releaseAll(vs[0..len]);
         var selected: std.ArrayList(Value) = .empty;
         defer selected.deinit(heap.gpa);
-        for (ps, vs, 0..) |p, *v, j| {
+        for (vs, 0..) |*v, j| {
             selected.clearRetainingCapacity();
             for (items, 0..) |item, row| {
                 if (assigned[row * ps.len + j])
                     try selected.append(heap.gpa, item);
             }
-            if ((p.* == .set_item and selected.items.len != 1) or (p.* == .empty and selected.items.len != 0)) return;
             for (selected.items) |item| _ = heap.retain(item);
             v.* = heap.set(selected.items) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
@@ -898,13 +891,13 @@ const Solver = struct {
         try self.parts(ps, vs, next, env, pending);
     }
 
-    fn assignSubset(self: Solver, ps: []const *const Pattern, items: []const Value, assigned: []bool, i: usize, row: []bool, columns: usize, nonempty: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
-        if (columns == 0) return self.assignSet(ps, items, assigned, i + 1, false, next, env, pending);
+    fn assignSubset(self: Solver, ps: []const *const Pattern, items: []const Value, covered: []const Value, assigned: []bool, i: usize, row: []bool, columns: usize, nonempty: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        if (columns == 0) return self.assignSet(ps, items, covered, assigned, i + 1, false, next, env, pending);
         const choices = try self.span(if (columns == 1 and !nonempty) 1 else 0, 1);
         var bit = choices.lo;
         while (bit <= choices.hi) : (bit += 1) {
             row[columns - 1] = bit != 0;
-            try self.assignSubset(ps, items, assigned, i, row, columns - 1, nonempty or bit != 0, next, env, pending);
+            try self.assignSubset(ps, items, covered, assigned, i, row, columns - 1, nonempty or bit != 0, next, env, pending);
         }
     }
 
