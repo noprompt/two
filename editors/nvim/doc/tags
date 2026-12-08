@@ -1,0 +1,5 @@
+:TwoFormat	two.txt	/*:TwoFormat*
+two	two.txt	/*two*
+two-parser	two.txt	/*two-parser*
+two-setup	two.txt	/*two-setup*
+two.txt	two.txt	/*two.txt*

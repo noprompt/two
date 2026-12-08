@@ -26,29 +26,103 @@ has no position yet, so it is shown on the first line.
 
 ## Neovim
 
-Copy or link `editors/vim` into your runtime path, for example:
+The plugin in `editors/nvim` requires Neovim 0.11 or later. It detects
+`.two` files, sets up `///` comments, and uses Tree-sitter for highlighting
+and folding when the parser is installed. It uses the Vim syntax file
+as a fallback. Run `require('two').setup()` to enable `two --lsp`.
 
-```bash
-ln -s "$PWD/editors/vim" ~/.local/share/nvim/site/pack/two/start/two
-```
+### Install the plugin
 
-and start the server for `.two` files (Neovim 0.8 or later):
+Keep the Two checkout intact so the Neovim runtime can use the shared
+Tree-sitter queries and Vim syntax file.
+
+For lazy.nvim, add a local plugin spec with the path to your checkout:
 
 ```lua
-vim.api.nvim_create_autocmd("FileType", {
-  pattern = "two",
-  callback = function(ev)
-    vim.lsp.start({
-      name = "two",
-      cmd = { "two", "--lsp" },
-      root_dir = vim.fs.dirname(ev.file),
-    })
+{
+  dir = "/path/to/two/editors/nvim",
+  name = "two",
+  lazy = false,
+  config = function()
+    require("two").setup()
   end,
+}
+```
+
+For a native Neovim package, run these commands from the checkout root:
+
+```bash
+site="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site"
+mkdir -p "$site/pack/two/start"
+ln -s "$PWD/editors/nvim" "$site/pack/two/start/two"
+```
+
+Add `require("two").setup()` to your `init.lua`. A native start package
+does not need a plugin manager.
+
+### Build the parser
+
+On Linux, from the checkout root, build the committed parser with a C
+compiler:
+
+```bash
+site="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site"
+mkdir -p "$site/parser"
+cc -O2 -fPIC -shared -I editors/tree-sitter-two/src \
+  editors/tree-sitter-two/src/parser.c -o "$site/parser/two.so"
+```
+
+With a recent Tree-sitter CLI and host compiler, you can also run
+`tree-sitter build editors/tree-sitter-two -o "$site/parser/two.so"`.
+Restart Neovim after installation. The plugin looks for
+`parser/two.so` on the runtime path. Use `parser_path` to point to a
+parser library elsewhere. Generation is only needed after editing
+`grammar.js`; run `tree-sitter generate --abi 15` from
+`editors/tree-sitter-two` with the Tree-sitter CLI and Node.
+
+### Language server and options
+
+```lua
+require("two").setup({
+  cmd = { "two", "--lsp" },
+  lsp = true,
+  root_markers = { ".two-root" },
+  format_on_save = false,
+  format_timeout_ms = 2000,
+  folds = true,
+  -- parser_path = "/absolute/path/to/two.so",
 })
 ```
 
-`root_dir` should be the project root (the directory module paths start
-from); the file's directory is right for a flat project.
+Use `:TwoFormat` to format the current buffer through the attached server.
+Set `format_on_save = true` to format synchronously before writing. Set
+`folds = false` to keep your own fold settings.
+
+The interpreter resolves module paths from `--root DIR` or the directory
+of the first input file. The plugin uses the file's directory by default.
+For a nested project, place an empty `.two-root` in the directory that
+you would pass to `--root`. The plugin searches upward for that marker and
+sends its directory as the LSP workspace root. Set `root_markers` if your
+project uses a different marker.
+
+Run `:checkhealth two` to check PATH, the parser and the server's LSP
+initialization. See `:help two` in Neovim.
+
+### Editor tests
+
+From the checkout root:
+
+```bash
+(cd interp && dune build)
+(cd editors/tree-sitter-two && tree-sitter test)
+editors/tree-sitter-two/test/parse-corpus.sh
+editors/nvim/test/run.sh
+```
+
+The corpus checker uses `two --fmt` to identify reference syntax
+rejections and requires every other example and interpreter fixture to
+parse without errors or missing nodes. The headless tests use the local
+OCaml executable and a temporary runtime with a freshly compiled parser.
 
 ## Vim
 
