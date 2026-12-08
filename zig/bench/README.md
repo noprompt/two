@@ -51,6 +51,33 @@ build with `-Doptimize=ReleaseFast` (the harness passes
 | Arithmetic | 2,000 iterations of a multiply-add accumulator |
 | Jobs | 10,000 request/acknowledgment pairs between two jobs |
 
+## Results on the host
+
+A full `zig/bench/run.sh --runs 5` at `2f284cd` on the same machine, outside
+any sandbox, with the OCaml interpreter and `interp/twoc` built by dune as
+usual and nothing else running. Each cell is **milliseconds / peak MiB**
+(median wall time of five runs, maximum peak RSS). These supersede the
+OCaml columns below, which were measured with a hand-linked OCaml build.
+
+| Case | OCaml interp. | Zig interp. | OCaml compiled | Zig compiled |
+|---|---:|---:|---:|---:|
+| startup | 2.50 / 6.5 | 0.82 / 3.8 | 3.58 / 6.5 | 0.98 / 3.8 |
+| literal | 139.07 / 54.7 | 40.92 / 44.1 | 130.12 / 54.5 | 35.04 / 44.1 |
+| json-decode | 756.85 / 39.8 | 8.38 / 7.5 | 7.04 / 10.3 | 8.79 / 7.6 |
+| json-encode | 89.69 / 42.7 | 7.70 / 6.8 | 28.12 / 39.3 | 8.30 / 8.4 |
+| lists | 40.70 / 41.9 | 2.94 / 4.8 | 7.12 / 11.2 | 4.88 / 7.1 |
+| sets | 43.73 / 38.5 | 6.19 / 4.6 | 18.01 / 25.4 | 7.73 / 7.0 |
+| partition | 141.34 / 48.6 | 36.61 / 4.0 | 178.67 / 49.6 | 38.96 / 6.3 |
+| grep-lines | 784.71 / 54.5 | 97.52 / 20.4 | 913.45 / 56.0 | 107.39 / 22.8 |
+| guide-many | 4.44 / 7.9 | 1.91 / 5.1 | 5.83 / 8.7 | 4.20 / 6.2 |
+| guide-float | 4.86 / 7.8 | 1.64 / 5.4 | 6.44 / 9.0 | 3.14 / 6.5 |
+| guide-fold | 4.22 / 7.8 | 1.89 / 5.2 | 6.06 / 8.8 | 3.18 / 6.3 |
+| tail | 734.11 / 104.3 | 3.96 / 5.2 | 5.89 / 8.3 | 2.12 / 4.6 |
+| deep | 444.67 / 65.2 | 4.54 / 5.5 | 3.41 / 7.4 | 3.58 / 5.7 |
+| wide-first | 12.14 / 17.2 | 10.30 / 3.8 | 8.94 / 15.8 | 8.71 / 4.0 |
+| arithmetic | 530.13 / 48.3 | 3.90 / 4.4 | 810.88 / 52.0 | 3.09 / 4.8 |
+| jobs | 502.24 / 39.8 | 75.70 / 6.0 | 488.36 / 39.9 | 75.06 / 6.0 |
+
 ## Results
 
 The native compiler work targets JSON decode and recursive words. The
