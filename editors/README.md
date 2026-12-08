@@ -2,11 +2,16 @@
 
 Two parts: files that teach an editor the syntax, and a language server
 built into the interpreter (`two --lsp`) that any editor with LSP support
-can use. Put `two` on your `PATH` first (after `cd interp && dune build`):
+can use. Build from the checkout root and put `two` on your `PATH`.
 
 ```bash
-ln -s "$PWD/interp/_build/default/bin/main.exe" ~/.local/bin/two
+(cd zig && zig build)
+ln -s "$PWD/zig/zig-out/bin/two" ~/.local/bin/two
 ```
+
+For hover with inferred effects, build the OCaml runtime with
+`(cd interp && dune build)` and use `interp/_build/default/bin/main.exe`
+as `two`. Hover in the Zig runtime is pending effect inference.
 
 ## The language server
 
@@ -121,8 +126,9 @@ editors/nvim/test/run.sh
 
 The corpus checker uses `two --fmt` to identify reference syntax
 rejections and requires every other example and interpreter fixture to
-parse without errors or missing nodes. The headless tests use the local
-OCaml executable and a temporary runtime with a freshly compiled parser.
+parse without errors or missing nodes. The headless tests use `two` on PATH when available, with the local
+OCaml executable as the fallback. They compile the parser into a temporary
+runtime.
 
 ## Vim
 

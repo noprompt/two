@@ -14,6 +14,8 @@ zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
 ./test/load.sh        # compare load diagnostics with OCaml
 ./test/eval.sh        # compare pure answers with OCaml, including duplicates
+./test/check.sh       # compare analyzer warnings and exit status with OCaml
+./test/lsp.py         # compare supported LSP requests with OCaml (build both runtimes first)
 ```
 
 ## Layers
@@ -30,9 +32,9 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, committed effect controls, and cooperative jobs implemented; some large and nested matches still use eager search |
-| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
+| `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer implemented and compared with OCaml. Effect inference pending |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
-| `lsp` | `--lsp` | `lsp.ml` | |
+| `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, definitions, symbols and formatting implemented. Hover pending effect inference |
 | `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
@@ -48,10 +50,15 @@ Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
 answer per line. An effect entry such as `--main hello!main` writes its
 own output. Arguments after `--` are available through `std/os!args`.
 
+Run `zig-out/bin/two --check FILE…` to report analyzer warnings, or
+`zig-out/bin/two --lsp` to start the editor server. Pass `--ext LIBRARY`
+before `--lsp` to make an extension’s words and sets available to the
+server. See [editor support](../editors/README.md) for installation.
+
 The shared harness accepts
 `TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
-directory. It uses OCaml for the analyzer, language server, compiler
-tools, and pattern-guide freshness. The networking checks require
+directory. It uses OCaml for effect inference and coverage, LSP
+hover, compiler tools, and pattern-guide freshness. The networking checks require
 localhost TCP access.
 
 ## Values and memory

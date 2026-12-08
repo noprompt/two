@@ -8,10 +8,13 @@ const diagnostic = @import("diagnostic.zig");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
+pub const Overlay = struct { file: []const u8, text: []const u8 };
+
 pub const Options = struct {
     files: []const []const u8 = &.{},
     root: ?[]const u8 = null,
-    main: []const u8,
+    main: ?[]const u8 = null,
+    overlays: []const Overlay = &.{},
     input: []const u8 = "[]",
     registry: ?*const @import("../ext.zig").Registry = null,
 };
@@ -39,30 +42,48 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
 
     var parse_diag: syntax.Diagnostic = .{};
     defer parse_diag.deinit(allocator);
-    var main = syntax.parseWord(allocator, heap, options.main, &parse_diag) catch |err| switch (err) {
+    var entry: ?syntax.Name = null;
+    var main = if (options.main) |word| syntax.parseWord(allocator, heap, word, &parse_diag) catch |err| switch (err) {
         error.InvalidSyntax => return diag.syntaxError(allocator, "--main", parse_diag),
         else => |e| return e,
-    };
-    defer main.deinit();
-    if (main.root.path.len == 0) {
-        if (options.files.len == 0)
-            return project.fail("--main {s} needs a module: write module.word, or name the file", .{options.main});
-        main.root.path = try project.moduleOf(options.files[0]);
+    } else null;
+    defer if (main) |*parsed| parsed.deinit();
+    if (main) |parsed| {
+        entry = parsed.root;
+        if (entry.?.path.len == 0) {
+            if (options.files.len == 0)
+                return project.fail("--main {s} needs a module: write module.word, or name the file", .{options.main.?});
+            entry.?.path = try project.moduleOf(options.files[0]);
+        }
+    }
+
+    // Open files outside this project do not participate in loading.
+    for (options.overlays) |overlay| {
+        const module = project.moduleOf(overlay.file) catch |err| switch (err) {
+            error.InvalidProgram => {
+                diag.deinit(allocator);
+                continue;
+            },
+            else => return err,
+        };
+        try project.overlays.put(temp, module, overlay.text);
     }
 
     try project.parse("", "", builtin.prelude);
     for (options.files) |file| try project.visit(try project.moduleOf(file), file);
-    try project.visit(main.root.path, try project.fileOf(main.root.path));
+    if (entry) |ref| try project.visit(ref.path, try project.fileOf(ref.path));
 
     const resolver: resolve.Resolver = .{ .program = &program, .allocator = allocator, .diag = diag };
     try resolver.resolve();
 
-    program.input = syntax.parsePattern(allocator, heap, options.input, &parse_diag) catch |err| switch (err) {
-        error.InvalidSyntax => return diag.syntaxError(allocator, "--input", parse_diag),
-        else => |e| return e,
-    };
-    program.input.?.root = try resolver.pattern(null, program.input.?.root, false);
-    program.entry = try resolver.entry(main.root);
+    if (entry) |ref| {
+        program.input = syntax.parsePattern(allocator, heap, options.input, &parse_diag) catch |err| switch (err) {
+            error.InvalidSyntax => return diag.syntaxError(allocator, "--input", parse_diag),
+            else => |e| return e,
+        };
+        program.input.?.root = try resolver.pattern(null, program.input.?.root, false);
+        program.entry = try resolver.entry(ref);
+    }
     return program;
 }
 
@@ -111,6 +132,7 @@ const Project = struct {
     normalized_root: []const u8,
     program: *resolve.Program,
     seen: std.StringHashMapUnmanaged(void) = .empty,
+    overlays: std.StringHashMapUnmanaged([]const u8) = .empty,
 
     fn fail(self: *Project, comptime fmt: []const u8, args: anytype) diagnostic.Error {
         return self.diag.fail(self.allocator, "error: " ++ fmt, args);
@@ -169,6 +191,10 @@ const Project = struct {
         }
         const slot = try self.seen.getOrPut(self.temp, module);
         if (slot.found_existing) return;
+        if (self.overlays.get(module)) |text| {
+            try self.parse(module, file, text);
+            return self.visitRequirements();
+        }
         _ = Io.Dir.cwd().statFile(self.io, file, .{}) catch |err| switch (err) {
             error.Canceled => return fileError(self.diag, self.allocator, file, err),
             else => return self.fail("no module {s}: {s} does not exist", .{ module, file }),
@@ -179,7 +205,10 @@ const Project = struct {
         };
         defer self.allocator.free(text);
         try self.parse(module, file, text);
+        try self.visitRequirements();
+    }
 
+    fn visitRequirements(self: *Project) diagnostic.Error!void {
         const declarations = self.program.sources.items[self.program.sources.items.len - 1].document.declarations;
         for (declarations) |decl| {
             if (decl == .req) try self.visit(decl.req, try self.fileOf(decl.req));

@@ -24,5 +24,6 @@ test {
     _ = syntax;
     _ = load;
     _ = eval;
+    _ = lsp;
     _ = @import("evaluation_tests.zig");
 }

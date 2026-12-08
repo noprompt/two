@@ -21,6 +21,7 @@ pub const parsePattern = parser.parsePattern;
 pub const parseWord = parser.parseWord;
 pub const formatProgram = @import("syntax/format.zig").program;
 pub const formatPattern = @import("syntax/format.zig").pattern;
+pub const firstControlLine = @import("syntax/format.zig").firstControlLine;
 pub const showControl = @import("syntax/format.zig").showControl;
 
 const tree = @import("syntax/tree.zig");

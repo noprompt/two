@@ -3,11 +3,15 @@ set -euo pipefail
 
 plugin=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$plugin/../.." && pwd)
-two="$repo/interp/_build/default/bin/main.exe"
-
-if [[ ! -x $two ]]; then
-  (cd "$repo/interp" && dune build)
+# Use the runtime on PATH when supplied. Otherwise use the checkout's oracle.
+two=$(type -P two || true)
+if [[ -z $two ]]; then
+  two="$repo/interp/_build/default/bin/main.exe"
+  if [[ ! -x $two ]]; then
+    (cd "$repo/interp" && dune build)
+  fi
 fi
+two=$(realpath "$two")
 
 scratch=$(mktemp -d "$repo/interp/_build/two-nvim.XXXXXX")
 trap 'rm -r -- "$scratch"' EXIT

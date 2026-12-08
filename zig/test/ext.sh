@@ -38,6 +38,8 @@ req test/native
 !stop { exe test/native!open exe test/native!stop }
 TWO
 
+run 0 '0 warnings' '' --ext "$native" --check "$tmp/main.two"
+
 run 0 '[1 "ok"]' '' --ext "$native" --main main.echo --input '[1 "ok"]'
 run 0 '' '' --ext "$native" --main main.fail
 run 0 '"native"' '' --ext "$native" --main main.label --input '"native"'

@@ -7,10 +7,11 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
 OCAML_TWO=./_build/default/bin/main.exe
 TWO=${TWO:-$OCAML_TWO}
-# The analyzer, language server, compiler and pattern-guide freshness
-# checks stay on OCaml until their Zig tools are available.
+# Effect inference (including cover) and LSP hover stay on OCaml until
+# the Zig inference port lands. Compiler and pattern-guide
+# freshness checks use the OCaml reference.
 if [[ $TWO != "$OCAML_TWO" ]]; then
-  echo "Using OCaml for --check, --effects, --lsp, twoc, compiler reports, and pattern-guide freshness."
+  echo "Using OCaml for --effects, LSP hover, twoc, compiler reports, and pattern-guide freshness."
 fi
 # Two projects: the examples, and the test modules in test/. A run goes to
 # the project of its --main word's module.
@@ -183,11 +184,11 @@ if [ "$got" == "8189 0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "F
 # whether a run errs does not depend on the seed, even when answers come first
 errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWOP --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
-got=$($OCAML_TWO --check test/lang.two 2>&1)
+got=$($TWO --check test/lang.two 2>&1)
 if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" \
   && echo "$got" | grep -q "lang.die-unbuilt: ?/x is not bound here, so this die cannot build its message"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lang --check: $got"; fi
-got=$($OCAML_TWO --check test/effects.two 2>&1)
+got=$($TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
 got=$(timeout 20 $TWO test/rep-outside.two --main rep-outside.x 2>&1)
@@ -383,14 +384,14 @@ done
 
 # The analyzer finds every trap we hit, and nothing in the examples
 # (patterns.two deliberately contains four programs that fail).
-out=$($OCAML_TWO --check test/traps.two)
+out=$($TWO --check test/traps.two)
 for w in softcut reuse loop flounder unbound twice kinds; do
   if echo "$out" | grep -q "^traps.$w:"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check misses traps.$w"; fi
 done
 for w in fine; do
   if echo "$out" | grep -q "^traps.$w:"; then fail=$((fail+1)); echo "FAIL --check wrongly flags traps.$w"; else pass=$((pass+1)); fi
 done
-n=$($OCAML_TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
+n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
 if [ "$n" == "0 warnings" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check on examples: $n"; fi
 
 # modules: a file is a module, req loads and permits, paths from the root
@@ -698,10 +699,10 @@ rm -rf "$cdir"
 
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
 # definition, symbols and formatting over a session
-got=$(timeout 60 python3 test/lsp.py ../examples $OCAML_TWO 2>&1)
-want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
+got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" --without-hover 2>&1)
+hover=$(timeout 60 python3 test/lsp.py ../examples "$OCAML_TWO" --hover-only 2>&1)
+want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'textDocumentSync']
 warnings: 5 clean: []
-hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?/a . []) ?/b^u32)} \`\`\`
 definition: 10
 symbols: ['.reverse', '.length', '.at-least-2']
 syntax error: [(3, 1, 'unexpected end of input')]
@@ -709,7 +710,9 @@ unknown word: [(1, 1, 'unknown word nope in module lists')]
 format: .a|{ get 1 }|
 other module: json.two True
 shutdown: None"
-if [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; fi
+want_hover='hover: `lists.length`: every `(in out)` it can have ```two {((?/a . []) ?/b^u32)} ```'
+if [ "$got" == "$want" ] && [ "$hover" == "$want_hover" ]; then
+  pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; echo "$hover"; fi
 # two --fmt reads a pipe, as an editor's format command does
 if [ "$(printf '.a   {get   1}\n' | $TWO --fmt /dev/stdin)" == $'.a\n{ get 1 }' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL fmt from a pipe"; fi
 

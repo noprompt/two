@@ -46,6 +46,8 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     var entry: ?[]const u8 = null;
     var input: []const u8 = "[]";
     var format = false;
+    var check = false;
+    var lsp = false;
     var quiet = false;
     var stats = false;
     var use_index = true;
@@ -59,6 +61,14 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         if (std.mem.eql(u8, arg, "--")) break;
         if (std.mem.eql(u8, arg, "--fmt")) {
             format = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--lsp")) {
+            lsp = true;
+            break;
+        }
+        if (std.mem.eql(u8, arg, "--check")) {
+            check = true;
             continue;
         }
         if (std.mem.eql(u8, arg, "--quiet")) {
@@ -115,17 +125,17 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             return 2;
         }
     }
-    if (format) {
+    if (format and !lsp) {
         for (files.items) |file| {
             const status = try formatFile(init, out, file);
             if (status != 0) return status;
         }
         return 0;
     }
-    const main_word = entry orelse {
+    if (!lsp and !check and entry == null) {
         try writeStderr(init.io, usage);
         return 2;
-    };
+    }
     var loaded: extensions.Libraries = .{};
     defer loaded.deinit(init.gpa);
     var vm: two.ext.Vm = .{ .heap = two.value.Heap.init(init.gpa), .args = if (i < args.len) args[i + 1 ..] else &.{} };
@@ -147,20 +157,34 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             return 2;
         }
     }
+    if (lsp) {
+        var buffer: [8192]u8 = undefined;
+        var in: Io.File.Reader = .initStreaming(.stdin(), init.io, &buffer);
+        try two.lsp.serve(init.gpa, init.io, heap, &registry, &in.interface, out);
+        return 0;
+    }
     var program = two.load.project(init.gpa, heap, init.io, .{
         .files = files.items,
         .root = root,
-        .main = main_word,
+        .main = if (check) null else entry,
         .input = input,
         .registry = &registry,
     }, &diag) catch |err| switch (err) {
         error.InvalidProgram => {
             try writeStderr(init.io, diag.message);
-            return diag.status;
+            return if (check) 2 else diag.status;
         },
         else => |e| return e,
     };
     defer program.deinit();
+    if (check) {
+        const warnings = try two.check.analyze(arena, &program);
+        for (warnings) |warning| {
+            try out.print("{s}: {s}\n    {s}\n", .{ warning.where, warning.message, warning.at });
+        }
+        try out.print("{d} warning{s}\n", .{ warnings.len, if (warnings.len == 1) "" else "s" });
+        return if (warnings.len == 0) 0 else 1;
+    }
     var ctx: two.eval.Context = .{ .program = &program, .use_index = use_index };
     defer if (ctx.message) |message| heap.gpa.free(message);
     const status = evaluate(&ctx, out, seed, first, quiet) catch |err| switch (err) {

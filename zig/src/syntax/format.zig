@@ -365,6 +365,21 @@ pub fn pattern(allocator: Allocator, heap: *const value.Heap, p: *const Pattern,
     try fmt.pattern(out, p);
 }
 
+/// The first line of a control in the standard layout.
+pub fn firstControlLine(allocator: Allocator, heap: *const value.Heap, ctl: *const Control) Error![]const u8 {
+    var diag: tree.Diagnostic = .{};
+    defer diag.deinit(allocator);
+    const fmt: Formatter = .{
+        .arena = allocator,
+        .heap = heap,
+        .diag_allocator = allocator,
+        .diag = &diag,
+    };
+    var lines: Lines = .empty;
+    try fmt.control(&lines, ctl);
+    return if (lines.items.len == 0) "" else lines.items[0];
+}
+
 /// A control on one line, as used in evaluation diagnostics.
 pub fn showControl(allocator: Allocator, heap: *const value.Heap, ctl: *const Control, out: *Writer) Error!void {
     var arena = std.heap.ArenaAllocator.init(allocator);
