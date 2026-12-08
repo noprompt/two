@@ -63,35 +63,75 @@ const Frame = union(enum) {
     }
 };
 
+// Alternative threads share the pending continuation. Pushing and popping
+// transfer ownership of the top link and never copy the rest of the stack.
+const FrameLink = struct {
+    refs: usize = 1,
+    frame: Frame,
+    previous: ?*FrameLink,
+
+    fn retain(link: ?*FrameLink) ?*FrameLink {
+        if (link) |top| top.refs += 1;
+        return link;
+    }
+
+    fn release(link: ?*FrameLink, heap: *Heap) void {
+        var rest = link;
+        while (rest) |top| {
+            top.refs -= 1;
+            if (top.refs != 0) break;
+            rest = top.previous;
+            top.frame.deinit(heap);
+            heap.gpa.destroy(top);
+        }
+    }
+};
+
 const Thread = struct {
     answer: Answer,
     key: Key,
-    frames: std.ArrayList(Frame) = .empty,
+    frames: ?*FrameLink = null,
     owners: std.ArrayList(*Choice) = .empty,
     otherwise: ?*Choice = null,
 
     fn deinit(t: *Thread, heap: *Heap) void {
         t.answer.deinit(heap);
-        for (t.frames.items) |frame| frame.deinit(heap);
-        t.frames.deinit(heap.gpa);
+        FrameLink.release(t.frames, heap);
         for (t.owners.items) |choice| choice.release(heap.gpa);
         t.owners.deinit(heap.gpa);
         if (t.otherwise) |choice| choice.release(heap.gpa);
     }
 
     fn clone(t: *const Thread, heap: *Heap) c.Error!Thread {
-        var copy: Thread = .{ .answer = t.answer.clone(heap), .key = t.key };
+        var copy: Thread = .{
+            .answer = t.answer.clone(heap),
+            .key = t.key,
+            .frames = FrameLink.retain(t.frames),
+        };
         errdefer copy.deinit(heap);
-        try copy.frames.ensureTotalCapacity(heap.gpa, t.frames.items.len);
         try copy.owners.ensureTotalCapacity(heap.gpa, t.owners.items.len);
-        for (t.frames.items) |frame| copy.frames.appendAssumeCapacity(frame.clone());
         for (t.owners.items) |choice| copy.owners.appendAssumeCapacity(choice.retain());
         return copy;
     }
 
     fn push(t: *Thread, heap: *Heap, frame: Frame) c.Error!void {
         errdefer frame.deinit(heap);
-        try t.frames.append(heap.gpa, frame);
+        const link = try heap.gpa.create(FrameLink);
+        link.* = .{ .frame = frame, .previous = t.frames };
+        t.frames = link;
+    }
+
+    fn pop(t: *Thread, heap: *Heap) ?Frame {
+        const link = t.frames orelse return null;
+        if (link.refs == 1) {
+            const frame = link.frame;
+            t.frames = link.previous;
+            heap.gpa.destroy(link);
+            return frame;
+        }
+        link.refs -= 1;
+        t.frames = FrameLink.retain(link.previous);
+        return link.frame.clone();
     }
 
     fn enter(t: *Thread, heap: *Heap, ctl: Control) c.Error!void {
@@ -260,7 +300,7 @@ const Machine = struct {
     fn runThread(m: *Machine, job: *Job, t: *Thread, resumed_timer: bool) c.Error!?Waiting {
         const h = m.heap();
         var timer = resumed_timer;
-        while (t.frames.pop()) |frame| {
+        while (t.pop(h)) |frame| {
             defer frame.deinit(h);
             const ctl = switch (frame) {
                 .control => |ctl| ctl,
@@ -338,7 +378,7 @@ const Machine = struct {
                 },
                 .group, .all => |child| try t.enter(h, child.*),
                 .block => |child| {
-                    if (t.frames.items.len == 0 or t.frames.items[t.frames.items.len - 1] != .restore)
+                    if (t.frames == null or t.frames.?.frame != .restore)
                         try t.push(h, .{ .restore = c.retain(t.answer.env) });
                     c.release(h, t.answer.env);
                     t.answer.env = null;

@@ -15,17 +15,8 @@ pub fn build(ctx: *Context, p: *const Pattern, env: Env) c.Error!?Value {
 }
 
 pub fn string(heap: *value.Heap, points: []const u21) c.Error!?Value {
-    var text: std.ArrayList(u8) = .empty;
-    defer text.deinit(heap.gpa);
-    for (points) |cp| {
-        var bytes: [4]u8 = undefined;
-        const len = std.unicode.utf8Encode(cp, &bytes) catch return null;
-        try text.appendSlice(heap.gpa, bytes[0..len]);
-    }
-    return heap.strUtf8(text.items) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => unreachable,
-    };
+    for (points) |cp| if (!std.unicode.utf8ValidCodepoint(cp)) return null;
+    return try heap.strCodepoints(points);
 }
 
 fn setResult(result: value.Error!Value) c.Error!?Value {
@@ -125,8 +116,30 @@ pub fn construct(ctx: *Context, p: *const Pattern, env: Env, width: ?Width, fw: 
         },
         .vector, .operation => {
             const qs = if (p.* == .vector) p.vector else p.operation.items;
-            const parts = try heap.gpa.alloc(Value, qs.len);
-            defer heap.gpa.free(parts);
+            if (p.* == .operation and (p.operation.op == .cat or p.operation.op == .disj)) {
+                var count: usize = 0;
+                for (qs) |q| {
+                    if (q.* != .list_item and q.* != .nil) break;
+                    count += @intFromBool(q.* == .list_item);
+                } else if (qs.len != 0) {
+                    const items = try heap.gpa.alloc(Value, count);
+                    var owned = true;
+                    var filled: usize = 0;
+                    defer if (owned) {
+                        heap.releaseAll(items[0..filled]);
+                        heap.gpa.free(items);
+                    };
+                    for (qs) |q| if (q.* == .list_item) {
+                        items[filled] = try construct(ctx, q.list_item, env, width, fw) orelse return null;
+                        filled += 1;
+                    };
+                    owned = false;
+                    return try heap.listOwned(items);
+                }
+            }
+            var scratch: [8]Value = undefined;
+            const parts = if (qs.len <= scratch.len) scratch[0..qs.len] else try heap.gpa.alloc(Value, qs.len);
+            defer if (qs.len > scratch.len) heap.gpa.free(parts);
             var count: usize = 0;
             defer heap.releaseAll(parts[0..count]);
             for (qs, parts) |q, *slot| {
@@ -302,35 +315,32 @@ pub fn combine(ctx: *Context, op: syntax.Operator, parts: []const Value, width: 
             switch (tag) {
                 .list => {
                     const items = try heap.gpa.alloc(Value, length);
-                    defer heap.gpa.free(items);
                     var i: usize = 0;
                     for (parts) |v| for (heap.listItems(v)) |item| {
                         items[i] = heap.retain(item);
                         i += 1;
                     };
-                    return try heap.list(items);
+                    return try heap.listOwned(items);
                 },
                 .str => {
                     const items = try heap.gpa.alloc(u21, length);
-                    defer heap.gpa.free(items);
                     var i: usize = 0;
                     for (parts) |v| {
                         const slice = heap.strItems(v);
                         @memcpy(items[i..][0..slice.len], slice);
                         i += slice.len;
                     }
-                    return string(heap, items);
+                    return try heap.strOwned(items);
                 },
                 .bytes => {
                     const items = try heap.gpa.alloc(u8, length);
-                    defer heap.gpa.free(items);
                     var i: usize = 0;
                     for (parts) |v| {
                         const slice = heap.bytesItems(v);
                         @memcpy(items[i..][0..slice.len], slice);
                         i += slice.len;
                     }
-                    return try heap.bytes(items);
+                    return try heap.bytesOwned(items);
                 },
                 else => unreachable,
             }

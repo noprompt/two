@@ -16,5 +16,5 @@ mkdir -p "$here/.zig-cache"
 work=$(mktemp -d "$here/.zig-cache/twoc.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 "$compiler" --compile "$@" > "$work/program.zig"
-zig build --build-file "$here/build.zig" -Dprogram="$work/program.zig" --prefix "$work/install"
+zig build --build-file "$here/build.zig" -Dprogram="$work/program.zig" --prefix "$work/install" ${TWO_OPTIMIZE:+-Doptimize="$TWO_OPTIMIZE"}
 cp -- "$work/install/bin/two" "$output"
