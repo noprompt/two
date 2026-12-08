@@ -262,6 +262,8 @@ let program ~prelude (sources : source list) =
       t.raw_words <- SMap.add k (b.path, BNative k) t.raw_words)
     Builtins.all;
   collect t [] prelude;
+  let results = Parser.parse_program Prelude.result_source in
+  List.iter (fun m -> collect t ["std"; m] results) Prelude.result_modules;
   List.iter
     (fun src ->
       let k = path_key src.spath in

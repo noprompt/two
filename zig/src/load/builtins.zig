@@ -87,3 +87,18 @@ pub const prelude =
     \\  get { set ?'v  get [?'v ?'v] }
     \\}
 ;
+
+// Ordinary Two, matching Prelude.result_source in the reference.
+pub const result_modules = [_][]const u8{ "std/io", "std/fs", "std/net", "std/proc" };
+pub const result_source =
+    \\/// "Unwrap a success answer, or stop with the exception's reason."
+    \\.ok
+    \\{  set [:ok]
+    \\   get []
+    \\|  set [:ok ?'value]
+    \\   get ?'value
+    \\|  set [:ok ?'first ?'second] . ?'rest
+    \\   get [?'first ?'second] . ?'rest
+    \\|  set [:error ?'why]
+    \\   die ?'why }
+;

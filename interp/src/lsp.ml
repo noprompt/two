@@ -281,7 +281,10 @@ let word_doc sources path name =
   in
   match List.find_opt (fun (s : Resolve.source) -> Syntax.path_key s.spath = path) sources with
   | Some s -> find [] s.decls
-  | None -> []
+  | None ->
+      if List.exists (fun m -> path = "std/" ^ m) Prelude.result_modules then
+        find [] (Parser.parse_program Prelude.result_source)
+      else []
 
 let sites text =
   let out = ref [] in

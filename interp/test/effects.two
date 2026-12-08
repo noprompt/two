@@ -7,14 +7,16 @@ req std/io
 
 !fails
 {  exe std/io!stdout
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out 42]
    exe std/io!write
    set [std/io:ok] }
 
 !case
 {  exe std/io!stdout
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out "b\n"]
    (  set [?'h "a\n"]
       exe std/io!write

@@ -440,7 +440,8 @@ req std/io
 /// "writes bytes to a file, reads them back whole, then in chunks through a handle"
 !tour
 {  exe std/fs!temp-dir
-   set [std/fs:ok ?'dir]
+   exe std/fs.ok
+   set ?'dir
    get ?'dir . "/data.bin"
    set ?'f
    get [?'f (x"00ff10" . u32le(123456) . utf8("λ"))]
@@ -451,7 +452,8 @@ req std/io
    exe std/io!print
    get [std/io:read ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?'h]
+   exe std/io.ok
+   set ?'h
    get ?'h
    exe std/io!read
    exe std/io!print
@@ -466,9 +468,11 @@ req std/io
    exe std/io!print
    get ?'h
    exe std/io!close
+   exe std/io.ok
    get [std/io:append ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out x"0a"]
    exe std/io!write
    exe std/io!print
@@ -477,9 +481,11 @@ req std/io
    exe std/io!print
    get ?'out
    exe std/io!close
+   exe std/io.ok
    get ?'f
    exe std/fs!info
-   set [std/fs:ok [?'kind ?'size ?'when]]
+   exe std/fs.ok
+   set [?'kind ?'size ?'when]
    get ?'size
    exe std/io!print
    get ?'f
@@ -757,10 +763,10 @@ req std/io
       (sequence
         (call
           (qualified_word))
+        (call
+          (qualified_word))
         (pattern_control
-          (list
-            (symbol)
-            (variable)))
+          (variable))
         (pattern_control
           (concatenation
             (variable)
@@ -796,10 +802,10 @@ req std/io
             (symbol)))
         (call
           (qualified_word))
+        (call
+          (qualified_word))
         (pattern_control
-          (list
-            (symbol)
-            (variable)))
+          (variable))
         (pattern_control
           (variable))
         (call
@@ -832,6 +838,8 @@ req std/io
           (qualified_word))
         (pattern_control
           (variable))
+        (call
+          (qualified_word))
         (call
           (qualified_word))
         (pattern_control
@@ -841,10 +849,10 @@ req std/io
             (symbol)))
         (call
           (qualified_word))
+        (call
+          (qualified_word))
         (pattern_control
-          (list
-            (symbol)
-            (variable)))
+          (variable))
         (pattern_control
           (list
             (variable)
@@ -865,17 +873,19 @@ req std/io
           (variable))
         (call
           (qualified_word))
+        (call
+          (qualified_word))
         (pattern_control
           (variable))
         (call
           (qualified_word))
+        (call
+          (qualified_word))
         (pattern_control
           (list
-            (symbol)
-            (list
-              (variable)
-              (variable)
-              (variable))))
+            (variable)
+            (variable)
+            (variable)))
         (pattern_control
           (variable))
         (call

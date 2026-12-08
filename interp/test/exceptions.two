@@ -1,0 +1,103 @@
+req std/fs
+req std/io
+req std/net
+req std/proc
+
+!all-arms
+{  exe std/io!read
+   (  set [std/io:ok ?'c]
+   |  set [std/io:end] ) }
+
+!all-soft-arms
+{  exe std/io!read
+   (  set [std/io:ok ?'c]
+   ;  set [std/io:end] ) }
+
+!called
+{  exe std/net!accept
+   exe .listener-only }
+
+!fs
+{  exe std/fs!info
+   set [std/fs:ok ?'info] }
+
+!proc
+{  exe std/proc!run
+   set [?'tag ?'status ?'output ?'errors] }
+
+!sized
+{  exe std/io!write
+   set sized(1 ?'result) }
+
+!split
+{  exe std/io!read-bytes
+   set [std/io:ok] . ?'rest }
+
+!wrong-module
+{  exe std/io!write
+   exe std/fs.ok }
+
+!optional-end
+{  exe std/io!read
+   exe std/io.ok }
+
+!optional-none
+{  exe std/fs!info
+   exe std/fs.ok }
+
+!binding
+{  exe std/io!read
+   set ?'answer }
+
+!explicit-arm
+{  exe std/io!read
+   (  set [std/io:ok ?'value]
+   ;  set [std/io:error ?'why]
+      die ?'why ) }
+
+!explicit-alternative
+{  exe std/io!read
+   (  set [std/io:error ?'why]
+      die ?'why
+   |  set [std/io:end] ) }
+
+!get
+{  exe std/io!write
+   get [] }
+
+!next-effect
+{  exe std/io!write
+   exe std/io!print }
+
+!process-stream
+{  exe std/io!stdout
+   set [std/io:ok ?'out] }
+
+!shape-unknown
+{  exe std/fs!info
+   set ?'prefix . [?'why] }
+
+!passthrough
+{  exe std/io!write
+   /// "the comment is the next step"
+   set [std/io:ok] }
+
+!returned
+{ exe std/io!write }
+
+!recursive
+{  exe std/io!write
+   exe .loop }
+
+!throw
+{  exe std/io!write
+   exe std/io.ok }
+
+.listener-only
+{ exe .listener-shape }
+
+.listener-shape
+{ set [std/net:ok ?'listener ?'peer] }
+
+.loop
+{ exe .loop }

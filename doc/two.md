@@ -951,9 +951,10 @@ standalone negation: nothing turns success into failure.
 **Errors and exceptions.** An *exception* is an expected condition, such as
 a missing file or an HTTP 500 response, and is data: `[std/io:error why]`, a
 symbol, an error message in the object. A program handles it with `set`
-and `;` like any other object. An *error* means the program cannot run at
-all, and nothing in the program can handle it: `die p` stops the whole
-program with the message `σ(p)` (a string is shown as its text), as
+and `;` like any other object, or calls the module’s `.ok` word to
+unwrap a success and stop with the reason on an exception. An *error* means
+the program cannot run at all. Nothing in the program can handle it.
+`die p` stops the whole program with the message `σ(p)` (a string is shown as its text), as
 Haskell's `error` does. The interpreter raises the same kind of error
 itself when a program asks for something the language refuses: an `in(…)`
 whose set is never bound, listing the members of an infinite `^(…)` set, a
@@ -1276,19 +1277,21 @@ it is called. A module may have both `.name` and `!name`.
 **The `std/io` module** is native, and a file uses it with `req std/io`. Names and handles are different things: the
 process streams (`std/io:stdin`, `std/io:stdout`, `std/io:stderr`) and paths are
 names, and only opening makes a handle, an object of its own kind that no
-pattern can construct, so code can only use streams it was given. Every
-`std/io` word reports errors as data and never fails:
+pattern can construct, so code can only use streams it was given. The effect words
+report errors as data:
 
 | Word | Object in | Answers |
 |---|---|---|
 | `std/io!open` | `[std/io:read name]`, `[std/io:write name]`, `[std/io:append name]`, each with an optional encoding: `[std/io:read name std/io:latin1]` | `[std/io:ok handle]` or `[std/io:error why]` |
 | `std/io!stdin`, `std/io!stdout`, `std/io!stderr` | anything | `[std/io:ok handle]` for the process stream |
 | `std/io!read` | a handle | `[std/io:ok c]` (the next character), `[std/io:end]`, or `[std/io:error why]` |
-| `std/io!unread` | `[handle c]` | `[std/io:ok]`: the next read returns `c` again |
+| `std/io!unread` | `[handle c]` | `[std/io:ok]` (the next read returns `c` again), or `[std/io:error why]` for an invalid handle or character |
+| `std/io!read-bytes` | `[handle n]` | `[std/io:ok bytes]` with up to `n` bytes, `[std/io:end]`, or `[std/io:error why]` |
 | `std/io!write` | `[handle string]` | `[std/io:ok]` or `[std/io:error why]` |
 | `std/io!flush` | a handle | `[std/io:ok]` or `[std/io:error why]` |
 | `std/io!close` | a handle | flushes, then `[std/io:ok]` or `[std/io:error why]`; closing twice is harmless |
 | `std/io!print` | anything | prints the object and passes it through (for debugging) |
+| `std/io.ok` | a `std/io` answer | `[std/io:ok]` gives `[]`, `[std/io:ok v]` gives `v`, and `[std/io:ok v w …]` gives `[v w …]`. `[std/io:error why]` runs `die why`. Other inputs give no answer. |
 
 The unit is the character; lines and the like are ordinary library words
 over handles (`examples/lines.two`).
@@ -1310,10 +1313,9 @@ as always: bytes that are not valid in the encoding make `!read` answer
 `!write` of a string with a character the encoding cannot hold answers
 `[std/io:error "\"λ\" cannot be written in std/io:latin1"]` and writes
 nothing. Push back belongs to the
-underlying stream. Whoever opens a handle closes it, explicitly. A step
-such as `set [std/io:ok]` after each call asserts success: an error answer
-doesn't match, so it becomes a failure, and an unhandled failure is an
-error.
+underlying stream. Whoever opens a handle closes it explicitly. Use
+`exe std/io.ok` after a call to require success and retain any exception’s
+reason. Handle outcomes such as `[std/io:end]` in their own arm.
 
 **The program's surroundings: `std/os` and `std/proc`.** These are effect
 words too, used with `req std/os` and `req std/proc`:
@@ -1325,6 +1327,7 @@ words too, used with `req std/os` and `req std/proc`:
 | `std/os!cwd` | anything | the current directory |
 | `std/os!exit` | a status, 0 to 255 | none: output is flushed and the program ends with that status |
 | `std/proc!run` | `[program [arguments] input]`, all strings | `[std/proc:ok status output errors]`, or `[std/proc:error why]` when the program could not be run |
+| `std/proc.ok` | a `std/proc` answer | unwraps success or stops with the exception’s reason (see `std/io.ok`) |
 
 `std/proc!run` runs the program to completion, with `input` as its standard
 input, and gives back its exit status and everything it wrote to standard
@@ -1349,7 +1352,8 @@ two cli.two --main !main -- greet ada
 `examples/cli.two` is the whole program.
 
 **Files: `std/fs` and `std/path`.** `std/fs` has effect words, with problems
-as data, `[std/fs:ok …]` or `[std/fs:error why]`:
+as data. Each effect word can answer `[std/fs:error why]` in addition to
+the results below:
 
 | Word | Object in | Answers |
 |---|---|---|
@@ -1363,6 +1367,7 @@ as data, `[std/fs:ok …]` or `[std/fs:error why]`:
 | `std/fs!read-bytes` | a name | `[std/fs:ok bytes]`: the whole file |
 | `std/fs!write-bytes` | `[name bytes]` | `[std/fs:ok]` |
 | `std/fs!temp-dir` | anything | `[std/fs:ok name]`: a new, empty, private directory |
+| `std/fs.ok` | a `std/fs` answer | unwraps success or stops with the exception’s reason (see `std/io.ok`) |
 
 `std/path` has pure words on names: `join` (a list of parts), `dir`, `base`,
 `ext` (`".txt"`) and `stem` (the base without its extension).
@@ -1383,6 +1388,7 @@ are `[std/net:error why]`:
 | `std/net!connect` | `[host port]` or `[host port encoding]` | `[std/net:ok handle]` |
 | `std/net!listen` | `[host port]` | `[std/net:ok listener port]`; with port 0 a free port is chosen, and the answer says which |
 | `std/net!accept` | a listener, or `[listener encoding]` | `[std/net:ok handle peer]`: waits for the next connection; `peer` is its address as text |
+| `std/net.ok` | a `std/net` answer | unwraps success or stops with the exception’s reason (see `std/io.ok`) |
 
 `std/io!close` closes connections and listeners. Output to a connection is
 buffered, so `std/io!flush` it before waiting for a reply.
@@ -1473,9 +1479,11 @@ for input of the wrong shape.
 cat
 {  !main
    {  exe std/io!stdin
-      set [std/io:ok ?'in]
+      exe std/io.ok
+      set ?'in
       exe std/io!stdout
-      set [std/io:ok ?'out]
+      exe std/io.ok
+      set ?'out
       get [?'in ?'out]
       exe !copy
       … }
@@ -1487,9 +1495,11 @@ cat
       (  set [std/io:ok ?'c]
          get [?'out ?'c]
          exe std/io!write
-         set [std/io:ok]
+         exe std/io.ok
          get [?'in ?'out]
          exe !copy
+      |  set [std/io:error ?'why]
+         die ?'why
       |  set [std/io:end] ) } }
 ```
 
@@ -1514,11 +1524,17 @@ constrained first, dispatch on arms):
 | a recursive `( )` word binds a `?` variable | later calls compare against the first value (often intended; `@mut` rebinds) |
 | `in(…)` whose set is never bound | the match flounders |
 | `set {?'x} . ?'rest` | each element comes out twice; `\.` takes it out once |
-| `exe std/io.read` followed by a match on `std/io:ok` only | the error answer is silently dropped |
+| a standard effect word with a `[M:error why]` answer followed by a step that can never take it | the exception is dropped. Handle it explicitly or call `M.ok`. |
 | operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
 | `get in(^(…))` of a set with an unbounded repetition | listing its members never finishes; the run stops with an error |
 | a `set` that can match in several ways inside an effect word, outside `one`/`all` | when it does, the run stops with an error |
 | `die p` where `p` uses an unbound variable | the message cannot be built |
+
+The exception check looks at the next step of the same sequence. It warns
+for a match that cannot take the error answer, or when every arm of an
+alternative rejects it. It follows calls to pure words to a bounded depth.
+A bare variable, an undecidable step, or returning the answer to the caller
+does not trigger a warning.
 
 Words written with `( )` run in their caller's scope, so the checks that
 depend on what is bound are skipped inside them; a call to such a word is

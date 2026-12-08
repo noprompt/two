@@ -19,6 +19,7 @@ fn Table(comptime T: type) type {
 pub const Source = struct {
     path: []const u8,
     document: syntax.Document,
+    builtin: bool = false,
 };
 
 const Namespace = enum {
@@ -195,6 +196,7 @@ pub const Resolver = struct {
                 try self.collect("", source.document.declarations);
                 continue;
             }
+            if (source.builtin) continue;
             const slot = try program.modules.getOrPut(self.arena(), source.path);
             if (slot.found_existing) return self.fail("module {s} is loaded twice", .{source.path});
             slot.value_ptr.* = source.document.declarations;

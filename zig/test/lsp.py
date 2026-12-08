@@ -57,6 +57,16 @@ for file in sorted(root.rglob("*.two")):
         send(prefix + "formatting", params, request=True, label=label)
     send(prefix + "didClose", params)
 
+# Exercise the exception diagnostic and its removal in an unsaved edit.
+exception_doc = {"uri": (root / "exception-check.two").as_uri()}
+dropped = "req std/io\n\n!main\n{  exe std/io!write\n   set [std/io:ok] }\n"
+send(prefix + "didOpen", {"textDocument": {**exception_doc, "text": dropped}},
+     diagnostics=True, label="dropped exception")
+send(prefix + "didChange", {"textDocument": exception_doc, "contentChanges": [
+    {"text": dropped.replace("set [std/io:ok]", "exe std/io.ok")}]},
+    diagnostics=True, label="handled exception")
+send(prefix + "didClose", {"textDocument": exception_doc})
+
 # Changing an open dependency should affect a different document's next
 # diagnostic pass, even though the dependency's disk contents are intact.
 dependency = root / "json.two"

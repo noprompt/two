@@ -36,7 +36,8 @@ req std/text
 {  set ?'listener
    get ?'listener
    exe std/net!accept
-   set [std/net:ok ?'conn ?'peer]
+   exe std/net.ok
+   set [?'conn ?'peer]
    job (  get ?'conn
           exe !serve-one )
    get ?'listener
@@ -50,6 +51,7 @@ req std/text
    set ?'last
    get ?'conn
    exe std/io!close
+   exe std/io.ok
    (  get ?'last
       set "quit\n"
       get 0
@@ -68,6 +70,7 @@ req std/text
       exe lines!write
       get ?'conn
       exe std/io!flush
+      exe std/io.ok
       (  get ?'line
          set "quit\n"
       ;  get ?'conn
@@ -87,11 +90,13 @@ req std/text
       exe lines!write
       get ?'conn
       exe std/io!flush
+      exe std/io.ok
       get ?'conn
       exe lines!read
       exe !say
       get ?'conn
       exe std/io!close
+      exe std/io.ok
    |  set [std/net:error ?'why]
       get "cannot connect: " . ?'why . "\n"
       exe !say
@@ -101,9 +106,11 @@ req std/text
 !say
 {  set ?'text
    exe std/io!stdout
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out ?'text]
    exe std/io!write
-   set [std/io:ok]
+   exe std/io.ok
    get ?'out
-   exe std/io!flush }
+   exe std/io!flush
+   exe std/io.ok }

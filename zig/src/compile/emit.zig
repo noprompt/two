@@ -75,7 +75,7 @@ pub fn emit(out: *Writer, program: *const load.Program, words: []const analysis.
     } else try out.writeAll("pub const entry: ?[]const u8 = null;\n");
     try out.writeAll("pub const sources: []const two.load.EmbeddedSource = &.{\n");
     for (program.sources.items) |source| {
-        if (source.path.len == 0) continue;
+        if (source.path.len == 0 or source.builtin) continue;
         try out.print("    .{{ .module = \"{f}\", .text = \"{f}\" }},\n", .{
             std.zig.fmtString(source.path), std.zig.fmtString(source.document.text),
         });

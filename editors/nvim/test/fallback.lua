@@ -7,7 +7,7 @@ vim.cmd.edit(repo .. '/examples/hello.two')
 assert(vim.bo.filetype == 'two', 'expected Two filetype')
 assert(vim.bo.commentstring == '/// "%s"', 'expected Two comments')
 assert(not vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()], 'parser unexpectedly loaded')
-assert(vim.fn.synIDattr(vim.fn.synID(6, 16, 1), 'name') == 'twoString', 'expected Vim syntax fallback')
+assert(vim.fn.synIDattr(vim.fn.synID(7, 16, 1), 'name') == 'twoString', 'expected Vim syntax fallback')
 vim.api.nvim_buf_set_lines(0, 0, -1, false, {
   [[.a { (set 0 ; /// [?'x .f "doc"] ) get ?'y }]],
   [[.b { /// max(1 2) +]],

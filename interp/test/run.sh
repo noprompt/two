@@ -557,6 +557,60 @@ os_check() {   # os_check NAME EXPECTED-OUTPUT EXPECTED-STATUS COMMAND...
   local got; got=$("$@" 2>&1); local st=$?
   if [ "$got" == "$want" ] && [ "$st" == "$status" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name (status $st)"; echo "  want: $want"; echo "  got:  $got"; fi
 }
+
+# Standard result unwrappers and definite drops of exception answers.
+ok_check() {
+  local label="$1" want="$2" status="$3" input="$4"
+  record_pure "$module $label" --main "$module.ok" --input "$input"
+  [[ ${TWO_RECORD_ONLY:-} == 1 ]] && return 0
+  os_check "$module $label" "$want" "$status" $TWO --main "$module.ok" --input "$input"
+}
+for module in std/io std/fs std/net std/proc; do
+  ok_check 'empty success' '[]' 0 "[$module:ok]"
+  ok_check 'one value' '"payload"' 0 "[$module:ok \"payload\"]"
+  ok_check 'several values' '[1 "two" [3]]' 0 "[$module:ok 1 \"two\" [3]]"
+  ok_check 'exception' 'die: the reason' 1 "[$module:error \"the reason\"]"
+  for other in end none; do
+    ok_check "$other" '' 0 "[$module:$other]"
+  done
+  ok_check 'wrong tag' '' 0 '[std/os:ok 1]'
+  ok_check 'wrong error shape' '' 0 "[$module:error 1 2]"
+done
+module=std/io
+ok_check 'non-string reason' 'die: [1 2]' 1 '[std/io:error [1 2]]'
+os_check 'write failure keeps reason' 'die: !write expects [handle string]' 1 $TWO test/exceptions.two --main '!throw'
+
+expected_drops() {
+  local word module effect
+  while read -r word module effect; do
+    printf '%s: the [%s:error why] answer of %s!%s is dropped here: handle it, or exe %s.ok\n    exe %s!%s\n' \
+      "$word" "$module" "$module" "$effect" "$module" "$module" "$effect"
+  done
+}
+expected=$(expected_drops <<'CASES'
+exceptions.!all-arms std/io read
+exceptions.!all-soft-arms std/io read
+exceptions.!called std/net accept
+exceptions.!fs std/fs info
+exceptions.!proc std/proc run
+exceptions.!sized std/io write
+exceptions.!split std/io read-bytes
+exceptions.!wrong-module std/io write
+CASES
+printf '8 warnings\n')
+os_check 'definite exception drops' "$expected" 1 $TWO --check test/exceptions.two
+
+warning=$(expected_drops <<'CASES'
+effects.!fails std/io write
+CASES
+)
+got=$($TWO --check test/effects.two 2>&1)
+if [[ "$got" == *"$warning"$'\n2 warnings' ]]; then
+  pass=$((pass+1))
+else
+  fail=$((fail+1)); echo "FAIL direct std/io!write drop: $got"
+fi
+
 os_check proc-run    '[std/proc:ok 3 "from stdin\n" "err\n"]' 0 $TWO test/os.two --main '!run' --input '["sh" ["-c" "cat; echo err >&2; exit 3"] "from stdin\n"]'
 os_check proc-args   '[std/proc:ok 0 "a b c\n" ""]' 0 $TWO test/os.two --main '!run' --input '["echo" ["a b" "c"] ""]'
 os_check proc-missing '[std/proc:error "No such file or directory"]' 0 $TWO test/os.two --main '!run' --input '["two-no-such-program" [] ""]'
@@ -825,6 +879,15 @@ if [ $ok = yes ] && echo "$rep" | grep -q '^json\.encode  *stream  *arms that ca
 rep=$("$TWO" --compile-report ../examples/sets.two)
 got=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do "$CEX" --main patterns.one-pick --seed $s; done | sort -u | wc -l)
 if echo "$rep" | grep -q '^sets\.sum-once  *function' && [ "$got" -eq 3 ] && [ "$("$CEX" --main sets.sum-once --input '{1 2 3}')" == "6" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled one over a set: $got"; fi
+if [[ $zig_runtime == yes ]]; then
+  got=$("$CEX" --main std/io.ok --input '[std/io:error "released"]' --stats 2>&1)
+  status=$?
+  if [[ $status == 1 ]] && grep -Fxq 'die: released' <<<"$got" && grep -Fxq 'heap.live 0' <<<"$got"; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL compiled std/io.ok exception cleanup: $got"
+  fi
+fi
 rm -rf -- "$compiled_dir"
 effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }

@@ -22,7 +22,8 @@ req std/proc
 !leave
 {  set ?'status
    exe std/io!stdout
-   set [std/io:ok ?'h]
+   exe std/io.ok
+   set ?'h
    get [?'h "bye\n"]
    exe std/io!write
    get ?'status

@@ -108,6 +108,11 @@ pub fn load(allocator: Allocator, heap: *value.Heap, io: Io, options: Options, d
     };
     if (entry) |ref| try project.visit(ref.path, try project.fileOf(ref.path));
 
+    for (builtin.result_modules) |module| {
+        try project.parse(module, module, builtin.result_source);
+        program.sources.items[program.sources.items.len - 1].builtin = true;
+    }
+
     const resolver: resolve.Resolver = .{ .program = &program, .allocator = allocator, .diag = diag };
     try resolver.resolve();
 

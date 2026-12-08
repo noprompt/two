@@ -36,6 +36,12 @@ if mode == "--without-hover":
 if mode != "--hover-only":
     print(sorted(capabilities))
     print("warnings:", len(open_("patterns.two")), "clean:", open_("lists.two"))
+    open_("hello.two")
+    dropped = "req std/io\n\n!main\n{  exe std/io!write\n   set [std/io:ok] }\n"
+    assert change("hello.two", dropped) == [
+        (4, 2, "the [std/io:error why] answer of std/io!write is dropped"[:50])
+    ]
+    assert change("hello.two", dropped.replace("set [std/io:ok]", "exe std/io.ok")) == []
 elif "hoverProvider" in capabilities:
     open_("patterns.two")
     open_("lists.two")

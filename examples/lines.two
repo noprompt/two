@@ -16,12 +16,14 @@ req std/io
       get {?'c} \. {"\n"}
       get [?'h (?'acc . ?'c)]
       exe !more
+   |  set [std/io:error ?'why]
+      die ?'why
    |  set [std/io:end]
       get ?'acc
       set char(?'first) . ?'rest
       get ?'acc ) }
 
-/// "[handle text] → writes the text, or fails"
+/// "[handle text] → writes the text, or stops with the error"
 !write
 {  exe std/io!write
-   set [std/io:ok] }
+   exe std/io.ok }

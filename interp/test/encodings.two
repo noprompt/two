@@ -5,24 +5,27 @@ req std/io
 {  set [?'path ?'enc ?'text]
    get [std/io:write ?'path ?'enc]
    exe std/io!open
-   (  set [std/io:ok ?'h]
-      get [?'h ?'text]
-      exe std/io!write
-      (  set [std/io:ok]
-         get ?'h
-         exe std/io!close
-      |  set [std/io:error ?'why]
-         get ?'h
-         exe std/io!close
-         get [:error ?'why]
-         exe std/io!print ) ) }
+   exe std/io.ok
+   set ?'h
+   get [?'h ?'text]
+   exe std/io!write
+   (  set [std/io:ok]
+      get ?'h
+      exe std/io!close
+   |  set [std/io:error ?'why]
+      get ?'h
+      exe std/io!close
+      exe std/io.ok
+      get [:error ?'why]
+      exe std/io!print ) }
 
 /// "[path encoding] → prints the file's text, decoded, or the error"
 !read-in
 {  set [?'path ?'enc]
    get [std/io:read ?'path ?'enc]
    exe std/io!open
-   set [std/io:ok ?'h]
+   exe std/io.ok
+   set ?'h
    get [?'h ""]
    exe !all
    exe std/io!print }
@@ -32,7 +35,7 @@ req std/io
    get ?'h
    exe std/io!read
    (  set [std/io:ok ?'c]
-      get [?'h ?'acc . ?'c]
+      get [?'h (?'acc . ?'c)]
       exe !all
    |  set [std/io:end]
       get ?'acc

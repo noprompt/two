@@ -185,6 +185,56 @@ let pick_union ctx c p =
         "with ., each picked element comes out twice (the rest may keep it); \\. takes it out once"
   | _ -> ()
 
+(* Standard effect words whose result tables include an exception answer. *)
+let exception_module r =
+  let m = path_key r.path in
+  let words =
+    match m with
+    | "std/io" -> ["!open"; "!read"; "!read-bytes"; "!unread"; "!write"; "!flush"; "!close"]
+    | "std/fs" -> ["!list"; "!info"; "!read-file"; "!write-file"; "!append-file"; "!read-bytes"; "!write-bytes"; "!mkdir"; "!remove"; "!rename"; "!temp-dir"]
+    | "std/net" -> ["!connect"; "!listen"; "!accept"]
+    | "std/proc" -> ["!run"]
+    | _ -> []
+  in
+  if List.mem r.name words then Some m else None
+
+let rejects_kind expected p =
+  match Matcher.kind_of p with Some k -> k <> expected | None -> false
+
+(* A fixed list has a known length. For a split, count only required
+   singleton elements and inspect the head only if it is fixed. *)
+let rec rejects_exception m p =
+  let rejects_head = function
+    | PSym r -> sym_key r <> m ^ ":error"
+    | p -> rejects_kind 1 p
+  in
+  match p with
+  | PNil | PList1 _ -> true
+  | PSized (n, q) ->
+      (match n with PNum n -> not (Z.equal n (Z.of_int 2)) | _ -> false)
+      || rejects_exception m q
+  | POp ((Cat | Disj), parts) ->
+      let parts = List.filter ((<>) PNil) parts in
+      let count = List.length (List.filter (function PList1 _ -> true | _ -> false) parts) in
+      count > 2 || (count = List.length parts && count <> 2)
+      || (match parts with PList1 head :: _ -> rejects_head head | _ -> false)
+      || rejects_kind 3 p
+  | _ -> rejects_kind 3 p
+
+let rec drops_exception prog m depth seen = function
+  | Set p -> rejects_exception m p
+  | Seq (a, _) | Group a | Block a -> drops_exception prog m depth seen a
+  | Alt (a, b) | Soft (a, b) ->
+      drops_exception prog m depth seen a && drops_exception prog m depth seen b
+  | Exe r when depth > 0 && not (Resolve.is_effect r.name) ->
+      let key = word_key r in
+      not (List.mem key seen)
+      && (match SMap.find_opt key prog.Resolve.words with
+          | Some (BBlock body | BInline body) ->
+              drops_exception prog m (depth - 1) (key :: seen) body
+          | _ -> false)
+  | _ -> false
+
 (* Analyse a control, given the variables definitely bound before it;
    return those definitely bound after it. *)
 let rec ctl ctx bound c =
@@ -228,6 +278,15 @@ let rec ctl ctx bound c =
       let rec go bound = function
         | [] -> bound
         | x :: rest ->
+            (match x, rest with
+             | Exe r, next :: _ ->
+                 (match exception_module r with
+                  | Some m when drops_exception ctx.prog m 8 [] next ->
+                      warn ctx x
+                        (Printf.sprintf "the [%s:error why] answer of %s%s is dropped here: handle it, or exe %s.ok"
+                           m m r.name m)
+                  | _ -> ())
+             | _ -> ());
             go (ctl ctx bound x) rest
       in
       go bound xs

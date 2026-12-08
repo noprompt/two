@@ -119,6 +119,55 @@ fn listsInfinite(heap: *const value.Heap, p: *const Pattern) bool {
     return false;
 }
 
+// Standard effect words whose result tables include an exception answer.
+fn exceptionModule(ref: syntax.Name) ?[]const u8 {
+    const words: Names = if (std.mem.eql(u8, ref.path, "std/io"))
+        &.{ "!open", "!read", "!read-bytes", "!unread", "!write", "!flush", "!close" }
+    else if (std.mem.eql(u8, ref.path, "std/fs"))
+        &.{ "!list", "!info", "!read-file", "!write-file", "!append-file", "!read-bytes", "!write-bytes", "!mkdir", "!remove", "!rename", "!temp-dir" }
+    else if (std.mem.eql(u8, ref.path, "std/net"))
+        &.{ "!connect", "!listen", "!accept" }
+    else if (std.mem.eql(u8, ref.path, "std/proc"))
+        &.{"!run"}
+    else
+        return null;
+    return if (contains(words, ref.name)) ref.path else null;
+}
+
+fn rejectsKind(expected: u4, p: *const Pattern) bool {
+    return if (kind(p)) |k| k != expected else false;
+}
+
+fn rejectsException(heap: *const value.Heap, module: []const u8, p: *const Pattern) bool {
+    if (p.* == .nil or p.* == .list_item) return true;
+    if (p.* == .sized) {
+        const size, const inner = p.sized;
+        return (size.* == .number and value.compare(heap, size.number, value.Value.small(2)) != .eq) or
+            rejectsException(heap, module, inner);
+    }
+    if (p.* == .operation and (p.operation.op == .cat or p.operation.op == .disj)) {
+        var count: usize = 0;
+        var fixed = true;
+        var first = true;
+        for (p.operation.items) |part| {
+            if (part.* == .nil) continue;
+            if (part.* == .list_item) {
+                count += 1;
+                if (first) {
+                    const head = part.list_item;
+                    if (head.* == .symbol) {
+                        if (!std.mem.eql(u8, head.symbol.path, module) or !std.mem.eql(u8, head.symbol.name, "error"))
+                            return true;
+                    } else if (rejectsKind(1, head)) return true;
+                }
+            } else fixed = false;
+            first = false;
+        }
+        if (count > 2 or (fixed and count != 2)) return true;
+    }
+    return rejectsKind(3, p);
+}
+
 const Scope = struct {
     where: []const u8,
     stack: Names,
@@ -274,6 +323,34 @@ const Analyzer = struct {
         }
     }
 
+    fn dropsException(self: *Analyzer, module: []const u8, c: *const Control, seen: Names) Error!bool {
+        switch (c.*) {
+            .set => |p| return rejectsException(self.program.heap, module, p),
+            .sequence => |steps| return self.dropsException(module, steps[0], seen),
+            .group, .block => |body| return self.dropsException(module, body, seen),
+            .alternative, .soft_cut => |arms| {
+                for (arms) |arm| {
+                    if (!try self.dropsException(module, arm, seen)) return false;
+                }
+                return true;
+            },
+            .exe => |ref| {
+                if (seen.len == 8 or load.isEffect(ref.name)) return false;
+                const key = ref.tableKey() orelse try wordKey(self.allocator, ref);
+                if (contains(seen, key)) return false;
+                const body = switch (self.program.word(key) orelse return false) {
+                    .block, .inline_body => |body| body,
+                    .native => return false,
+                };
+                var stack: [8][]const u8 = undefined;
+                @memcpy(stack[0..seen.len], seen);
+                stack[seen.len] = key;
+                return self.dropsException(module, body, stack[0 .. seen.len + 1]);
+            },
+            else => return false,
+        }
+    }
+
     fn control(self: *Analyzer, scope: Scope, bound: Names, c: *const Control) Error!Names {
         switch (c.*) {
             .comment => {},
@@ -326,7 +403,20 @@ const Analyzer = struct {
             },
             .sequence => |parts| {
                 var result = bound;
-                for (parts) |part| result = try self.control(scope, result, part);
+                for (parts, 0..) |part, i| {
+                    if (!scope.quiet and part.* == .exe and i + 1 < parts.len) {
+                        if (exceptionModule(part.exe)) |module| {
+                            if (try self.dropsException(module, parts[i + 1], &.{})) {
+                                try self.warn(scope, part, try std.fmt.allocPrint(
+                                    self.allocator,
+                                    "the [{s}:error why] answer of {s}{s} is dropped here: handle it, or exe {s}.ok",
+                                    .{ module, module, part.exe.name, module },
+                                ));
+                            }
+                        }
+                    }
+                    result = try self.control(scope, result, part);
+                }
                 return result;
             },
             .soft_cut => |parts| {

@@ -6,7 +6,8 @@ req std/time
 /// "works in a fresh temporary directory, printing each answer"
 !tour
 {  exe std/fs!temp-dir
-   set [std/fs:ok ?'dir]
+   exe std/fs.ok
+   set ?'dir
    get [?'dir "sub" "deep"]
    exe std/path.join
    set ?'deep
@@ -27,7 +28,8 @@ req std/time
    exe std/io!print
    get ?'a
    exe std/fs!info
-   set [std/fs:ok [?'kind ?'size ?'modified]]
+   exe std/fs.ok
+   set [?'kind ?'size ?'modified]
    get [?'kind ?'size]
    exe std/io!print
    get [?'deep "b.txt"]

@@ -2,10 +2,11 @@ req std/io
 
 !main
 {  exe std/io!stdout
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out "hello, world\n"]
    exe std/io!write
-   set [std/io:ok]
+   exe std/io.ok
    get ?'out
    exe std/io!close
-   set [std/io:ok] }
+   exe std/io.ok }

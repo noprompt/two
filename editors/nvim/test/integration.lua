@@ -58,9 +58,11 @@ check_captures(example, {
   ['function'] = '!main',
   ['function.call'] = 'std/io!stdout',
   string = [["hello, world\n"]],
-  constant = 'std/io:ok',
   variable = '?\'out',
 })
+check_captures(example, { ['function.call'] = 'std/io.ok' })
+local nl = edit(repo .. '/examples/nl.two')
+check_captures(nl, { constant = 'std/io:read' })
 local comments = edit(repo .. '/interp/test/comments.two')
 check_captures(comments, { comment = [=[/// "Adds one."]=] })
 check_captures(comments, { comment = [=[/// [?'unbound missing@!kind'v !each-line .f]]=] })

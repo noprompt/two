@@ -89,6 +89,7 @@ on purpose.
 - No booleans. Success and failure are the truth values; a boolean would
   be symbols with a `^bool` set.
 - Errors: `die p` stops the program. Exceptions (a missing file) are data.
+- Handle standard-library exception answers at the call site, explicitly or with the module’s pure `.ok` word.
 - Answer order is not part of the meaning. A compiled program gives the
   interpreter's answers, each as many times, in its own order.
 
@@ -139,9 +140,6 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The spec (§5.7) lists a warning for matching only `std/io:ok` after
-  `std/io.read` (the read word is `std/io!read`). The reference analyzer
-  in `interp/src/analyze.ml` never emits this warning.
 - The singleton-pick rule (§4.3) leaves the set difference. Matching
   `{1.0} \. ?'rest` against `^f64` returns the whole of `^f64` as the
   remainder.

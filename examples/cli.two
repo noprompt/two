@@ -43,16 +43,18 @@ req std/proc
 !out
 {  set ?'text
    exe std/io!stdout
-   set [std/io:ok ?'h]
+   exe std/io.ok
+   set ?'h
    get [?'h ?'text]
    exe std/io!write
-   set [std/io:ok] }
+   exe std/io.ok }
 
 /// "text → written to stderr"
 !err
 {  set ?'text
    exe std/io!stderr
-   set [std/io:ok ?'h]
+   exe std/io.ok
+   set ?'h
    get [?'h ?'text]
    exe std/io!write
-   set [std/io:ok] }
+   exe std/io.ok }

@@ -46,7 +46,8 @@ req std/os
 !say
 {  set ?'text
    exe std/io!stdout
-   set [std/io:ok ?'out]
+   exe std/io.ok
+   set ?'out
    get [?'out ?'text]
    exe std/io!write
-   set [std/io:ok] }
+   exe std/io.ok }
