@@ -15,10 +15,11 @@ const eql = std.mem.eql;
 pub fn parseProgram(allocator: Allocator, heap: *value.Heap, source: []const u8, diag: *tree.Diagnostic) Error!tree.Document {
     var storage = tree.Storage.init(allocator, heap);
     errdefer storage.deinit();
-    var parser = try Parser.init(&storage, allocator, source, diag);
+    const text = try storage.allocator().dupe(u8, source);
+    var parser = try Parser.initOwned(&storage, allocator, text, diag);
     var declarations: std.ArrayList(Declaration) = .empty;
     while (parser.tag() != .eof) try declarations.append(parser.arena, try parser.declaration());
-    return .{ .storage = storage, .declarations = declarations.items };
+    return .{ .storage = storage, .declarations = declarations.items, .text = text };
 }
 
 pub fn Parsed(comptime T: type) type {
@@ -63,13 +64,17 @@ const Parser = struct {
 
     fn init(storage: *tree.Storage, allocator: Allocator, source: []const u8, diag: *tree.Diagnostic) Error!Parser {
         const arena = storage.allocator();
-        const owned_source = try arena.dupe(u8, source);
+        return initOwned(storage, allocator, try arena.dupe(u8, source), diag);
+    }
+
+    fn initOwned(storage: *tree.Storage, allocator: Allocator, source: []const u8, diag: *tree.Diagnostic) Error!Parser {
+        const arena = storage.allocator();
         return .{
             .storage = storage,
             .arena = arena,
             .diag_allocator = allocator,
             .diag = diag,
-            .tokens = try lexer.tokenize(arena, owned_source, allocator, diag),
+            .tokens = try lexer.tokenize(arena, source, allocator, diag),
         };
     }
 

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Compile a Two project to a standalone executable.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+if [[ ${1:-} != -o || $# -lt 3 ]]; then
+    echo "usage: twoc -o EXE FILE... [--main MODULE.WORD] [--root DIR] [--ext LIBRARY]" >&2
+    exit 2
+fi
+output=$2
+shift 2
+compiler=${TWO:-"$here/zig-out/bin/two"}
+if [[ -z ${TWO:-} && ! -x $compiler ]]; then
+    zig build --build-file "$here/build.zig"
+fi
+mkdir -p "$here/.zig-cache"
+work=$(mktemp -d "$here/.zig-cache/twoc.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+"$compiler" --compile "$@" > "$work/program.zig"
+zig build --build-file "$here/build.zig" -Dprogram="$work/program.zig" --prefix "$work/install"
+cp -- "$work/install/bin/two" "$output"

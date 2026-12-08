@@ -3,15 +3,22 @@
 # sorted multisets, since their order depends on the seed.
 # Resolve paths supplied relative to the caller before entering interp/.
 if [[ ${TWO:-} == */* && $TWO != /* ]]; then TWO="$PWD/$TWO"; fi
+if [[ ${TWOC:-} == */* && $TWOC != /* ]]; then TWOC="$PWD/$TWOC"; fi
 cd "$(dirname "$0")/.."
 if [[ ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
 OCAML_TWO=./_build/default/bin/main.exe
 TWO=${TWO:-$OCAML_TWO}
-# Effect inference (including cover) and LSP hover stay on OCaml until
-# the Zig inference port lands. Compiler and pattern-guide
-# freshness checks use the OCaml reference.
+# Effect inference and LSP hover stay on OCaml until the Zig port lands.
+# Guide freshness also uses the reference.
+TWOC=${TWOC:-./twoc}
+zig_runtime=no
 if [[ $TWO != "$OCAML_TWO" ]]; then
-  echo "Using OCaml for --effects, LSP hover, twoc, compiler reports, and pattern-guide freshness."
+  echo "Using OCaml for --effects, LSP hover, and pattern-guide freshness."
+  if [[ $("$TWO" --version) == *"(Zig runtime)"* ]]; then
+    zig_runtime=yes
+    export TWO
+    if [[ $TWOC == ./twoc ]]; then TWOC=../zig/twoc; fi
+  fi
 fi
 # Two projects: the examples, and the test modules in test/. A run goes to
 # the project of its --main word's module.
@@ -77,6 +84,7 @@ record_pure() {
 check() {   # check NAME EXPECTED ARGS...
   local name="$1" expected="$2"; shift 2
   record_pure "$name" "$@"
+  [[ ${TWO_RECORD_ONLY:-} == 1 ]] && return 0
   record "$@"
   local got
   got=$($TWOP --timeout 20 "$@" 2>&1 | sort)
@@ -89,6 +97,7 @@ check() {   # check NAME EXPECTED ARGS...
 check_count() {   # check_count NAME N ARGS...
   local name="$1" n="$2"; shift 2
   record_pure "$name" "$@"
+  [[ ${TWO_RECORD_ONLY:-} == 1 ]] && return 0
   record "$@"
   local got
   got=$($TWOP --timeout 20 "$@" 2>&1 | sort -u | wc -l)
@@ -652,6 +661,13 @@ shl|[1 70]|
 CASES
 os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $TWO test/bytes.two --main '!tour'
 
+# All replay records have been emitted by this point.
+if [[ ${TWO_RECORD_ONLY:-} == 1 && -n ${TWO_RECORD:-} ]]; then
+  printf '\0' >> "$TWO_RECORD"
+  rm -f "$COVER" "$SEEDS"
+  exit 0
+fi
+
 # std/net: an echo server, and clients in Two and in Python
 E=../examples/echo.two
 srv=$(mktemp)
@@ -734,9 +750,10 @@ rm -f "$COVER"
 grep -o '^  \.[a-z0-9-]*' ../examples/patterns.two | sed 's/^  \./patterns./; s/$/ []/' >> "$SEEDS"
 cat test/cover.txt >> "$SEEDS"
 # compiled programs (doc/two.md §5.8) give the same multiset too
-CEX=$(mktemp -u); CT=$(mktemp -u)
-./twoc -o "$CEX" --root ../examples ../examples/*.two > /dev/null 2>&1
-./twoc -o "$CT" --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two > /dev/null 2>&1
+compiled_dir=$(mktemp -d)
+CEX=$compiled_dir/examples; CT=$compiled_dir/tests
+"$TWOC" -o "$CEX" --root ../examples ../examples/*.two > "$compiled_dir/examples.log" 2>&1 || cat "$compiled_dir/examples.log" >&2
+"$TWOC" -o "$CT" --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two > "$compiled_dir/tests.log" 2>&1 || cat "$compiled_dir/tests.log" >&2
 diffs=""; cdiffs=""
 while IFS= read -r line; do
   w=${line%% *}; i=${line#* }
@@ -763,20 +780,27 @@ got=$("$CEX" --main 'change!main' -- 31 | sort | tr '\n' ' ')
 want=$($TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
 if [ -n "$got" ] && [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled change: $got"; fi
 # words with one answer per step are compiled to plain functions
-ml=$($OCAML_TWO --compile --root ../examples ../examples/lists.two ../examples/json.two)
-if echo "$ml" | grep -q 'Eval.register "lists.length" (fun' && echo "$ml" | grep -q 'Eval.register "json.ws" (fun'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lists.length or json.ws was not compiled to a function"; fi
+code=$("$TWO" --compile --root ../examples ../examples/lists.two ../examples/json.two)
+if [[ $zig_runtime == yes ]]; then
+  length_marker='\.name = "lists.length", \.function ='
+  ws_marker='\.name = "json.ws", \.function ='
+else
+  length_marker='Eval.register "lists.length" (fun'
+  ws_marker='Eval.register "json.ws" (fun'
+fi
+if grep -q "$length_marker" <<<"$code" && grep -q "$ws_marker" <<<"$code"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lists.length or json.ws was not compiled to a function"; fi
 # the whole of json.decode's path is plain functions: its catch-all arms
 # are shown not to overlap the others, and its sums are solved
-rep=$($OCAML_TWO --compile-report ../examples/json.two)
+rep=$("$TWO" --compile-report ../examples/json.two)
 ok=yes; for w in decode value string number digit negate ws object members array elements escape quote; do
   echo "$rep" | grep -q "^json\.$w  *function" || { ok=no; echo "FAIL json.$w is not a function"; }; done
 if [ $ok = yes ] && echo "$rep" | grep -q '^json\.encode  *stream  *arms that can both match'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compile report"; fi
 # one ( set {x} \. rest ) compiled: a fold is a function, and the seed
 # still picks, every element in turn
-rep=$($OCAML_TWO --compile-report ../examples/sets.two)
+rep=$("$TWO" --compile-report ../examples/sets.two)
 got=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do "$CEX" --main patterns.one-pick --seed $s; done | sort -u | wc -l)
 if echo "$rep" | grep -q '^sets\.sum-once  *function' && [ "$got" -eq 3 ] && [ "$("$CEX" --main sets.sum-once --input '{1 2 3}')" == "6" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled one over a set: $got"; fi
-rm -f "$CEX" "$CT"
+rm -rf -- "$compiled_dir"
 effects=$(timeout 60 $OCAML_TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED
@@ -797,7 +821,7 @@ if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else 
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
 # Dynamic loading belongs to Zig. Keep the shared check count the same.
-if [[ $(uname -s) == Linux && $TWO != "$OCAML_TWO" && $("$TWO" --version) == *"(Zig runtime)"* ]]; then
+if [[ $(uname -s) == Linux && $zig_runtime == yes ]]; then
   ext_dir=$(dirname "$TWO")/../lib
   ../zig/test/ext.sh "$TWO" "$ext_dir"/libtwo_test_{native,no_entry,wrong_abi,std_clash,bad_word}.so || exit 1
 fi

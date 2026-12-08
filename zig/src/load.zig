@@ -4,6 +4,7 @@
 pub const Program = @import("load/resolve.zig").Program;
 pub const isEffect = @import("load/resolve.zig").isEffect;
 pub const Diagnostic = @import("load/diagnostic.zig").Diagnostic;
+pub const EmbeddedSource = project_impl.EmbeddedSource;
 pub const Overlay = project_impl.Overlay;
 pub const Options = project_impl.Options;
 pub const project = project_impl.load;

@@ -14,6 +14,7 @@ zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
 ./test/load.sh        # compare load diagnostics with OCaml
 ./test/eval.sh        # compare pure answers with OCaml, including duplicates
+./test/compile.sh     # build the corpus and replay the same pure runs
 ./test/check.sh       # compare analyzer warnings and exit status with OCaml
 ./test/lsp.py         # compare supported LSP requests with OCaml (build both runtimes first)
 ./test/edge.sh        # compare cut-off searches, wide arithmetic, and float edges
@@ -36,7 +37,7 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer implemented and compared with OCaml. Effect inference pending |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
 | `lsp` | `--lsp` | `lsp.ml` | diagnostics from unsaved text, definitions, symbols and formatting implemented. Hover pending effect inference |
-| `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
+| `compile` | pure words to native Zig | `compile.ml`, `rt.ml` | cardinality reports, direct straight-line functions, lazy streams, and standalone executables with evaluator fallback |
 
 `main.zig` is the command line. Its `extensions.zig` loader keeps shared
 libraries alive through VM teardown. Run `zig-out/bin/two --fmt FILE` to
@@ -59,8 +60,57 @@ server. See [editor support](../editors/README.md) for installation.
 The shared harness accepts
 `TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
 directory. It uses OCaml for effect inference and coverage, LSP
-hover, compiler tools, and pattern-guide freshness. The networking checks require
+hover and pattern-guide freshness. The compiler checks use the selected
+runtime. The networking checks require
 localhost TCP access.
+
+## Compiling a program
+
+From this directory:
+
+```bash
+zig build
+./zig-out/bin/two --compile-report ../examples/json.two
+./zig-out/bin/two --compile ../examples/json.two --main .decode
+./twoc -o json ../examples/json.two --main .decode
+./json --input '"[1, 2, null]"'
+```
+
+`twoc -o EXE FILE… [--main MODULE.WORD] [--root DIR]` links the
+generated Zig with the runtime and embeds all loaded source modules.
+The executable takes the usual run options without source files. With
+multiple files, an unqualified `--main .word` refers to the first module.
+If no default entry was specified when building, give `--main` at run
+time. For a project that requires a shared extension, pass its
+`--ext LIBRARY` both to `twoc` for name resolution and to the standalone
+executable for execution. Build and run can use different paths to the
+same extension. The executable exports the `two.h` symbols used by
+shared extensions. Debug builds assert `heap.live == 0` after teardown,
+and `--stats` prints the count.
+
+The compiler emits Zig so generated code can call the runtime's
+reference-counted values, environments, and stream operations directly.
+The C extension ABI serves native words and values. The compiler
+classifies pure block words in the OCaml report format. Native
+straight-line functions return success or failure and carry one answer.
+An activation that reaches a suspension, a call, or an unresolved
+search returns to the lazy scheduler. Generated stream functions use
+the interpreter's delay, bind, and interleave operations. Direct matches
+destructure fixed lists, vectors and entries, and lists with a single
+split. Other patterns use the runtime's build and match. Effect words
+and unsupported pure words can call compiled words through the evaluator.
+
+The reports use the reference's cardinality rules. The Zig pass is
+conservative about compile-time probes over native or recursive calls.
+It leaves list-shape specialization to future work and treats extension
+calls as potentially giving several answers. Effect and inline words are
+omitted from the report, as in OCaml.
+
+Splitting a set every way and arithmetic with several unknowns stay with
+the matcher. Unboxed arithmetic, native effect compilation, and
+OCaml-style list specialization are still open. Recursive calls stay
+on the evaluator's scheduler, which also handles fairness when
+straight-line evaluation encounters a suspension.
 
 ## Values and memory
 

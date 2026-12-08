@@ -28,6 +28,8 @@ pub const Context = struct {
     examined: usize = 0,
     use_index: bool = true,
     selections: []const Selection = &.{},
+    compiled_words: std.AutoHashMapUnmanaged(*const syntax.Control, @import("stream.zig").CompiledWord) = .empty,
+    lowered: std.AutoHashMapUnmanaged(*const syntax.Control, @import("stream.zig").Lowered) = .empty,
     message: ?[]const u8 = null,
 
     pub fn heap(ctx: *const Context) *value.Heap {
