@@ -1,0 +1,486 @@
+//! Pull-based streams. A suspension gives the other arm of an interleave
+//! a turn, including when a word calls itself before producing an answer.
+const std = @import("std");
+const syntax = @import("../syntax.zig");
+const value = @import("../value.zig");
+const load = @import("../load.zig");
+const Key = @import("../seed.zig").Key;
+const shuffle = @import("../seed.zig").shuffle;
+const c = @import("common.zig");
+const custom = @import("custom.zig");
+const build = @import("build.zig");
+const enumerate = @import("enumerate.zig");
+const ranked = @import("ranked.zig");
+const matcher = @import("match.zig");
+const Context = c.Context;
+const Control = syntax.Control;
+const Value = value.Value;
+
+pub const Answer = struct {
+    object: Value,
+    env: c.Env = null,
+
+    fn clone(a: Answer, heap: *value.Heap) Answer {
+        return .{ .object = heap.retain(a.object), .env = c.retain(a.env) };
+    }
+
+    pub fn deinit(a: Answer, heap: *value.Heap) void {
+        heap.release(a.object);
+        c.release(heap, a.env);
+    }
+};
+
+const Code = union(enum) {
+    control: *const Control,
+    entry: syntax.Name,
+    word: syntax.Name,
+    seq: []const *const Control,
+    alt: []const *const Control,
+    soft: []const *const Control,
+    any_arms: struct { items: []const *const Control, order: []const usize },
+    block: *const Control,
+};
+
+const Step = union(enum) { exhausted, delayed, answer: Answer };
+
+const Action = union(enum) {
+    sequence: []const *const Control,
+    write: *const custom.Plan,
+    rule: struct { plan: *const custom.Plan, saved: Answer, index: usize, read: bool },
+};
+
+pub const Stream = struct {
+    node: Node,
+    destroy_next: ?*Stream = null,
+
+    const Node = union(enum) {
+        empty,
+        single: Answer,
+        thunk: struct { code: Code, input: Answer, key: Key },
+        merge: [2]*Stream,
+        prefer: [2]*Stream,
+        first: *Stream,
+        restore: struct { source: *Stream, env: c.Env },
+        bind: struct { source: *Stream, action: Action, key: Key, index: i64 = 0 },
+        custom: struct { plan: *custom.Plan, source: *Stream },
+        matches: struct { input: Value, matches: matcher.Matches, pos: usize = 0 },
+        ranked: struct { source: ranked.Source, input: Answer, current: matcher.Matches = .{}, pos: usize = 0 },
+        elements: struct { plan: enumerate.Plan, env: c.Env },
+    };
+
+    fn create(ctx: *Context, node: Node) c.Error!*Stream {
+        const result = ctx.heap().gpa.create(Stream) catch |err| {
+            var temporary: Stream = .{ .node = node };
+            temporary.clear(ctx);
+            return err;
+        };
+        result.* = .{ .node = node };
+        return result;
+    }
+
+    fn thunk(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!*Stream {
+        return create(ctx, .{ .thunk = .{ .code = code, .input = input.clone(ctx.heap()), .key = key } });
+    }
+
+    pub fn start(ctx: *Context, name: syntax.Name, input: Value, key: Key) c.Error!*Stream {
+        return thunk(ctx, .{ .entry = name }, .{ .object = input }, key);
+    }
+
+    pub fn destroy(s: *Stream, ctx: *Context) void {
+        var pending: ?*Stream = s;
+        while (pending) |child| {
+            pending = child.destroy_next;
+            child.discard(ctx, &pending);
+            ctx.heap().gpa.destroy(child);
+        }
+    }
+
+    fn enqueue(pending: *?*Stream, child: *Stream) void {
+        child.destroy_next = pending.*;
+        pending.* = child;
+    }
+
+    fn clear(s: *Stream, ctx: *Context) void {
+        var pending: ?*Stream = null;
+        s.discard(ctx, &pending);
+        if (pending) |child| child.destroy(ctx);
+    }
+
+    fn discard(s: *Stream, ctx: *Context, pending: *?*Stream) void {
+        const heap = ctx.heap();
+        switch (s.node) {
+            .empty => {},
+            .single => |a| a.deinit(heap),
+            .thunk => |t| {
+                t.input.deinit(heap);
+                if (t.code == .any_arms) heap.gpa.free(t.code.any_arms.order);
+            },
+            .merge, .prefer => |pair| for (pair) |child| enqueue(pending, child),
+            .first => |child| enqueue(pending, child),
+            .restore => |r| {
+                enqueue(pending, r.source);
+                c.release(heap, r.env);
+            },
+            .bind => |b| {
+                enqueue(pending, b.source);
+                if (b.action == .rule) b.action.rule.saved.deinit(heap);
+            },
+            .custom => |owned| {
+                // Descendants only borrow tree nodes. Discarding them
+                // releases values without visiting their borrowed code.
+                enqueue(pending, owned.source);
+                owned.plan.destroy(heap.gpa);
+            },
+            .matches => |*m| {
+                heap.release(m.input);
+                m.matches.deinit(heap);
+            },
+            .ranked => |*r| {
+                r.source.deinit(heap);
+                r.input.deinit(heap);
+                r.current.deinit(heap);
+            },
+            .elements => |*e| {
+                e.plan.deinit(heap);
+                c.release(heap, e.env);
+            },
+        }
+        s.node = .empty;
+    }
+
+    fn adopt(s: *Stream, ctx: *Context, child: *Stream) void {
+        s.node = child.node;
+        ctx.heap().gpa.destroy(child);
+    }
+
+    pub fn next(s: *Stream, ctx: *Context) c.Error!?Answer {
+        var parents: std.ArrayList(*Stream) = .empty;
+        defer parents.deinit(ctx.heap().gpa);
+        while (true) switch (try s.step(ctx, &parents)) {
+            .exhausted => return null,
+            .answer => |a| return a,
+            .delayed => {},
+        };
+    }
+
+    fn activeChild(s: *Stream) ?*Stream {
+        return switch (s.node) {
+            .merge, .prefer => |pair| pair[0],
+            .first => |source| source,
+            .restore => |r| r.source,
+            .custom => |owned| owned.source,
+            .bind => |b| b.source,
+            else => null,
+        };
+    }
+
+    fn step(root: *Stream, ctx: *Context, parents: *std.ArrayList(*Stream)) c.Error!Step {
+        var current = root;
+        var event: ?Step = null;
+        while (true) {
+            if (event) |result| {
+                current = parents.pop() orelse return result;
+                event = try current.accept(ctx, result);
+            } else if (current.activeChild()) |source| {
+                try parents.append(ctx.heap().gpa, current);
+                current = source;
+            } else {
+                event = try current.advance(ctx);
+            }
+        }
+    }
+
+    // Null means the node rewrote itself and should be entered again.
+    fn accept(s: *Stream, ctx: *Context, result: Step) c.Error!?Step {
+        const heap = ctx.heap();
+        switch (s.node) {
+            .merge => |pair| {
+                if (result == .exhausted) {
+                    pair[0].destroy(ctx);
+                    s.adopt(ctx, pair[1]);
+                    return null;
+                }
+                s.node.merge = .{ pair[1], pair[0] };
+                return result;
+            },
+            .prefer => |pair| switch (result) {
+                .delayed => return result,
+                .exhausted => {
+                    pair[0].destroy(ctx);
+                    s.adopt(ctx, pair[1]);
+                    return null;
+                },
+                .answer => {
+                    pair[1].destroy(ctx);
+                    s.adopt(ctx, pair[0]);
+                    return result;
+                },
+            },
+            .first => {
+                if (result != .delayed) s.clear(ctx);
+                return result;
+            },
+            .restore => |r| {
+                if (result == .answer) {
+                    c.release(heap, result.answer.env);
+                    return .{ .answer = .{ .object = result.answer.object, .env = c.retain(r.env) } };
+                }
+                if (result == .exhausted) s.clear(ctx);
+                return result;
+            },
+            .custom => {
+                if (result == .exhausted) s.clear(ctx);
+                return result;
+            },
+            .bind => |*b| switch (result) {
+                .exhausted => {
+                    s.clear(ctx);
+                    return result;
+                },
+                .delayed => return result,
+                .answer => |a| {
+                    defer a.deinit(heap);
+                    const left = switch (b.action) {
+                        .sequence => |rest| try thunk(ctx, .{ .seq = rest }, a, b.key.child(2, b.index)),
+                        .write => |plan| try create(ctx, try customRule(ctx, plan, 0, false, a, b.key.child(7, b.index))),
+                        .rule => |rule| try create(ctx, try customResult(ctx, rule.plan, rule.index, rule.read, rule.saved, a, b.key.child(if (rule.read) 9 else 11, b.index))),
+                    };
+                    errdefer left.destroy(ctx);
+                    b.index +%= 1;
+                    const right = try heap.gpa.create(Stream);
+                    right.* = s.*;
+                    s.node = .{ .merge = .{ left, right } };
+                    return null;
+                },
+            },
+            else => unreachable,
+        }
+    }
+
+    fn advance(s: *Stream, ctx: *Context) c.Error!?Step {
+        const heap = ctx.heap();
+        switch (s.node) {
+            .empty => return .exhausted,
+            .single => |a| {
+                s.node = .empty;
+                return .{ .answer = a };
+            },
+            .thunk => |t| {
+                const node = try expand(ctx, t.code, t.input, t.key);
+                s.clear(ctx);
+                s.node = node;
+                if (t.code == .entry or (t.code == .control and t.code.control.* == .exe and !load.isEffect(t.code.control.exe.name))) return .delayed;
+                return null;
+            },
+            .matches => |*m| {
+                if (m.pos == m.matches.items.items.len) {
+                    s.clear(ctx);
+                    return .exhausted;
+                }
+                const env = m.matches.items.items[m.pos];
+                m.matches.items.items[m.pos] = null;
+                m.pos += 1;
+                return .{ .answer = .{ .object = heap.retain(m.input), .env = env } };
+            },
+            .ranked => |*r| {
+                if (r.pos < r.current.items.items.len) {
+                    const env = r.current.items.items[r.pos];
+                    r.current.items.items[r.pos] = null;
+                    r.pos += 1;
+                    return .{ .answer = .{ .object = heap.retain(r.input.object), .env = env } };
+                }
+                if (r.source.finished(heap)) {
+                    s.clear(ctx);
+                    return .exhausted;
+                }
+                const matches = try r.source.next(ctx, r.input.object, r.input.env);
+                r.current.deinit(heap);
+                r.current = matches;
+                r.pos = 0;
+                return if (matches.items.items.len == 0) .delayed else null;
+            },
+            .elements => |*e| {
+                if (e.plan.finished(heap)) {
+                    s.clear(ctx);
+                    return .exhausted;
+                }
+                const object = try e.plan.next(ctx, e.env) orelse return .delayed;
+                return .{ .answer = .{ .object = object, .env = c.retain(e.env) } };
+            },
+            else => unreachable,
+        }
+    }
+};
+
+fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Node {
+    const heap = ctx.heap();
+    switch (code) {
+        .entry, .word => |name| {
+            const word = try c.nameKey(heap.gpa, name, '.');
+            defer heap.gpa.free(word);
+            if (load.isEffect(name.name)) return ctx.fail("runtime error: a pure computation reached the effect word {s}", .{word});
+            const body = ctx.program.word(word) orelse return ctx.fail("runtime error: unknown word {s}", .{word});
+            return switch (body) {
+                .block => |body_ctl| expand(ctx, .{ .block = body_ctl }, input, key.child(5, 0)),
+                .inline_body => |body_ctl| expand(ctx, .{ .control = body_ctl }, input, key.child(5, 1)),
+                .native => |native| blk: {
+                    const object = try @import("native.zig").run(ctx, native, input.object) orelse break :blk .empty;
+                    break :blk .{ .single = .{ .object = object, .env = c.retain(input.env) } };
+                },
+            };
+        },
+        .block => |body| return .{ .restore = .{
+            .source = try Stream.thunk(ctx, .{ .control = body }, .{ .object = input.object }, key),
+            .env = c.retain(input.env),
+        } },
+        .seq => |items| {
+            if (items.len == 1) return expand(ctx, .{ .control = items[0] }, input, key);
+            // Parser.ml folds left, so the final control is fed from the
+            // sequence of all preceding controls.
+            return .{ .bind = .{
+                .source = try Stream.thunk(ctx, .{ .seq = items[0 .. items.len - 1] }, input, key.child(1, 0)),
+                .action = .{ .sequence = items[items.len - 1 ..] },
+                .key = key,
+            } };
+        },
+        .alt, .soft => |items| {
+            if (items.len == 1) return expand(ctx, .{ .control = items[0] }, input, key);
+            const tag: i64 = if (code == .alt) 3 else 4;
+            const right_code: Code = .{ .control = items[items.len - 1] };
+            const left_code: Code = if (code == .alt) .{ .alt = items[0 .. items.len - 1] } else .{ .soft = items[0 .. items.len - 1] };
+            const left = try Stream.thunk(ctx, left_code, input, key.child(tag, 0));
+            errdefer left.destroy(ctx);
+            const right = try Stream.thunk(ctx, right_code, input, key.child(tag, 1));
+            if (code == .soft) return .{ .prefer = .{ left, right } };
+            return .{ .merge = if (key.bit()) .{ right, left } else .{ left, right } };
+        },
+        .any_arms => |arms| {
+            const i = arms.order[0];
+            if (arms.order.len == 1) return expand(ctx, .{ .control = arms.items[i] }, input, key.child(14, @intCast(i)));
+            const left = try Stream.thunk(ctx, .{ .control = arms.items[i] }, input, key.child(14, @intCast(i)));
+            errdefer left.destroy(ctx);
+            const rest = try heap.gpa.dupe(usize, arms.order[1..]);
+            const right = try Stream.thunk(ctx, .{ .any_arms = .{ .items = arms.items, .order = rest } }, input, key);
+            return .{ .prefer = .{ left, right } };
+        },
+        .control => |ctl| switch (ctl.*) {
+            .comment, .nop => return .{ .single = input.clone(heap) },
+            .get => |p| {
+                if (try custom.Plan.init(heap.gpa, p)) |plan| {
+                    errdefer plan.destroy(heap.gpa);
+                    const source = try Stream.create(ctx, try customRule(ctx, plan, 0, true, input, key));
+                    return .{ .custom = .{ .plan = plan, .source = source } };
+                }
+                if (try enumerate.Plan.init(ctx, p, input.env, key)) |plan|
+                    return .{ .elements = .{ .plan = plan, .env = c.retain(input.env) } };
+                const v = try build.build(ctx, p, input.env) orelse return .empty;
+                return .{ .single = .{ .object = v, .env = c.retain(input.env) } };
+            },
+            .set => |p| {
+                if (try custom.Plan.init(heap.gpa, p)) |plan| {
+                    errdefer plan.destroy(heap.gpa);
+                    const matches = try matcher.match(ctx, plan.root, input.object, input.env);
+                    if (matches.items.items.len <= 2000) shuffle(key, matches.items.items) catch unreachable;
+                    const source = try Stream.create(ctx, .{ .matches = .{ .input = heap.retain(input.object), .matches = matches } });
+                    const writer = try Stream.create(ctx, .{ .bind = .{ .source = source, .action = .{ .write = plan }, .key = key } });
+                    return .{ .custom = .{ .plan = plan, .source = writer } };
+                }
+                if (try ranked.Source.init(ctx, p, input.object, input.env, key)) |source|
+                    return .{ .ranked = .{ .source = source, .input = input.clone(heap) } };
+                const matches = try matcher.match(ctx, p, input.object, input.env);
+                if (matches.items.items.len <= 2000) shuffle(key, matches.items.items) catch unreachable;
+                return .{ .matches = .{ .input = heap.retain(input.object), .matches = matches } };
+            },
+            .die => |p| {
+                var buffer: std.Io.Writer.Allocating = .init(heap.gpa);
+                defer buffer.deinit();
+                if (try build.build(ctx, p, input.env)) |v| {
+                    defer heap.release(v);
+                    if (heap.tag(v) == .str) {
+                        for (heap.strItems(v)) |cp| {
+                            var bytes: [4]u8 = undefined;
+                            const len = std.unicode.utf8Encode(cp, &bytes) catch unreachable;
+                            buffer.writer.writeAll(bytes[0..len]) catch return error.OutOfMemory;
+                        }
+                    } else value.write(heap, &buffer.writer, v) catch return error.OutOfMemory;
+                    return ctx.fail("die: {s}", .{buffer.written()});
+                }
+                var diag: syntax.Diagnostic = .{};
+                defer diag.deinit(heap.gpa);
+                syntax.formatPattern(heap.gpa, heap, p, &buffer.writer, &diag) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return ctx.fail("die: (the message could not be built)", .{}),
+                };
+                return ctx.fail("die: (the message {s} could not be built)", .{buffer.written()});
+            },
+            .exe => |name| {
+                if (load.isEffect(name.name)) return expand(ctx, .{ .word = name }, input, key);
+                return .{ .thunk = .{ .code = .{ .word = name }, .input = input.clone(heap), .key = key } };
+            },
+            .group, .all => |q| return expand(ctx, .{ .control = q }, input, key),
+            .block => |q| return expand(ctx, .{ .block = q }, input, key),
+            .one => |q| return .{ .first = try Stream.thunk(ctx, .{ .control = q }, input, key.child(12, 0)) },
+            .sequence => |items| return expand(ctx, .{ .seq = items }, input, key),
+            .alternative => |items| return expand(ctx, .{ .alt = items }, input, key),
+            .soft_cut => |items| return expand(ctx, .{ .soft = items }, input, key),
+            .any => |q| {
+                const body = if (q.* == .group) q.group else q;
+                if (body.* != .alternative) return expand(ctx, .{ .control = body }, input, key.child(14, 0));
+                const order = try heap.gpa.alloc(usize, body.alternative.len);
+                defer heap.gpa.free(order);
+                for (order, 0..) |*slot, i| slot.* = i;
+                shuffle(key.child(13, 0), order) catch unreachable;
+                return expand(ctx, .{ .any_arms = .{ .items = body.alternative, .order = order } }, input, key);
+            },
+            .new => return ctx.fail("runtime error: new is not implemented yet (doc/two.md §11)", .{}),
+            .job => return ctx.fail("runtime error: job ( … ) starts a job, which only an effect word can do", .{}),
+        },
+    }
+}
+
+fn customRule(ctx: *Context, plan: *const custom.Plan, index: usize, read: bool, state: Answer, key: Key) c.Error!Stream.Node {
+    const heap = ctx.heap();
+    if (index == plan.occurrences.items.len) {
+        const object = if (read) try build.build(ctx, plan.root, state.env) orelse return .empty else heap.retain(state.object);
+        errdefer heap.release(object);
+        return .{ .single = .{ .object = object, .env = try custom.clean(heap, state.env) } };
+    }
+    const occurrence = plan.occurrences.items[index];
+    const previous = c.lookup(state.env, occurrence.name);
+    if (read and previous == null) return .empty;
+    const rule: syntax.Rule = if (read) .get else if (previous == null) .new else .set;
+    const kind = ctx.program.kind(occurrence.kind) orelse return ctx.fail("runtime error: unknown kind {s}", .{occurrence.kind});
+    const control = kind[@backingInt(rule)] orelse return ctx.fail("runtime error: kind {s} has no {s} rule", .{ occurrence.kind, @tagName(rule) });
+    const object = switch (rule) {
+        .get => heap.retain(previous.?),
+        .new => heap.retain(c.lookup(state.env, occurrence.temporary).?),
+        .set => try heap.list(&.{ heap.retain(c.lookup(state.env, occurrence.temporary).?), heap.retain(previous.?) }),
+        .end => unreachable,
+    };
+    defer heap.release(object);
+    return .{ .bind = .{
+        .source = try Stream.thunk(ctx, .{ .block = control }, .{ .object = object }, key.child(if (read) 8 else 10, 0)),
+        .action = .{ .rule = .{ .plan = plan, .saved = state.clone(heap), .index = index, .read = read } },
+        .key = key,
+    } };
+}
+
+fn customResult(ctx: *Context, plan: *const custom.Plan, index: usize, read: bool, saved: Answer, result: Answer, key: Key) c.Error!Stream.Node {
+    const heap = ctx.heap();
+    const occurrence = plan.occurrences.items[index];
+    var env = c.retain(saved.env);
+    defer c.release(heap, env);
+    var state = result.object;
+    if (read) {
+        if (heap.tag(result.object) != .list) return .empty;
+        const items = heap.listItems(result.object);
+        if (items.len != 2) return .empty;
+        const extended = try c.bind(heap, env, occurrence.temporary, items[0]);
+        c.release(heap, env);
+        env = extended;
+        state = items[1];
+    }
+    const updated = try c.bind(heap, env, occurrence.name, state);
+    defer c.release(heap, updated);
+    return customRule(ctx, plan, index + 1, read, .{ .object = saved.object, .env = updated }, key);
+}

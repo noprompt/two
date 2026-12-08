@@ -1,4 +1,4 @@
-//! The `two` command. Evaluation still runs in the OCaml interpreter.
+//! The `two` command.
 
 const std = @import("std");
 const Io = std.Io;
@@ -16,7 +16,7 @@ pub fn main(init: std.process.Init) !void {
     defer w.flush() catch {};
 
     if (args.len == 2 and std.mem.eql(u8, args[1], "--version")) {
-        try w.print("two {s} (Zig runtime: values and syntax)\n", .{version});
+        try w.print("two {s} (Zig runtime: pure evaluation)\n", .{version});
         return;
     }
     const status = try run(init, w, args[1..]);
@@ -44,6 +44,11 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
     var entry: ?[]const u8 = null;
     var input: []const u8 = "[]";
     var format = false;
+    var quiet = false;
+    var stats = false;
+    var use_index = true;
+    var seed: []const u8 = "0";
+    var first: ?usize = null;
     var diag: two.load.Diagnostic = .{};
     defer diag.deinit(init.gpa);
     var i: usize = 0;
@@ -54,7 +59,18 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             format = true;
             continue;
         }
-        if (std.mem.eql(u8, arg, "--quiet") or std.mem.eql(u8, arg, "--no-index") or std.mem.eql(u8, arg, "--stats")) continue;
+        if (std.mem.eql(u8, arg, "--quiet")) {
+            quiet = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--stats")) {
+            stats = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--no-index")) {
+            use_index = false;
+            continue;
+        }
         const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first }).initComptime(.{
             .{ "--root", .root },
             .{ "--main", .main },
@@ -79,8 +95,11 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
                             return diag.status;
                         },
                     },
-                    .seed => {},
-                    .first => if (!validFirst(text)) return badFirst(init.io),
+                    .seed => seed = text,
+                    .first => {
+                        const n = parseFirst(text) orelse return badFirst(init.io);
+                        first = if (n >= 0) @intCast(n) else null;
+                    },
                 }
                 continue;
             }
@@ -118,12 +137,40 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         else => |e| return e,
     };
     defer program.deinit();
-    try writeStderr(init.io, "evaluation is not implemented yet\n");
-    return 3;
+    var ctx: two.eval.Context = .{ .program = &program, .use_index = use_index };
+    defer if (ctx.message) |message| heap.gpa.free(message);
+    runPure(&ctx, out, seed, first, quiet) catch |err| switch (err) {
+        error.Runtime => {
+            try out.flush();
+            try writeStderr(init.io, try std.fmt.allocPrint(arena, "{s}\n", .{ctx.message.?}));
+            return 1;
+        },
+        else => return err,
+    };
+    if (stats) try writeStderr(init.io, try std.fmt.allocPrint(arena, "examined {d}\n", .{ctx.examined}));
+    return 0;
 }
 
-fn validFirst(text: []const u8) bool {
-    if (text.len == 0) return false;
+fn runPure(ctx: *two.eval.Context, out: *Io.Writer, seed: []const u8, first: ?usize, quiet: bool) !void {
+    const heap = ctx.heap();
+    const input = try two.eval.build(ctx, ctx.program.input.?.root, null) orelse
+        return ctx.fail("error: the input must be a ground object (no variables, no two entries with one key)", .{});
+    defer heap.release(input);
+    const stream = try two.eval.Stream.start(ctx, ctx.program.entry.?, input, two.seed.Key.ofSeed(seed));
+    defer stream.destroy(ctx);
+    var count: usize = 0;
+    while (first == null or count < first.?) : (count += 1) {
+        const answer = try stream.next(ctx) orelse break;
+        defer answer.deinit(heap);
+        if (!quiet) {
+            try two.value.write(heap, out, answer.object);
+            try out.writeByte('\n');
+        }
+    }
+}
+
+fn parseFirst(text: []const u8) ?i63 {
+    if (text.len == 0) return null;
     const signed = switch (text[0]) {
         '+', '-' => text[1..],
         else => text,
@@ -136,11 +183,11 @@ fn validFirst(text: []const u8) bool {
         else => 0,
     } else 0;
     if (base != 0) {
-        _ = std.fmt.parseInt(u63, std.mem.trimEnd(u8, signed[2..], "_"), base) catch return false;
-    } else {
-        _ = std.fmt.parseInt(i63, std.mem.trimEnd(u8, text, "_"), 10) catch return false;
+        const bits = std.fmt.parseInt(u63, std.mem.trimEnd(u8, signed[2..], "_"), base) catch return null;
+        const n: i63 = @bitCast(bits);
+        return if (text[0] == '-') -%n else n;
     }
-    return true;
+    return std.fmt.parseInt(i63, std.mem.trimEnd(u8, text, "_"), 10) catch null;
 }
 
 fn badFirst(io: Io) !u8 {

@@ -14,7 +14,6 @@ ref="$root/interp/_build/default/bin/main.exe"
 zig="$root/zig/zig-out/bin/two"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-printf '%s\n' 'evaluation is not implemented yet' >"$tmp/loaded.err"
 failures=0
 suite=0
 corpus=0
@@ -28,10 +27,10 @@ compare() {
     "$zig" "$@" >"$tmp/zig.out" 2>"$tmp/zig.err" || zig_status=$?
     case "$mode" in
         loaded)
-            expected=3
-            if ((ref_status == 0)) && [[ ! -s "$tmp/ref.err" ]] &&
-                ((zig_status == expected)) && [[ ! -s "$tmp/zig.out" ]] &&
-                cmp -s "$tmp/loaded.err" "$tmp/zig.err"; then return; fi
+            expected=$ref_status
+            if ((ref_status == 0 && zig_status == expected)) &&
+                cmp -s "$tmp/ref.out" "$tmp/zig.out" &&
+                cmp -s "$tmp/ref.err" "$tmp/zig.err"; then return; fi
             ;;
         rejected|corpus)
             expected=$ref_status

@@ -1,12 +1,36 @@
 #!/usr/bin/env bash
 # Runs example programs and checks their answers. Answers are compared as
 # sorted multisets, since their order depends on the seed.
+# Resolve paths supplied relative to the caller before entering interp/.
+if [[ ${TWO:-} == */* && $TWO != /* ]]; then TWO="$PWD/$TWO"; fi
 cd "$(dirname "$0")/.."
-dune build 2>&1 || exit 1
-TWO=./_build/default/bin/main.exe
+if [[ ${1:-} != --no-build ]]; then dune build 2>&1 || exit 1; fi
+OCAML_TWO=./_build/default/bin/main.exe
+TWO=${TWO:-$OCAML_TWO}
+if [[ $TWO != "$OCAML_TWO" ]]; then
+  echo "Using OCaml for effect runs (including jobs and networking), --check, --effects, --lsp, twoc, compiler reports, and the pattern guide freshness check."
+fi
 # Two projects: the examples, and the test modules in test/. A run goes to
 # the project of its --main word's module.
-TWOP=test/two-in-project
+TWOP=two_in_project
+two_in_project() {
+  local tool="$TWO" module="" previous="" arg seconds=""
+  if [[ $1 == --timeout ]]; then seconds=$2; shift 2; fi
+  for arg in "$@"; do
+    if [[ $previous == --main ]]; then
+      module=${arg%%[.!]*}
+      [[ $arg == *'!'* ]] && tool=$OCAML_TWO
+    fi
+    previous=$arg
+  done
+  local root=../examples
+  [[ -n $module && -f test/$module.two ]] && root=test
+  if [[ -n $seconds ]]; then
+    timeout "$seconds" "$tool" --root "$(cd "$root" && pwd)" "$@"
+  else
+    "$tool" --root "$(cd "$root" && pwd)" "$@"
+  fi
+}
 pass=0; fail=0
 
 # Every pure run checked below is also recorded, and at the end each answer
@@ -26,11 +50,34 @@ record() {
   esac
 }
 
+# Optional replay manifest for zig/test/eval.sh. NUL framing preserves
+# shell arguments, including multiline patterns. Snapshot temporary inputs.
+record_pure() {
+  [[ -n ${TWO_RECORD:-} ]] || return 0
+  local label=$1
+  shift
+  local args=() main="" snapshot
+  while (($#)); do
+    case "$1" in
+      --main) main=$2; args+=("$1" "$2"); shift 2 ;;
+      --input-file)
+        snapshot=$(mktemp "${TWO_RECORD}.input.XXXXXX")
+        cp -- "$2" "$snapshot"
+        args+=(--input-file "$snapshot")
+        shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  case "$main" in *'!'*|'') return 0 ;; esac
+  printf '%s\0' "$label" "${#args[@]}" "${args[@]}" >> "$TWO_RECORD"
+}
+
 check() {   # check NAME EXPECTED ARGS...
   local name="$1" expected="$2"; shift 2
+  record_pure "$name" "$@"
   record "$@"
   local got
-  got=$(timeout 20 $TWOP "$@" 2>&1 | sort)
+  got=$($TWOP --timeout 20 "$@" 2>&1 | sort)
   local want
   want=$(printf '%s' "$expected" | sort)
   if [ "$got" == "$want" ]; then pass=$((pass+1)); else
@@ -39,9 +86,10 @@ check() {   # check NAME EXPECTED ARGS...
 
 check_count() {   # check_count NAME N ARGS...
   local name="$1" n="$2"; shift 2
+  record_pure "$name" "$@"
   record "$@"
   local got
-  got=$(timeout 20 $TWOP "$@" 2>&1 | sort -u | wc -l)
+  got=$($TWOP --timeout 20 "$@" 2>&1 | sort -u | wc -l)
   if [ "$got" -eq "$n" ]; then pass=$((pass+1)); else
     fail=$((fail+1)); echo "FAIL $name: want $n distinct answers, got $got"; fi
 }
@@ -92,7 +140,7 @@ check lang-ident     '"snake_case"'                           --main lang.identi
 check lang-ident-not ''                                       --main lang.identifier --input '"Camel"'
 check die            'die: the config file is missing'        --main lang.die
 # which of its three messages it dies with depends on the seed (§6)
-got=$(timeout 20 $TWOP --main lang.die-value 2>&1)
+got=$($TWOP --timeout 20 --main lang.die-value 2>&1)
 case "$got" in 'die: ["cannot split" [] [1 2]]'|'die: ["cannot split" [1] [2]]'|'die: ["cannot split" [1 2] []]') pass=$((pass+1));; *) fail=$((fail+1)); echo "FAIL die-value: $got";; esac
 check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die-unbuilt
 check die-unreached  '3'                                      --main lang.die-later
@@ -108,7 +156,7 @@ check many-ambiguous $'2\n2\n3'                               --main lang.ambigu
 check many-unpack    $'"ab"\n"abab"\n"ababab"'                --main lang.unpack
 check many-each      $'"aa"\n"ab"\n"ba"\n"bb"'               --main lang.unpack-each
 check many-unpack-n  '"xxx"'                                  --main lang.unpack-count --input 3
-got=$(timeout 20 $TWOP --main lang.die 2>/dev/null; echo "exit $?")
+got=$($TWOP --timeout 20 --main lang.die 2>/dev/null; echo "exit $?")
 if [ "$got" == 'exit 1' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die exit status: $got"; fi
 # the whole seed counts: seeds that differ only in their last character
 long=$(printf 'x%.0s' $(seq 1 200))
@@ -134,11 +182,11 @@ if [ "$got" == "8189 0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "F
 # whether a run errs does not depend on the seed, even when answers come first
 errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWOP --main lang.die-arm --seed $s >/dev/null 2>&1; echo $?; done | sort -u)
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
-got=$($TWO --check test/lang.two 2>&1)
+got=$($OCAML_TWO --check test/lang.two 2>&1)
 if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" \
   && echo "$got" | grep -q "lang.die-unbuilt: ?/x is not bound here, so this die cannot build its message"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lang --check: $got"; fi
-got=$($TWO --check test/effects.two 2>&1)
+got=$($OCAML_TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect-word several answers --check: $got"; fi
 got=$(timeout 20 $TWO test/rep-outside.two --main rep-outside.x 2>&1)
@@ -195,7 +243,7 @@ check mut            '2'                             --main doc.mut
 same_without_index() {   # same_without_index NAME ARGS...
   local name="$1"; shift
   local a b
-  a=$(timeout 20 $TWOP "$@" 2>&1 | sort); b=$(timeout 20 $TWOP --no-index "$@" 2>&1 | sort)
+  a=$($TWOP --timeout 20 "$@" 2>&1 | sort); b=$($TWOP --timeout 20 --no-index "$@" 2>&1 | sort)
   if [ "$a" == "$b" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name: index changes the answers"; fi
 }
 same_without_index idx-staff        --main db.staff
@@ -278,7 +326,7 @@ if [ "$n" -le 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL stri
 effect() {   # effect NAME EXPECTED STDIN ARGS...
   local name="$1" expected="$2" input="$3"; shift 3
   local got
-  got=$(printf '%s' "$input" | timeout 20 $TWOP "$@" 2>&1)
+  got=$(printf '%s' "$input" | $TWOP --timeout 20 "$@" 2>&1)
   if [ "$got" == "$expected" ]; then pass=$((pass+1)); else
     fail=$((fail+1)); echo "FAIL $name"; echo "  want: $expected"; echo "  got:  $got"; fi
 }
@@ -290,26 +338,26 @@ effect nl         $'1  one\n2  two'        ''                          --main nl
 effect nl-missing 'nl: no-such-file: No such file or directory' '' --main nl!main --input '"no-such-file"'
 got=$(printf '%s\n' '{"jsonrpc": "2.0", "method": "notifications/initialized"}' \
   '{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "add", "arguments": {"a": 2, "b": 40}}}' \
-  | timeout 20 $TWOP --main mcp!main)
+  | $TWOP --timeout 20 --main mcp!main)
 if [ "$(echo "$got" | wc -l)" -eq 1 ] && echo "$got" | grep -q '"id": 3' && echo "$got" | grep -q '"text": "42"'; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp: $got"; fi
 got=$(printf '%s\n' 'not json' '{"jsonrpc": "2.0", "id": 7, "method": "nope"}' \
-  | timeout 20 $TWOP --main mcp!main)
+  | $TWOP --timeout 20 --main mcp!main)
 if [ "$(echo "$got" | wc -l)" -eq 2 ] && echo "$got" | grep -q '"code": -32700' \
   && echo "$got" | grep '"id": 7' | grep -q '"code": -32601'; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp errors: $got"; fi
-n=$(timeout 20 $TWOP --main trace!main | sort -u | wc -l)
+n=$($TWOP --timeout 20 --main trace!main | sort -u | wc -l)
 if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
 effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or all ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
 effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [std/io:ok]' '' --main effects!fails
 effect any-arm    $'b' '' --main effects!case
 got=$(timeout 20 $TWO test/pure-calls-effect.two --main pure-calls-effect.x 2>&1)
 if [ "$got" == "error: the pure word pure-calls-effect.x calls the effect word std/io.!print; make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL pure calls effect: $got"; fi
-got=$(timeout 20 $TWO test/effect-without-effect.two --main effect-without-effect!x 2>&1)
+got=$(timeout 20 $OCAML_TWO test/effect-without-effect.two --main effect-without-effect!x 2>&1)
 if [ "$got" == "error: the effect word effect-without-effect.!x calls no effect word; make it a pure word (.x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect without effect: $got"; fi
 
 # The soft cut cannot see past a left arm that recurses forever.
-if timeout 3 $TWOP --main doc.loop --first 1 >/dev/null 2>&1; then
+if $TWOP --timeout 3 --main doc.loop --first 1 >/dev/null 2>&1; then
   fail=$((fail+1)); echo "FAIL loop: expected no answer"; else pass=$((pass+1)); fi
 
 # Seeds change the order, never the answers.
@@ -327,14 +375,14 @@ done
 
 # The analyzer finds every trap we hit, and nothing in the examples
 # (patterns.two deliberately contains four programs that fail).
-out=$($TWO --check test/traps.two)
+out=$($OCAML_TWO --check test/traps.two)
 for w in softcut reuse loop flounder unbound twice kinds; do
   if echo "$out" | grep -q "^traps.$w:"; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check misses traps.$w"; fi
 done
 for w in fine; do
   if echo "$out" | grep -q "^traps.$w:"; then fail=$((fail+1)); echo "FAIL --check wrongly flags traps.$w"; else pass=$((pass+1)); fi
 done
-n=$($TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
+n=$($OCAML_TWO --check $(ls ../examples/*.two | grep -v patterns.two) | tail -1)
 if [ "$n" == "0 warnings" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL --check on examples: $n"; fi
 
 # modules: a file is a module, req loads and permits, paths from the root
@@ -384,16 +432,16 @@ check set-user-not   ''                                       --main declared.us
 edir=$(mktemp -d)
 for e in utf8 latin1 utf16le utf16be ascii; do
   text='"héllo λ😀"'; [ $e = latin1 ] && text='"héllo"'; [ $e = ascii ] && text='"hello"'
-  $TWO test/encodings.two --main '!write-in' --input "[\"$edir/$e.txt\" std/io:$e $text]"
-  got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/$e.txt\" std/io:$e]")
+  $OCAML_TWO test/encodings.two --main '!write-in' --input "[\"$edir/$e.txt\" std/io:$e $text]"
+  got=$($OCAML_TWO test/encodings.two --main '!read-in' --input "[\"$edir/$e.txt\" std/io:$e]")
   if [ "$got" == "$text" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL encoding $e: $got"; fi
 done
 if [ "$(head -c 4 "$edir/utf16le.txt" | od -An -tx1 | tr -d ' ')" == "6800e900" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL utf16le bytes"; fi
-got=$($TWO test/encodings.two --main '!write-in' --input "[\"$edir/bad.txt\" std/io:latin1 \"aλ\"]")
+got=$($OCAML_TWO test/encodings.two --main '!write-in' --input "[\"$edir/bad.txt\" std/io:latin1 \"aλ\"]")
 if [ "$got" == '[encodings:error "\"λ\" cannot be written in std/io:latin1"]' ] && [ ! -s "$edir/bad.txt" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL latin1 refuses λ: $got"; fi
-got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:ascii]")
+got=$($OCAML_TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:ascii]")
 if [ "$got" == '[encodings:error "the input is not ASCII"]' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ascii input: $got"; fi
-got=$($TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:utf8]")
+got=$($OCAML_TWO test/encodings.two --main '!read-in' --input "[\"$edir/latin1.txt\" std/io:utf8]")
 if [ "$got" == '[encodings:error "the input is not valid UTF-8"]' ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL utf8 input: $got"; fi
 rm -rf "$edir"
 
@@ -476,22 +524,22 @@ os_check() {   # os_check NAME EXPECTED-OUTPUT EXPECTED-STATUS COMMAND...
   local got; got=$("$@" 2>&1); local st=$?
   if [ "$got" == "$want" ] && [ "$st" == "$status" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL $name (status $st)"; echo "  want: $want"; echo "  got:  $got"; fi
 }
-os_check proc-run    '[std/proc:ok 3 "from stdin\n" "err\n"]' 0 $TWO test/os.two --main '!run' --input '["sh" ["-c" "cat; echo err >&2; exit 3"] "from stdin\n"]'
-os_check proc-args   '[std/proc:ok 0 "a b c\n" ""]' 0 $TWO test/os.two --main '!run' --input '["echo" ["a b" "c"] ""]'
-os_check proc-missing '[std/proc:error "No such file or directory"]' 0 $TWO test/os.two --main '!run' --input '["two-no-such-program" [] ""]'
-os_check proc-shape  '[std/proc:error "!run expects [program [arguments] input], all strings"]' 0 $TWO test/os.two --main '!run' --input '["echo" [1] ""]'
-os_check os-args     $'["one" "two words" "-x" "--main"]\n[std/os:ok "yes"]\n[std/os:none]' 0 env TWO_TEST_VAR=yes $TWO test/os.two --main '!show' -- one "two words" -x --main
-os_check os-exit     'bye' 7 $TWO test/os.two --main '!leave' --input 7
-os_check os-exit-bad $'bye\nerror: std/os!exit takes a status from 0 to 255, not 300' 1 $TWO test/os.two --main '!leave' --input 300
+os_check proc-run    '[std/proc:ok 3 "from stdin\n" "err\n"]' 0 $OCAML_TWO test/os.two --main '!run' --input '["sh" ["-c" "cat; echo err >&2; exit 3"] "from stdin\n"]'
+os_check proc-args   '[std/proc:ok 0 "a b c\n" ""]' 0 $OCAML_TWO test/os.two --main '!run' --input '["echo" ["a b" "c"] ""]'
+os_check proc-missing '[std/proc:error "No such file or directory"]' 0 $OCAML_TWO test/os.two --main '!run' --input '["two-no-such-program" [] ""]'
+os_check proc-shape  '[std/proc:error "!run expects [program [arguments] input], all strings"]' 0 $OCAML_TWO test/os.two --main '!run' --input '["echo" [1] ""]'
+os_check os-args     $'["one" "two words" "-x" "--main"]\n[std/os:ok "yes"]\n[std/os:none]' 0 env TWO_TEST_VAR=yes $OCAML_TWO test/os.two --main '!show' -- one "two words" -x --main
+os_check os-exit     'bye' 7 $OCAML_TWO test/os.two --main '!leave' --input 7
+os_check os-exit-bad $'bye\nerror: std/os!exit takes a status from 0 to 255, not 300' 1 $OCAML_TWO test/os.two --main '!leave' --input 300
 C=../examples/cli.two
-os_check cli-greet   'hello, ada' 0 $TWO $C --main '!main' -- greet ada
-os_check cli-home    '/somewhere' 0 env HOME=/somewhere $TWO $C --main '!main' -- home
-os_check cli-upper   'HELLO WORLD' 0 $TWO $C --main '!main' -- upper "hello world"
-os_check cli-usage   'usage: cli (greet NAME | home | upper TEXT)' 2 $TWO $C --main '!main' -- nonsense
-os_check cli-no-home 'HOME is not set' 1 env -u HOME $TWO $C --main '!main' -- home
-os_check change-none 'no three coins make that' 0 $TWO ../examples/change.two --main '!main' -- 4
-os_check change-usage 'usage: change AMOUNT' 2 $TWO ../examples/change.two --main '!main' -- x
-got=$($TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
+os_check cli-greet   'hello, ada' 0 $OCAML_TWO $C --main '!main' -- greet ada
+os_check cli-home    '/somewhere' 0 env HOME=/somewhere $OCAML_TWO $C --main '!main' -- home
+os_check cli-upper   'HELLO WORLD' 0 $OCAML_TWO $C --main '!main' -- upper "hello world"
+os_check cli-usage   'usage: cli (greet NAME | home | upper TEXT)' 2 $OCAML_TWO $C --main '!main' -- nonsense
+os_check cli-no-home 'HOME is not set' 1 env -u HOME $OCAML_TWO $C --main '!main' -- home
+os_check change-none 'no three coins make that' 0 $OCAML_TWO ../examples/change.two --main '!main' -- 4
+os_check change-usage 'usage: change AMOUNT' 2 $OCAML_TWO ../examples/change.two --main '!main' -- x
+got=$($OCAML_TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
 if [ "$got" == "1 + 25 + 5 1 + 5 + 25 25 + 1 + 5 25 + 5 + 1 5 + 1 + 25 5 + 25 + 1 " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL change 31: $got"; fi
 check change-15      '[5 5 5]'                                --main change.three-coins --input 15
 
@@ -540,8 +588,8 @@ config|"width = 80, depth=3 ,  name = 7"|{("depth" 3) ("name" 7) ("width" 80)}
 CASES
 
 # std/fs, std/path and std/time
-os_check fs-tour $'[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok "héllo\\nmore\\n"]\n[std/fs:file 12]\n[std/fs:ok]\n[std/fs:ok ["b.txt"]]\n[std/fs:none]\nfiles:missing-file-is-an-error\nfiles:non-empty-directory-is-an-error\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:none]' 0 $TWO test/files.two --main '!tour'
-os_check time-clock  'files:slept' 0 $TWO test/files.two --main '!clock'
+os_check fs-tour $'[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok "héllo\\nmore\\n"]\n[std/fs:file 12]\n[std/fs:ok]\n[std/fs:ok ["b.txt"]]\n[std/fs:none]\nfiles:missing-file-is-an-error\nfiles:non-empty-directory-is-an-error\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:ok]\n[std/fs:none]' 0 $OCAML_TWO test/files.two --main '!tour'
+os_check time-clock  'files:slept' 0 $OCAML_TWO test/files.two --main '!clock'
 check path-parts     '["/a/b" "report.final.txt" ".txt" "report.final"]' --main files.path-parts --input '"/a/b/report.final.txt"'
 check time-date      '[2026 11 14 9 30 0 0]'                  --main files.date --input 1794648600000
 check time-from-date '1794648600000'                          --main files.from-date --input '[2026 11 14 9 30 0 0]'
@@ -592,16 +640,16 @@ not|[5 8]|250
 count|255|8
 shl|[1 70]|
 CASES
-os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $TWO test/bytes.two --main '!tour'
+os_check bytes-tour $'[std/fs:ok]\n[std/fs:ok x"00ff1040e20100cebb"]\n[std/io:ok x"00"]\n[std/io:ok x"ff10"]\n[std/io:ok x"40e20100cebb"]\n[std/io:end]\n[std/io:ok]\n[std/io:error "text is written to a handle with a text encoding; this one was opened with std/io:bytes"]\n10\n[std/fs:ok]' 0 $OCAML_TWO test/bytes.two --main '!tour'
 
 # std/net: an echo server, and clients in Two and in Python
 E=../examples/echo.two
 srv=$(mktemp)
-$TWO $E --main '!serve' -- 0 > "$srv" 2>&1 &
+$OCAML_TWO $E --main '!serve' -- 0 > "$srv" 2>&1 &
 for i in $(seq 1 50); do grep -q listening "$srv" && break; sleep 0.1; done
 PORT=$(sed -n 's/listening on //p' "$srv")
-os_check net-echo    'HÉLLO OVER TCP' 0 $TWO $E --main '!send' -- "$PORT" "héllo over tcp"
-os_check net-again   'SECOND CONNECTION' 0 $TWO $E --main '!send' -- "$PORT" "second connection"
+os_check net-echo    'HÉLLO OVER TCP' 0 $OCAML_TWO $E --main '!send' -- "$PORT" "héllo over tcp"
+os_check net-again   'SECOND CONNECTION' 0 $OCAML_TWO $E --main '!send' -- "$PORT" "second connection"
 got=$(python3 -c "
 import socket, sys
 port = int(sys.argv[1])
@@ -612,21 +660,21 @@ for i in (2, 0, 1, 0, 2):
     files[i].write('from %d\n' % i); files[i].flush(); print(files[i].readline().strip())
 " "$PORT" 2>&1 | tr '\n' ' ')
 if [ "$got" == "FROM 2 FROM 0 FROM 1 FROM 0 FROM 2 " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL net concurrent connections: $got"; fi
-os_check net-quit    'QUIT' 0 $TWO $E --main '!send' -- "$PORT" quit
+os_check net-quit    'QUIT' 0 $OCAML_TWO $E --main '!send' -- "$PORT" quit
 wait
-os_check net-refused 'cannot connect: Connection refused' 1 $TWO $E --main '!send' -- "$PORT" "nobody home"
+os_check net-refused 'cannot connect: Connection refused' 1 $OCAML_TWO $E --main '!send' -- "$PORT" "nobody home"
 rm -f "$srv"
 
 # jobs: mailboxes, endings, overlapping waits, deadlock, and the seeded scheduler
 J=test/jobs.two
-os_check job-mail    $'[jobs:result 144]\n[jobs:result 25]\n[std/job:ok jobs:stopped]\njobs:noise' 0 $TWO $J --main '!main'
-os_check job-endings $'[std/job:died "out of ideas"]\n[std/job:failed "get 1  set 2"]\n[1 2]\n[std/job:ok [1 2]]' 0 $TWO $J --main '!endings'
-os_check job-naps    'jobs:overlapped' 0 $TWO $J --main '!naps'
-os_check job-stuck   'runtime error: every job is waiting for a message or for another job, so none can go on (a deadlock)' 1 $TWO $J --main '!stuck'
-os_check job-copies  $'2\n[std/job:ok 2]\n1' 0 $TWO $J --main '!copies'
-orders=$(for sd in 0 1 2 3 4 5 6 7 8 9 10 11; do $TWO $J --main '!race' --seed $sd | tr '\n' ' '; echo; done | sort -u | wc -l)
+os_check job-mail    $'[jobs:result 144]\n[jobs:result 25]\n[std/job:ok jobs:stopped]\njobs:noise' 0 $OCAML_TWO $J --main '!main'
+os_check job-endings $'[std/job:died "out of ideas"]\n[std/job:failed "get 1  set 2"]\n[1 2]\n[std/job:ok [1 2]]' 0 $OCAML_TWO $J --main '!endings'
+os_check job-naps    'jobs:overlapped' 0 $OCAML_TWO $J --main '!naps'
+os_check job-stuck   'runtime error: every job is waiting for a message or for another job, so none can go on (a deadlock)' 1 $OCAML_TWO $J --main '!stuck'
+os_check job-copies  $'2\n[std/job:ok 2]\n1' 0 $OCAML_TWO $J --main '!copies'
+orders=$(for sd in 0 1 2 3 4 5 6 7 8 9 10 11; do $OCAML_TWO $J --main '!race' --seed $sd | tr '\n' ' '; echo; done | sort -u | wc -l)
 if [ "$orders" -ge 3 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job schedules: only $orders distinct orders in 12 seeds"; fi
-a=$($TWO $J --main '!race' --seed 3 | tr '\n' ' '); b=$($TWO $J --main '!race' --seed 3 | tr '\n' ' ')
+a=$($OCAML_TWO $J --main '!race' --seed 3 | tr '\n' ' '); b=$($OCAML_TWO $J --main '!race' --seed 3 | tr '\n' ' ')
 if [ "$a" == "$b" ] && [ "$(echo $a | tr ' ' '\n' | sort | tr '\n' ' ')" == "1> 2> 3> <job <job <job jobs:done " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job schedule not reproducible: $a / $b"; fi
 got=$($TWO test/job-in-pure.two --main .x 2>&1)
 if [ "$got" == "error: the pure word job-in-pure.x calls the effect word job (starting a job is an effect); make it an effect word (!x)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL job in a pure word: $got"; fi
@@ -641,7 +689,7 @@ rm -rf "$cdir"
 
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
 # definition, symbols and formatting over a session
-got=$(timeout 60 python3 test/lsp.py ../examples $TWO 2>&1)
+got=$(timeout 60 python3 test/lsp.py ../examples $OCAML_TWO 2>&1)
 want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
 warnings: 5 clean: []
 hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?/a . []) ?/b^u32)} \`\`\`
@@ -662,7 +710,7 @@ if python3 ../doc/make_patterns.py --check; then pass=$((pass+1)); else fail=$((
 # effects: every recorded answer, and every run in test/cover.txt, is covered
 cat test/cover.txt >> "$COVER"
 grep -v -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.ex"; grep -E '^(doc|effects|signed|lang|order|declared|vectors|floats|files|bytes)[.!]' "$COVER" > "$COVER.t"
-got=$( (timeout 120 $TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
+got=$( (timeout 120 $OCAML_TWO --root ../examples ../examples/*.two --effects --cover "$COVER.ex"; timeout 120 $OCAML_TWO --root test test/doc.two test/signed.two test/lang.two test/order.two test/declared.two test/vectors.two test/floats.two test/files.two test/bytes.two --effects --cover "$COVER.t") 2>&1)
 rm -f "$COVER.ex" "$COVER.t"
 if [ -z "$got" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effects cover:"; echo "$got"; fi
 rm -f "$COVER"
@@ -685,9 +733,11 @@ while IFS= read -r line; do
   cgot=$(o=$(timeout 10 "$cbin" --main "$w" --input "$i" 2>/dev/null) && echo "$o" | sort | md5sum || echo error)
   # a run that stops with an error means "error" (doc/two.md §6): which
   # answers came out before it, and which error, may depend on the seed
-  outcome() { local o; o=$(timeout 10 $TWOP --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
+  outcome() { local o; o=$($TWOP --timeout 10 --main "$w" --input "$i" "$@" 2>/dev/null) && echo "$o" | sort | md5sum || echo error; }
   base=$(outcome)
-  [ "$cgot" != "$base" ] && cdiffs="$cdiffs
+  reference=$base
+  if [[ $TWO != "$OCAML_TWO" ]]; then reference=$(TWO=$OCAML_TWO outcome); fi
+  [ "$cgot" != "$reference" ] && cdiffs="$cdiffs
   $w $i"
   for opt in "--seed 1" "--seed 2" "--seed 3" "--seed 12345" "--no-index"; do
     got=$(outcome $opt)
@@ -700,24 +750,24 @@ if [ -z "$diffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL the
 if [ -x "$CEX" ] && [ -x "$CT" ] && [ -z "$cdiffs" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled and interpreted answers differ for:$cdiffs"; fi
 # a compiled program runs its effect words, and takes its arguments
 got=$("$CEX" --main 'change!main' -- 31 | sort | tr '\n' ' ')
-want=$($TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
+want=$($OCAML_TWO ../examples/change.two --main '!main' -- 31 | sort | tr '\n' ' ')
 if [ -n "$got" ] && [ "$got" == "$want" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled change: $got"; fi
 # words with one answer per step are compiled to plain functions
-ml=$($TWO --compile --root ../examples ../examples/lists.two ../examples/json.two)
+ml=$($OCAML_TWO --compile --root ../examples ../examples/lists.two ../examples/json.two)
 if echo "$ml" | grep -q 'Eval.register "lists.length" (fun' && echo "$ml" | grep -q 'Eval.register "json.ws" (fun'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lists.length or json.ws was not compiled to a function"; fi
 # the whole of json.decode's path is plain functions: its catch-all arms
 # are shown not to overlap the others, and its sums are solved
-rep=$($TWO --compile-report ../examples/json.two)
+rep=$($OCAML_TWO --compile-report ../examples/json.two)
 ok=yes; for w in decode value string number digit negate ws object members array elements escape quote; do
   echo "$rep" | grep -q "^json\.$w  *function" || { ok=no; echo "FAIL json.$w is not a function"; }; done
 if [ $ok = yes ] && echo "$rep" | grep -q '^json\.encode  *stream  *arms that can both match'; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compile report"; fi
 # one ( set {x} \. rest ) compiled: a fold is a function, and the seed
 # still picks, every element in turn
-rep=$($TWO --compile-report ../examples/sets.two)
+rep=$($OCAML_TWO --compile-report ../examples/sets.two)
 got=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do "$CEX" --main patterns.one-pick --seed $s; done | sort -u | wc -l)
 if echo "$rep" | grep -q '^sets\.sum-once  *function' && [ "$got" -eq 3 ] && [ "$("$CEX" --main sets.sum-once --input '{1 2 3}')" == "6" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL compiled one over a set: $got"; fi
 rm -f "$CEX" "$CT"
-effects=$(timeout 60 $TWO --root ../examples ../examples/*.two --effects 2>&1)
+effects=$(timeout 60 $OCAML_TWO --root ../examples ../examples/*.two --effects 2>&1)
 effect_of() { echo "$effects" | awk -v w="$1" '$0 == w {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//' | tr '\n' ' ' | sed 's/ $//'; }
 check_effect() {   # check_effect WORD EXPECTED
   local got; got=$(effect_of "$1")
@@ -731,10 +781,11 @@ check_effect json.negate  '{([json:error ?/a ?/b] [json:error ?/a ?/b]) ([json:o
 check_effect mcp.reply    '{((?/a . "") (?/b . "\n"))}'
 check_effect db.staff     '{(?/a ["ada" db:math]) (?/a ["grace" db:navy])}'
 check_effect json.decoded-value '{((?/a . "") in(json^value))}'
-effects_t=$(timeout 60 $TWO --root test test/vectors.two --effects 2>&1)
+effects_t=$(timeout 60 $OCAML_TWO --root test test/vectors.two --effects 2>&1)
 got=$(echo "$effects_t" | awk '$0 == "vectors.parts" {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//')
 if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
+if [[ -n ${TWO_RECORD:-} ]]; then printf '\0' >> "$TWO_RECORD"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

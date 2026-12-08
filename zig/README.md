@@ -13,6 +13,7 @@ zig build test       # unit tests, and a C program that uses only two.h
 zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
 ./test/load.sh        # compare load diagnostics with OCaml
+./test/eval.sh        # compare pure answers with OCaml, including duplicates
 ```
 
 ## Layers
@@ -28,7 +29,7 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | implemented and checked against OCaml |
-| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | |
+| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation and pure standard-library words implemented for the shared corpus; some large and nested matches still use eager search |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | |
 | `lsp` | `--lsp` | `lsp.ml` | |
@@ -37,12 +38,16 @@ A layer uses only the layers above it here; nothing reaches back up.
 `main.zig` is the command line. Run `zig-out/bin/two --fmt FILE` to
 format a file. The formatter comparison checks stdout, stderr and exit
 status on the shared corpus and on additional inputs. Pass `--no-build`
-to either comparison script to use existing binaries.
+to the comparison scripts to use existing binaries.
 
-Run `zig-out/bin/two FILE --main .word` to load a project, or use
-`--root DIR --main mod/a.word` to load from the entry module. A program
-that loads successfully reports that evaluation is pending and exits with
-status 3.
+Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
+`--root DIR --main mod/a.word` to load from the entry module. Use
+`--input PATTERN` or `--input-file FILE` for the starting object and
+`--first N` to stop the stream after N answers. The evaluator prints one
+answer per line. The shared harness accepts
+`TWO=/absolute/path/to/zig-out/bin/two ../interp/test/run.sh` from this
+directory. It uses OCaml for effect words, jobs, networking, the analyzer,
+the language server, compiler checks, and pattern-guide freshness.
 
 ## Values and memory
 

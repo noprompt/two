@@ -23,4 +23,5 @@ test {
     _ = seed;
     _ = syntax;
     _ = load;
+    _ = eval;
 }
