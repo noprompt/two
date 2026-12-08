@@ -280,12 +280,19 @@ rm -f "$entries"
 
 # Quantifiers: one gives exactly one answer and any the answers of one arm,
 # for every seed; max ranges over everything up to the limit.
+any_lists=no
+any_other=no
 for s in 1 2 3 4 5 6 7 8; do
   n=$($TWOP --main patterns.one --seed $s | wc -l)
   if [ "$n" -eq 1 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one (seed $s): $n answers"; fi
-  out=$($TWOP --main patterns.any --seed $s | sort | tr '\n' ' ')
-  if [ "$out" == "[1 2] [1] [] " ] || [ "$out" == "patterns:other " ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL any (seed $s): $out"; fi
+  out=$($TWOP --main patterns.any --seed $s | LC_ALL=C sort)
+  case "$out" in
+    $'[1 2]\n[1]\n[]') any_lists=yes; pass=$((pass+1));;
+    'patterns:other') any_other=yes; pass=$((pass+1));;
+    *) fail=$((fail+1)); echo "FAIL any (seed $s): $out";;
+  esac
 done
+if [ "$any_lists" = yes ] && [ "$any_other" = yes ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL any ignores the seed"; fi
 firsts=$(for s in 1 2 3 4 5 6 7 8 9 10 11 12; do $TWOP --main patterns.one --seed $s; done | sort -u | wc -l)
 if [ "$firsts" -ge 2 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL one ignores the seed"; fi
 check any-fallback   '3'                             --main patterns.any-fallback
@@ -407,8 +414,9 @@ got=$($TWO test/charset-old.two --main .x 2>&1)
 if [ "$got" == "error: unknown set digit in module charset-old; the character sets live in modules now: std/ascii^digit or std/unicode^digit (with req)" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL old charset name: $got"; fi
 got=$($TWO test/charset-bad.two --main .bad 2>&1)
 if [ "$got" == "error: unknown set nope in module charset-bad" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL unknown charset: $got"; fi
-n=$($TWO test/charsets.two --main .all --first 2000 | sort -u | wc -l)
-if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL ^utf8 enumeration: $n distinct of 2000"; fi
+# Locale collation can consider different Unicode code points equal.
+n=$($TWO test/charsets.two --main .all --first 2000 | LC_ALL=C sort -u | wc -l)
+if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL std/unicode^char enumeration: $n distinct of 2000"; fi
 
 # declared sets
 got=$($TWO test/set-var.two --main .x 2>&1)
@@ -602,6 +610,7 @@ check time-parse-bad ''                                       --main files.parse
 check time-before-1970 '[1969 12 31 23 59 59 999]'            --main files.date --input -1
 
 # bytes, std/bytes and std/bits
+LC_ALL=C check 'bytes cuts' $'[x"" x"0102"]\n[x"01" x"02"]\n[x"0102" x""]' --main bytes.cuts --input 'x"0102"'
 bw() { $TWO test/bytes.two --main ".$1" --input "$2" 2>&1 | sort | tr '\n' ' ' | sed 's/ $//'; }
 while IFS='|' read -r w i want; do
   [ -z "$w" ] && continue
@@ -614,7 +623,6 @@ write-header|[3 4096 x"aabb"]|x"44415441030000100000aabb"
 strings|x"0002 6869 0000 0003 cebb21"|["hi" "" "λ!"]
 strings|x"0005 6869"|
 nibbles|x"a7"|[10 7]
-cuts|x"0102"|[x"" x"0102"] [x"01" x"02"] [x"0102" x""]
 same-bytes|x"070707"|[7 3]
 is-byte|x"41"|x"41"
 is-byte|x"4142"|
