@@ -108,7 +108,7 @@ pub fn destructure(ctx: *c.Context, comptime tag: std.meta.Tag(Pattern), p: *con
     }
 }
 
-fn match(ctx: *c.Context, p: *const Pattern, object: Value, env: *c.Env) c.Error!bool {
+pub fn match(ctx: *c.Context, p: *const Pattern, object: Value, env: *c.Env) c.Error!bool {
     return switch (p.*) {
         inline .variable, .number, .bytes, .nil, .string, .symbol, .entry, .vector, .list_item, .char, .operation => |_, tag| destructure(ctx, tag, p, object, env),
         else => unreachable,

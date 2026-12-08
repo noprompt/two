@@ -1,0 +1,37 @@
+req std/job
+req std/io
+
+!main
+{  set ?/count
+   job ( exe !worker )
+   set ?/worker
+   exe std/job!self
+   set ?/me
+   get [?/count ?/worker ?/me]
+   exe !exchange }
+
+!exchange
+{  set [0 ?/worker ?/me]
+   get [?/worker :stop]
+   exe std/job!send
+   get ?/worker
+   exe std/job!wait
+   exe std/io!print
+|  set [(?/n + 1) ?/worker ?/me]
+   get [?/worker ?/me]
+   exe std/job!send
+   get {:ack}
+   exe std/job!take
+   get [?/n ?/worker ?/me]
+   exe !exchange }
+
+!worker
+{  get {:stop} . std/job^job
+   exe std/job!take
+   (  set :stop
+      get :done
+   |  set in(std/job^job)
+      set ?/from
+      get [?/from :ack]
+      exe std/job!send
+      exe !worker ) }

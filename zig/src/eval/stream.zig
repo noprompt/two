@@ -181,9 +181,9 @@ pub const Stream = struct {
                 // its original position relative to competing branches.
                 const stream = try control(ctx, ctl, input, key);
                 defer stream.destroy(ctx);
-                var parents: std.ArrayList(*Stream) = .empty;
-                defer parents.deinit(heap.gpa);
-                return switch (try stream.step(ctx, &parents)) {
+                var pull: Pull = .{ .current = stream };
+                defer pull.deinit(heap.gpa);
+                return switch (try pull.step(ctx)) {
                     .delayed => .deferred,
                     .exhausted => .failure,
                     .answer => |answer| .{ .answer = answer },
@@ -322,9 +322,9 @@ pub const Stream = struct {
     }
 
     pub fn next(s: *Stream, ctx: *Context) c.Error!?Answer {
-        var parents: std.ArrayList(*Stream) = .empty;
-        defer parents.deinit(ctx.heap().gpa);
-        while (true) switch (try s.step(ctx, &parents)) {
+        var pull: Pull = .{ .current = s };
+        defer pull.deinit(ctx.heap().gpa);
+        while (true) switch (try pull.step(ctx)) {
             .exhausted => return null,
             .answer => |a| return a,
             .delayed => {},
@@ -334,11 +334,11 @@ pub const Stream = struct {
     pub const Probe = union(enum) { exhausted, unknown, answer: Answer };
 
     pub fn probe(s: *Stream, ctx: *Context, budget: *usize) c.Error!Probe {
-        var parents: std.ArrayList(*Stream) = .empty;
-        defer parents.deinit(ctx.heap().gpa);
+        var pull: Pull = .{ .current = s };
+        defer pull.deinit(ctx.heap().gpa);
         while (budget.* != 0) {
             budget.* -= 1;
-            switch (try s.step(ctx, &parents)) {
+            switch (try pull.step(ctx)) {
                 .exhausted => return .exhausted,
                 .answer => |answer| return .{ .answer = answer },
                 .delayed => {},
@@ -358,21 +358,71 @@ pub const Stream = struct {
         };
     }
 
-    fn step(root: *Stream, ctx: *Context, parents: *std.ArrayList(*Stream)) c.Error!Step {
-        var current = root;
-        var event: ?Step = null;
-        while (true) {
-            if (event) |result| {
-                current = parents.pop() orelse return result;
-                event = try current.accept(ctx, result);
-            } else if (current.activeChild()) |source| {
-                try parents.append(ctx.heap().gpa, current);
-                current = source;
-            } else {
-                event = try current.advance(ctx);
+    const Pull = struct {
+        current: *Stream,
+        parents: std.ArrayList(*Stream) = .empty,
+        merges: std.ArrayList(usize) = .empty,
+
+        fn deinit(pull: *Pull, gpa: std.mem.Allocator) void {
+            pull.parents.deinit(gpa);
+            pull.merges.deinit(gpa);
+        }
+
+        fn step(pull: *Pull, ctx: *Context) c.Error!Step {
+            const heap = ctx.heap();
+            var event: ?Step = null;
+            while (true) {
+                if (event) |result| {
+                    if (result == .delayed) {
+                        // Only an interleave reacts to a delay. Keep the path
+                        // to the first changed node for the next scheduler step.
+                        for (pull.merges.items) |index| {
+                            const pair = &pull.parents.items[index].node.merge;
+                            std.mem.swap(*Stream, &pair[0], &pair[1]);
+                        }
+                        if (pull.merges.items.len != 0) {
+                            const first = pull.merges.items[0];
+                            pull.current = pull.parents.items[first];
+                            pull.parents.shrinkRetainingCapacity(first);
+                            pull.merges.clearRetainingCapacity();
+                        }
+                        return .delayed;
+                    }
+                    pull.current = pull.parents.pop() orelse return result;
+                    if (pull.current.node == .merge) _ = pull.merges.pop();
+                    event = try pull.current.accept(ctx, result);
+                } else {
+                    var current = pull.current;
+                    // The outer scope replaces any environment the inner
+                    // scope would restore, even after a suspended tail call.
+                    if (current.node == .restore) {
+                        if (pull.parents.getLastOrNull()) |parent| {
+                            if (parent.node == .restore) {
+                                _ = pull.parents.pop();
+                                current = parent;
+                                pull.current = parent;
+                            }
+                        }
+                        const restore = &current.node.restore;
+                        while (restore.source.node == .restore) {
+                            const child = restore.source;
+                            restore.source = child.node.restore.source;
+                            c.release(heap, child.node.restore.env);
+                            heap.gpa.destroy(child);
+                        }
+                    }
+                    if (current.activeChild()) |source| {
+                        if (current.node == .merge)
+                            try pull.merges.append(heap.gpa, pull.parents.items.len);
+                        try pull.parents.append(heap.gpa, current);
+                        pull.current = source;
+                    } else {
+                        event = try current.advance(ctx);
+                    }
+                }
             }
         }
-    }
+    };
 
     // Null means the node rewrote itself and should be entered again.
     fn accept(s: *Stream, ctx: *Context, result: Step) c.Error!?Step {
@@ -430,6 +480,11 @@ pub const Stream = struct {
                         .rule => |rule| try create(ctx, try customResult(ctx, rule.plan, rule.index, rule.read, rule.saved, a, b.key.child(if (rule.read) 9 else 11, b.index))),
                     };
                     errdefer left.destroy(ctx);
+                    if (b.source.node == .empty) {
+                        s.clear(ctx);
+                        s.adopt(ctx, left);
+                        return null;
+                    }
                     b.index +%= 1;
                     const right = try heap.gpa.create(Stream);
                     right.* = s.*;
@@ -464,7 +519,9 @@ pub const Stream = struct {
                 const env = m.matches.items.items[m.pos];
                 m.matches.items.items[m.pos] = null;
                 m.pos += 1;
-                return .{ .answer = .{ .object = heap.retain(m.input), .env = env } };
+                const object = heap.retain(m.input);
+                if (m.pos == m.matches.items.items.len) s.clear(ctx);
+                return .{ .answer = .{ .object = object, .env = env } };
             },
             .ranked => |*r| {
                 if (r.pos < r.current.items.items.len) {
@@ -506,6 +563,12 @@ pub const Stream = struct {
 
 fn matchNode(ctx: *Context, p: *const syntax.Pattern, input: Answer, key: Key) c.Error!Stream.Node {
     const heap = ctx.heap();
+    if (direct_match.supports(p, true)) {
+        var env = c.retain(input.env);
+        defer c.release(heap, env);
+        if (!try direct_match.match(ctx, p, input.object, &env)) return .empty;
+        return .{ .single = .{ .object = heap.retain(input.object), .env = c.retain(env) } };
+    }
     if (try ranked.Source.init(ctx, p, input.object, input.env, key)) |source|
         return .{ .ranked = .{ .source = source, .input = input.clone(heap) } };
     if (try matcher.smallMatch(ctx, p, input.object, input.env, key)) |matches| {

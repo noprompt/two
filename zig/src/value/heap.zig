@@ -377,16 +377,38 @@ pub const Heap = struct {
         return block(Bytes, v.header()).items;
     }
 
+    /// Copy validated Unicode code points.
+    pub fn strCodepoints(heap: *Heap, points: []const u21) Allocator.Error!Value {
+        return heap.strOwned(try heap.gpa.dupe(u21, points));
+    }
+
+    /// Take ownership of a buffer of validated Unicode code points.
+    pub fn strOwned(heap: *Heap, points: []u21) Allocator.Error!Value {
+        return heap.seq(u21, .str, points);
+    }
+
+    /// Take ownership of a buffer of bytes.
+    pub fn bytesOwned(heap: *Heap, data: []u8) Allocator.Error!Value {
+        return heap.seq(u8, .bytes, data);
+    }
+
     /// A list of these values, whose references move into it.
     pub fn list(heap: *Heap, items: []const Value) Allocator.Error!Value {
         const owned = heap.gpa.dupe(Value, items) catch |e| {
             heap.releaseAll(items);
             return e;
         };
-        return heap.seq(Value, .list, owned) catch |e| {
-            heap.releaseAll(items);
-            return e;
-        };
+        return heap.listOwned(owned);
+    }
+
+    /// Take ownership of the list's buffer and all its element references.
+    pub fn listOwned(heap: *Heap, items: []Value) Allocator.Error!Value {
+        errdefer heap.gpa.free(items);
+        errdefer heap.releaseAll(items);
+        const l = try heap.new(List, .list);
+        l.base = null;
+        l.items = items;
+        return Value.fromHeader(&l.h);
     }
 
     pub fn listItems(heap: *const Heap, v: Value) []const Value {
