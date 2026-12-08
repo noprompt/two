@@ -15,30 +15,137 @@ pub fn main(init: std.process.Init) !void {
     const w = &out.interface;
     defer w.flush() catch {};
 
-    if (args.len >= 2 and std.mem.eql(u8, args[1], "--fmt")) {
-        for (args[2..]) |path| {
-            const status = try formatFile(init, w, path);
-            if (status != 0) {
-                try w.flush();
-                std.process.exit(status);
-            }
-        }
-        return;
-    }
-
     if (args.len == 2 and std.mem.eql(u8, args[1], "--version")) {
         try w.print("two {s} (Zig runtime: values and syntax)\n", .{version});
         return;
     }
-    try w.writeAll(
-        \\usage: two --version
-        \\       two --fmt FILE...
-        \\
-        \\This is the Zig runtime, in progress (zig/README.md). It has objects,
-        \\memory, the C interface and a formatter. To run programs, use the
-        \\OCaml interpreter in interp/ for that.
-        \\
-    );
+    const status = try run(init, w, args[1..]);
+    try w.flush();
+    if (status != 0) std.process.exit(status);
+}
+
+const usage =
+    "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n" ++
+    "       two --fmt FILE...\n" ++
+    "       two --check FILE...\n" ++
+    "       two --effects FILE...\n";
+
+fn writeStderr(io: Io, message: []const u8) !void {
+    var buffer: [1024]u8 = undefined;
+    var out: Io.File.Writer = .init(.stderr(), io, &buffer);
+    try out.interface.writeAll(message);
+    try out.interface.flush();
+}
+
+fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 {
+    const arena = init.arena.allocator();
+    var files: std.ArrayList([]const u8) = .empty;
+    var root: ?[]const u8 = null;
+    var entry: ?[]const u8 = null;
+    var input: []const u8 = "[]";
+    var format = false;
+    var diag: two.load.Diagnostic = .{};
+    defer diag.deinit(init.gpa);
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const arg = args[i];
+        if (std.mem.eql(u8, arg, "--")) break;
+        if (std.mem.eql(u8, arg, "--fmt")) {
+            format = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--quiet") or std.mem.eql(u8, arg, "--no-index") or std.mem.eql(u8, arg, "--stats")) continue;
+        const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first }).initComptime(.{
+            .{ "--root", .root },
+            .{ "--main", .main },
+            .{ "--input", .input },
+            .{ "--input-file", .input_file },
+            .{ "--seed", .seed },
+            .{ "--first", .first },
+        });
+        if (option.get(arg)) |kind| {
+            if (i + 1 < args.len) {
+                i += 1;
+                const text = args[i];
+                switch (kind) {
+                    .root => root = text,
+                    .main => entry = text,
+                    .input => input = text,
+                    .input_file => input = two.load.readFile(init.io, arena, text) catch |err| switch (err) {
+                        error.OutOfMemory => return err,
+                        else => {
+                            if (two.load.fileError(&diag, init.gpa, text, err) == error.OutOfMemory) return error.OutOfMemory;
+                            try writeStderr(init.io, diag.message);
+                            return diag.status;
+                        },
+                    },
+                    .seed => {},
+                    .first => if (!validFirst(text)) return badFirst(init.io),
+                }
+                continue;
+            }
+        }
+        if (arg.len > 0 and arg[0] != '-') {
+            try files.append(arena, arg);
+        } else {
+            try writeStderr(init.io, try std.fmt.allocPrint(arena, "unknown argument {s}\n" ++ usage, .{arg}));
+            return 2;
+        }
+    }
+    if (format) {
+        for (files.items) |file| {
+            const status = try formatFile(init, out, file);
+            if (status != 0) return status;
+        }
+        return 0;
+    }
+    const main_word = entry orelse {
+        try writeStderr(init.io, usage);
+        return 2;
+    };
+    var heap = two.value.Heap.init(init.gpa);
+    defer heap.deinit();
+    var program = two.load.project(init.gpa, &heap, init.io, .{
+        .files = files.items,
+        .root = root,
+        .main = main_word,
+        .input = input,
+    }, &diag) catch |err| switch (err) {
+        error.InvalidProgram => {
+            try writeStderr(init.io, diag.message);
+            return diag.status;
+        },
+        else => |e| return e,
+    };
+    defer program.deinit();
+    try writeStderr(init.io, "evaluation is not implemented yet\n");
+    return 3;
+}
+
+fn validFirst(text: []const u8) bool {
+    if (text.len == 0) return false;
+    const signed = switch (text[0]) {
+        '+', '-' => text[1..],
+        else => text,
+    };
+    const base: u8 = if (signed.len >= 2 and signed[0] == '0') switch (std.ascii.toLower(signed[1])) {
+        'b' => 2,
+        'o' => 8,
+        'x' => 16,
+        'u' => 10,
+        else => 0,
+    } else 0;
+    if (base != 0) {
+        _ = std.fmt.parseInt(u63, std.mem.trimEnd(u8, signed[2..], "_"), base) catch return false;
+    } else {
+        _ = std.fmt.parseInt(i63, std.mem.trimEnd(u8, text, "_"), 10) catch return false;
+    }
+    return true;
+}
+
+fn badFirst(io: Io) !u8 {
+    try writeStderr(io, "Fatal error: exception Failure(\"int_of_string\")\n");
+    return 2;
 }
 
 fn formatFile(init: std.process.Init, out: *Io.Writer, path: []const u8) !u8 {

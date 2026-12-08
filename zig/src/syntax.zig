@@ -16,9 +16,11 @@ pub const Diagnostic = tree.Diagnostic;
 pub const Error = tree.Error;
 /// Copies the borrowed source into a document that owns its tree and literals.
 pub const parseProgram = parser.parseProgram;
+pub const ParsedPattern = parser.Parsed(*const Pattern);
 pub const parsePattern = parser.parsePattern;
 pub const parseWord = parser.parseWord;
 pub const formatProgram = @import("syntax/format.zig").program;
+pub const formatPattern = @import("syntax/format.zig").pattern;
 
 const tree = @import("syntax/tree.zig");
 const parser = @import("syntax/parser.zig");

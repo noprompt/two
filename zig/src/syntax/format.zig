@@ -353,3 +353,14 @@ const Formatter = struct {
         }
     }
 };
+
+/// Formats one pattern, including absolute names in resolved syntax.
+pub fn pattern(allocator: Allocator, heap: *const value.Heap, p: *const Pattern, out: *Writer, diag: *tree.Diagnostic) Error!void {
+    const fmt: Formatter = .{
+        .arena = allocator,
+        .heap = heap,
+        .diag_allocator = allocator,
+        .diag = diag,
+    };
+    try fmt.pattern(out, p);
+}

@@ -12,6 +12,7 @@ zig build            # zig-out/bin/two
 zig build test       # unit tests, and a C program that uses only two.h
 zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
+./test/load.sh        # compare load diagnostics with OCaml
 ```
 
 ## Layers
@@ -26,7 +27,7 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
-| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | |
+| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | implemented and checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | |
@@ -36,7 +37,12 @@ A layer uses only the layers above it here; nothing reaches back up.
 `main.zig` is the command line. Run `zig-out/bin/two --fmt FILE` to
 format a file. The formatter comparison checks stdout, stderr and exit
 status on the shared corpus and on additional inputs. Pass `--no-build`
-to `test/fmt.sh` to compare existing binaries.
+to either comparison script to use existing binaries.
+
+Run `zig-out/bin/two FILE --main .word` to load a project, or use
+`--root DIR --main mod/a.word` to load from the entry module. A program
+that loads successfully reports that evaluation is pending and exits with
+status 3.
 
 ## Values and memory
 

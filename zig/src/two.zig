@@ -22,4 +22,5 @@ test {
     _ = ext;
     _ = seed;
     _ = syntax;
+    _ = load;
 }
