@@ -2327,8 +2327,30 @@ is open, §11.)
 An extension is a shared library that exports `two_extension_init`, named
 on the command line (`--ext gl.so`), or a static library linked into the
 runtime or into a compiled program, which registers itself the same way.
-The library states the interface version it was built for, and the runtime
-refuses one it does not support.
+
+The Zig command loads shared libraries at startup after registering the
+standard library and before reading the program. Repeat `--ext` to load
+several libraries in command-line order. Relative library paths are
+relative to the current working directory. The executable supplies the
+`two.h` functions to the library.
+
+The runtime calls `int two_extension_init(two_registry *, int abi_version)`.
+The extension compares the argument with the `TWO_ABI_VERSION` it was
+built against before registering anything. It returns
+`TWO_EXTENSION_ABI_MISMATCH` for another version, zero for success, and
+any other nonzero value for initialization failure. Module paths and
+bare names use letters, digits, underscores and hyphens, with slashes
+between module path components. Register each module once. An extension
+may register sets for its own modules after registering the module.
+
+A missing library or entry point, initialization failure, or failed
+registration stops startup, even when the extension ignores a
+registration error. The command rejects a native module path that is
+already registered or reserved for the standard library. When a native
+module is requested or supplied as an explicit source file, the command
+checks for a conflict with the corresponding source. The runtime keeps
+libraries loaded until program values, the registry and VM native state
+have been released.
 
 ---
 

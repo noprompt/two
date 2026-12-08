@@ -13,7 +13,7 @@ is defined by `doc/two.md`; this page is about the work.
 | OCaml compiler (`interp/twoc`) | pure words to OCaml; effect words stay interpreted |
 | Language server (`two --lsp`) | diagnostics, hover (effects), definitions, symbols, formatting |
 | Editor files (`editors/`) | Vim/Neovim (checked), Emacs (not yet tried) |
-| Zig runtime (`zig/`) | value kinds including described sets and languages, reference counting, canonical order, printing, exact arithmetic, C value functions, run keys, SipHash coins, seeded permutations, lexer, parser, syntax tree, `--fmt`, project loading with name resolution and declared sets, pure evaluation checked against the shared runs and pattern guide, committed effect controls and cooperative jobs, and standard-library words registered through the C interface |
+| Zig runtime (`zig/`) | value kinds including described sets and languages, reference counting, canonical order, printing, exact arithmetic, C value functions, run keys, SipHash coins, seeded permutations, lexer, parser, syntax tree, `--fmt`, project loading with name resolution and declared sets, pure evaluation checked against the shared runs and pattern guide, committed effect controls and cooperative jobs, and standard-library words registered through the C interface, shared extensions loaded with `--ext`, and an SDL3 window extension |
 | Tests | `interp/test/run.sh`: 467 checks; `cd zig && zig build test` |
 
 The OCaml implementation is the reference. It stays until the Zig one

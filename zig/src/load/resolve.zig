@@ -161,7 +161,7 @@ pub const Resolver = struct {
             for (registry.modules.items) |module| {
                 try program.modules.put(self.arena(), module.path, &.{});
                 for (module.words) |descriptor| {
-                    const written_name = std.mem.span(descriptor.name);
+                    const written_name = std.mem.span(descriptor.name.?);
                     const name = if (written_name[0] == '.') written_name[1..] else written_name;
                     const k = try self.key(.word, module.path, name);
                     try program.words.put(self.arena(), k, .{ .module = module.path, .name = name, .body = .{ .native = k } });

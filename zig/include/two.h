@@ -169,7 +169,12 @@ two_value two_call(two_registry *registry, const char *path, const char *name, t
  * destructor runs at VM teardown. */
 void *two_native_state(two_vm *vm, const void *token, void *(*create)(void), void (*release)(void *));
 
-/* What an extension exports. Return 0 on success. */
+/* Borrow the registry's VM to construct values for two_register_set. */
+two_vm *two_registry_vm(two_registry *registry);
+
+/* What an extension exports. Check abi_version against TWO_ABI_VERSION
+ * before registering anything. Return 0 on success. */
+#define TWO_EXTENSION_ABI_MISMATCH 1
 typedef int (*two_extension_init_fn)(two_registry *r, int abi_version);
 
 /* For tests and embedding: a runtime of its own. */

@@ -793,6 +793,12 @@ got=$(echo "$effects_t" | awk '$0 == "vectors.parts" {on=1; next} /^[^ ]/ {on=0}
 if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
+# Dynamic loading belongs to Zig. Keep the shared check count the same.
+if [[ $(uname -s) == Linux && $TWO != "$OCAML_TWO" && $("$TWO" --version) == *"(Zig runtime)"* ]]; then
+  ext_dir=$(dirname "$TWO")/../lib
+  ../zig/test/ext.sh "$TWO" "$ext_dir"/libtwo_test_{native,no_entry,wrong_abi,std_clash,bad_word}.so || exit 1
+fi
+
 if [[ -n ${TWO_RECORD:-} ]]; then printf '\0' >> "$TWO_RECORD"; fi
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

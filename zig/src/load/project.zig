@@ -154,7 +154,19 @@ const Project = struct {
         for (builtin.modules) |built_in| {
             if (std.mem.eql(u8, built_in.path, module)) return;
         }
-        if (self.program.registry) |registry| if (registry.hasModule(module)) return;
+        if (self.program.registry) |registry| {
+            if (registry.hasModule(module)) {
+                if (!std.mem.startsWith(u8, module, "std/")) {
+                    if (Io.Dir.cwd().statFile(self.io, file, .{})) |stat| {
+                        if (stat.kind != .directory) return self.fail("module {s} is registered by an extension and provided by {s}", .{ module, file });
+                    } else |err| switch (err) {
+                        error.FileNotFound, error.NotDir => {},
+                        else => return fileError(self.diag, self.allocator, file, err),
+                    }
+                }
+                return;
+            }
+        }
         const slot = try self.seen.getOrPut(self.temp, module);
         if (slot.found_existing) return;
         _ = Io.Dir.cwd().statFile(self.io, file, .{}) catch |err| switch (err) {

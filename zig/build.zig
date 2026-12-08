@@ -1,5 +1,5 @@
 //! zig build          the `two` command, in zig-out/bin
-//! zig build test     the unit tests, and the C interface test
+//! zig build test     unit, C interface and shared-library tests
 //! zig build lib      libtwo.a and two.h, for linking extensions statically
 
 const std = @import("std");
@@ -32,6 +32,8 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "two", .module = two }},
         }),
     });
+    exe.rdynamic = true; // Shared extensions resolve two.h functions in the host.
+    if (target.result.os.tag == .linux) exe.root_module.linkSystemLibrary("dl", .{});
     b.installArtifact(exe);
 
     // the runtime as a C library
@@ -56,4 +58,33 @@ pub fn build(b: *std.Build) void {
     const run_c = b.addRunArtifact(c_test);
     run_c.expectExitCode(0);
     test_step.dependOn(&run_c.step);
+
+    if (target.result.os.tag == .linux) {
+        const ext_test = b.addSystemCommand(&.{"bash"});
+        ext_test.addFileArg(b.path("test/ext.sh"));
+        ext_test.addArtifactArg(exe);
+        const fixtures = [_]struct { name: []const u8, source: []const u8, define: ?[]const u8 = null }{
+            .{ .name = "native", .source = "native.c" },
+            .{ .name = "no_entry", .source = "rejected.c", .define = "NO_ENTRY" },
+            .{ .name = "wrong_abi", .source = "rejected.c", .define = "WRONG_ABI" },
+            .{ .name = "std_clash", .source = "rejected.c", .define = "STD_CLASH" },
+            .{ .name = "bad_word", .source = "rejected.c" },
+        };
+        for (fixtures) |spec| {
+            const fixture = b.addLibrary(.{
+                .name = b.fmt("two_test_{s}", .{spec.name}),
+                .linkage = .dynamic,
+                .root_module = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true }),
+            });
+            fixture.root_module.addIncludePath(b.path("include"));
+            if (spec.define) |define| fixture.root_module.addCMacro(define, "1");
+            fixture.root_module.addCSourceFile(.{
+                .file = b.path(b.fmt("test/ext/{s}", .{spec.source})),
+                .flags = &.{ "-Wall", "-Wextra", "-Werror" },
+            });
+            b.installArtifact(fixture);
+            ext_test.addArtifactArg(fixture);
+        }
+        if (target.query.isNative()) test_step.dependOn(&ext_test.step);
+    }
 }

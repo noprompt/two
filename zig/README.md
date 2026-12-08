@@ -9,7 +9,7 @@ Needs Zig 0.17.1 (`build.zig.zon`).
 
 ```bash
 zig build            # zig-out/bin/two
-zig build test       # unit tests, and a C program that uses only two.h
+zig build test       # unit tests, C ABI test, and Linux shared-library tests
 zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
 ./test/load.sh        # compare load diagnostics with OCaml
@@ -28,14 +28,15 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions, module and set registration, native answers, and scheduler waits implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
-| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | implemented and checked against OCaml |
+| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, committed effect controls, and cooperative jobs implemented; some large and nested matches still use eager search |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
 | `lsp` | `--lsp` | `lsp.ml` | |
 | `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
 
-`main.zig` is the command line. Run `zig-out/bin/two --fmt FILE` to
+`main.zig` is the command line. Its `extensions.zig` loader keeps shared
+libraries alive through VM teardown. Run `zig-out/bin/two --fmt FILE` to
 format a file. The formatter comparison checks stdout, stderr and exit
 status on the shared corpus and on additional inputs. Pass `--no-build`
 to the comparison scripts to use existing binaries.
@@ -76,6 +77,22 @@ their tests hold strings taken from it.
 ## Extensions
 
 `doc/two.md` §13 is the design and `include/two.h` the interface.
-The standard library registers through that interface, and
-`test/c/abi_test.c` registers and invokes a C word. Dynamic loading
-with `--ext` is roadmap step 7.
+Build a shared library exporting `two_extension_init` with the signature
+in `two.h`. Check the ABI version before registering modules with
+`two_register_module`. Keep module paths, word descriptors and handle
+types valid for their runtime lifetimes, typically in static storage.
+Use `.name` for pure words and `!name` for effects. A registered word
+borrows its input and hands ownership of each answer to `two_answer`.
+Use `two_registry_vm` to construct sets during registration.
+
+On Linux, compile with `cc -shared -fPIC -Izig/include -o myext.so myext.c`
+from the repository root. The runtime provides the `two.h` symbols at
+load time. Start it with `zig/zig-out/bin/two --ext ./myext.so app.two
+--main '!main'`. In `app.two`, use `req` with the module path and call
+its words by full name. Repeat `--ext` for additional libraries.
+
+`test/c/abi_test.c` checks the C interface through static linking.
+`test/ext.sh` runs shared-library tests, including handle cleanup and
+startup failures. With extensions loaded, `--stats` reports the final
+`heap.live` count after registry and VM cleanup. See
+[the SDL3 example](../ext/window/README.md) for a complete extension.

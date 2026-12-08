@@ -66,5 +66,9 @@ cd interp && dune build
 ./test/run.sh
 ```
 
+For the Zig runtime and native extensions, see [zig/README.md](zig/README.md).
+The [SDL3 window example](ext/window/README.md) shows how to build and
+load an extension.
+
 Two is experimental: the design is still moving, and the interpreter
 favours being right over being fast.

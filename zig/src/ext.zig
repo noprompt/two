@@ -257,12 +257,21 @@ export fn two_handle_data(p: ?*anyopaque, x: u64, ty: *const value.HandleType) ?
 }
 
 pub const WordFn = *const fn (*Vm, u64, *Out) callconv(.c) void;
-pub const Word = extern struct { name: [*:0]const u8, run: WordFn };
+pub const Word = extern struct { name: ?[*:0]const u8, run: ?WordFn };
 pub const Module = struct { path: []const u8, words: []const Word };
 pub const Registry = struct {
     vm: *Vm,
     modules: std.ArrayList(Module) = .empty,
     sets: std.StringHashMapUnmanaged(Value) = .empty,
+
+    // During dynamic initialization, only this extension's modules may be changed.
+    extension_start: ?usize = null,
+    registration_error: ?[]const u8 = null,
+
+    fn reject(r: *Registry, message: []const u8) c_int {
+        if (r.registration_error == null) r.registration_error = message;
+        return -1;
+    }
 
     pub fn deinit(r: *Registry) void {
         const heap = &r.vm.heap;
@@ -287,7 +296,7 @@ pub const Registry = struct {
         for (r.modules.items) |module| {
             if (std.mem.eql(u8, module.path, key[0..dot])) {
                 for (module.words) |word| {
-                    const name = std.mem.span(word.name);
+                    const name = std.mem.span(word.name.?);
                     const bare = if (name.len > 0 and name[0] == '.') name[1..] else name;
                     if (std.mem.eql(u8, bare, key[dot + 1 ..])) return word.run;
                 }
@@ -321,18 +330,42 @@ pub const Out = struct {
     }
 };
 
-pub export fn two_register_module(r: *Registry, path: [*:0]const u8, words: ?[*]const Word, n: usize) c_int {
-    const items: []const Word = if (n == 0) &.{} else (words orelse return -1)[0..n];
+fn validName(name: []const u8) bool {
+    if (name.len == 0) return false;
+    for (name) |c| {
+        if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return false;
+    }
+    return true;
+}
+
+pub export fn two_register_module(r: *Registry, raw_path: ?[*:0]const u8, words: ?[*]const Word, n: usize) c_int {
+    const path = std.mem.span(raw_path orelse return r.reject("null module path"));
+    var parts = std.mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        if (!validName(part)) return r.reject("invalid module path");
+    }
+    if (r.extension_start != null) {
+        if (std.mem.eql(u8, path, "std") or std.mem.startsWith(u8, path, "std/"))
+            return r.reject("module path under std/ is reserved");
+        if (r.hasModule(path)) return r.reject("module path already registered");
+    }
+    const items: []const Word = if (n == 0) &.{} else (words orelse return r.reject("null word array"))[0..n];
     for (items, 0..) |item, i| {
-        const name = std.mem.span(item.name);
-        if (name.len < 2 or (name[0] != '.' and name[0] != '!')) return -1;
-        for (items[0..i]) |previous| if (std.mem.eql(u8, name, std.mem.span(previous.name))) return -1;
+        const name = std.mem.span(item.name orelse return r.reject("null word name"));
+        if (item.run == null) return r.reject("null word function");
+        if (name.len < 2 or (name[0] != '.' and name[0] != '!') or !validName(name[1..]))
+            return r.reject("invalid word name");
+        for (items[0..i]) |previous| {
+            if (std.mem.eql(u8, name, std.mem.span(previous.name.?))) return r.reject("duplicate word name");
+        }
         for (r.modules.items) |module| {
-            if (!std.mem.eql(u8, module.path, std.mem.span(path))) continue;
-            for (module.words) |previous| if (std.mem.eql(u8, name, std.mem.span(previous.name))) return -1;
+            if (!std.mem.eql(u8, module.path, path)) continue;
+            for (module.words) |previous| {
+                if (std.mem.eql(u8, name, std.mem.span(previous.name.?))) return r.reject("duplicate word name");
+            }
         }
     }
-    r.modules.append(r.vm.heap.gpa, .{ .path = std.mem.span(path), .words = items }) catch return -1;
+    r.modules.append(r.vm.heap.gpa, .{ .path = path, .words = items }) catch return r.reject("out of memory");
     return 0;
 }
 
@@ -427,30 +460,28 @@ export fn two_registry_free(registry: *Registry) void {
     gpa.destroy(registry);
 }
 
-export fn two_register_set(registry: *Registry, path: [*:0]const u8, name: [*:0]const u8, bits: u64) c_int {
+export fn two_registry_vm(registry: *Registry) *Vm {
+    return registry.vm;
+}
+
+export fn two_register_set(registry: *Registry, raw_path: ?[*:0]const u8, name: ?[*:0]const u8, bits: u64) c_int {
     const heap = &registry.vm.heap;
     const object = v(bits);
-    if (object.isNone()) return -1;
-    if (heap.tag(object) != .set or !registry.hasModule(std.mem.span(path))) {
-        heap.release(object);
-        return -1;
-    }
-    const bare = std.mem.span(name);
-    const key = std.fmt.allocPrint(heap.gpa, "{s}^{s}", .{ std.mem.span(path), bare }) catch {
-        heap.release(object);
-        return -1;
-    };
-    const slot = registry.sets.getOrPut(heap.gpa, key) catch {
-        heap.release(object);
-        heap.gpa.free(key);
-        return -1;
-    };
-    if (slot.found_existing) {
-        heap.release(object);
-        heap.gpa.free(key);
-        return -1;
-    }
+    var registered = false;
+    defer if (!registered and !object.isNone()) heap.release(object);
+    if (object.isNone() or heap.tag(object) != .set) return registry.reject("expected a set value");
+    const path = std.mem.span(raw_path orelse return registry.reject("null set module path"));
+    const bare = std.mem.span(name orelse return registry.reject("null set name"));
+    if (!validName(bare)) return registry.reject("invalid set name");
+    for (registry.modules.items[registry.extension_start orelse 0 ..]) |module| {
+        if (std.mem.eql(u8, module.path, path)) break;
+    } else return registry.reject("set module was not registered by this extension");
+    const key = std.fmt.allocPrint(heap.gpa, "{s}^{s}", .{ path, bare }) catch return registry.reject("out of memory");
+    defer if (!registered) heap.gpa.free(key);
+    const slot = registry.sets.getOrPut(heap.gpa, key) catch return registry.reject("out of memory");
+    if (slot.found_existing) return registry.reject("duplicate set name");
     slot.value_ptr.* = object;
+    registered = true;
     return 0;
 }
 

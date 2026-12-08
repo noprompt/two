@@ -3,6 +3,7 @@
 const std = @import("std");
 const Io = std.Io;
 const two = @import("two");
+const extensions = @import("extensions.zig");
 
 const version = "0.0.0";
 
@@ -25,20 +26,21 @@ pub fn main(init: std.process.Init) !void {
 }
 
 const usage =
-    "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n" ++
+    "usage: two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--ext LIBRARY] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]\n" ++
     "       two --fmt FILE...\n" ++
     "       two --check FILE...\n" ++
     "       two --effects FILE...\n";
 
 fn writeStderr(io: Io, message: []const u8) !void {
     var buffer: [1024]u8 = undefined;
-    var out: Io.File.Writer = .init(.stderr(), io, &buffer);
+    var out: Io.File.Writer = .initStreaming(.stderr(), io, &buffer);
     try out.interface.writeAll(message);
     try out.interface.flush();
 }
 
 fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 {
     const arena = init.arena.allocator();
+    var libraries: std.ArrayList([:0]const u8) = .empty;
     var files: std.ArrayList([]const u8) = .empty;
     var root: ?[]const u8 = null;
     var entry: ?[]const u8 = null;
@@ -71,19 +73,21 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
             use_index = false;
             continue;
         }
-        const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first }).initComptime(.{
+        const option = std.StaticStringMap(enum { root, main, input, input_file, seed, first, ext }).initComptime(.{
             .{ "--root", .root },
             .{ "--main", .main },
             .{ "--input", .input },
             .{ "--input-file", .input_file },
             .{ "--seed", .seed },
             .{ "--first", .first },
+            .{ "--ext", .ext },
         });
         if (option.get(arg)) |kind| {
             if (i + 1 < args.len) {
                 i += 1;
                 const text = args[i];
                 switch (kind) {
+                    .ext => try libraries.append(arena, text),
                     .root => root = text,
                     .main => entry = text,
                     .input => input = text,
@@ -122,12 +126,27 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         try writeStderr(init.io, usage);
         return 2;
     };
+    var loaded: extensions.Libraries = .{};
+    defer loaded.deinit(init.gpa);
     var vm: two.ext.Vm = .{ .heap = two.value.Heap.init(init.gpa), .args = if (i < args.len) args[i + 1 ..] else &.{} };
     const heap = &vm.heap;
-    defer vm.deinit();
+    defer {
+        vm.deinit();
+        if (stats and libraries.items.len != 0) {
+            var buffer: [64]u8 = undefined;
+            const message = std.fmt.bufPrint(&buffer, "heap.live {d}\n", .{heap.live}) catch unreachable;
+            writeStderr(init.io, message) catch {};
+        }
+    }
     var registry: two.ext.Registry = .{ .vm = &vm };
     defer registry.deinit();
     try two.lib.register(&registry);
+    for (libraries.items) |path| {
+        if (try loaded.open(init.gpa, &registry, path)) |message| {
+            try writeStderr(init.io, try std.fmt.allocPrint(arena, "error: extension {s}: {s}\n", .{ path, message }));
+            return 2;
+        }
+    }
     var program = two.load.project(init.gpa, heap, init.io, .{
         .files = files.items,
         .root = root,
@@ -232,7 +251,7 @@ fn formatFile(init: std.process.Init, out: *Io.Writer, path: []const u8) !u8 {
 
 fn printDiagnostic(io: Io, diag: two.syntax.Diagnostic) !u8 {
     var buffer: [1024]u8 = undefined;
-    var stderr: Io.File.Writer = .init(.stderr(), io, &buffer);
+    var stderr: Io.File.Writer = .initStreaming(.stderr(), io, &buffer);
     if (diag.fatal) {
         try stderr.interface.print("{s}\n", .{diag.message});
     } else {
