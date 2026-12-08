@@ -36,14 +36,17 @@ def compare(main, arg, first=None, project=fixtures, bounded=False, status=0):
         args += ["--first", str(first)]
     results = []
     for binary in (ref, zig):
-        # The reference can take longer on a busy machine for this wide search.
-        timeout = 60 if binary == ref and main == "search.nested-pick" else 5
-        run = subprocess.run(
-            [binary, *args],
-            capture_output=True,
-            timeout=timeout,
-            preexec_fn=limit_memory if binary == zig and bounded else None,
-        )
+        # OCaml probes up to 2,001 answers even with --first 1.
+        timeout = 60 if binary == ref else 5
+        try:
+            run = subprocess.run(
+                [binary, *args],
+                capture_output=True,
+                timeout=timeout,
+                preexec_fn=limit_memory if binary == zig and bounded else None,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise AssertionError(f"{binary.name} {main} {arg[:100]!r} first={first}: timed out after {timeout}s") from exc
         results.append((run.returncode, sorted(run.stdout.splitlines()), run.stderr))
     if results[0] != results[1] or results[0][0] != status:
         raise AssertionError(f"{main} {arg!r}: OCaml {results[0]!r}, Zig {results[1]!r}")
@@ -68,6 +71,73 @@ for word, arg, first in (
     ("wide-product", wide, None),
 ):
     compare("search." + word, arg, first, bounded=True)
+
+# Cutoffs compare a constant result because answer order is unspecified.
+# Exhaustive comparisons below also inspect bindings and duplicate counts.
+def set_search(word, domain, first=1, status=0):
+    compare("search." + word, f"[{domain}]", first, bounded=True, status=status)
+
+
+for sign, widths in (("u", range(257)), ("i", range(1, 257))):
+    for width in widths:
+        domain = f"^{sign}{width}"
+        # OCaml collects up to 2,001 answers before honoring a cutoff.
+        # Exercise free picks on all listed widths and representative
+        # described widths, and known picks across every described width.
+        if width <= 12 or width in (13, 16, 32, 64, 128, 256):
+            set_search("nested-pick", domain)
+            set_search("set-picks", domain)
+        if width > 12:
+            set_search("known-picks", domain)
+            set_search("known-partition", domain, status=1)
+        elif width <= 4:
+            set_search("set-partition", domain)
+        if width <= 4:
+            set_search("set-bindings", domain, first=None)
+            set_search("set-union", domain, first=None)
+        if width <= 2:
+            set_search("overlap-bindings", domain, first=None)
+            set_search("union-bindings", domain, first=None)
+            set_search("split-bindings", domain, first=None)
+
+for fmt in ("f8", "f8e4m3", "f8e5m2", "f16", "f32", "f64"):
+    domain = "^" + fmt
+    described = int(fmt in ("f16", "f32", "f64"))
+    set_search("set-picks", domain, status=described)
+    set_search("set-union", domain, status=described)
+    if described:
+        set_search("set-partition", domain, status=1)
+        set_search("split-bindings", domain, status=1)
+    else:
+        set_search("single-binding", domain, first=None)
+    compare("search.known-set-pick", f"[[0.0] {domain}]", 1, bounded=True)
+
+for domain in ("std/ascii^digit", "std/ascii^char", "std/latin1^char", "std/unicode^char", "std/unicode^letter"):
+    described = int(domain.startswith("std/unicode"))
+    set_search("set-picks", domain)
+    if described or domain == "std/ascii^digit":
+        set_search("set-partition", domain, status=described)
+    compare("search.known-set-pick", f'[["A"] {domain}]', 1, bounded=True)
+set_search("set-bindings", "std/ascii^digit", first=None)
+set_search("overlap-bindings", "std/ascii^blank", first=None)
+
+for size in (0, 1, 2, 4, 16, 128, 256):
+    domain = "{" + " ".join(map(str, range(size))) + "}"
+    for word in ("set-picks", "set-union", "set-with-empty"):
+        set_search(word, domain)
+    if size <= 4:
+        set_search("set-overlap", domain)
+        for word in ("set-bindings", "union-bindings", "set-partition", "overlap-bindings", "split-bindings"):
+            set_search(word, domain, first=None)
+
+# Removing an interior element exercises range unranking with an exclusion.
+for domain in ("^u12", "^u13", "^u256"):
+    compare("search.range-with-hole", f"[1 {domain}]", 1, bounded=True)
+
+# The selected extras must be unioned as one set so described remainders
+# have the same representation as OCaml, including the empty subset.
+for arg in ('[[0 1] ^u13]', '[[0 5] ^u13]', '[[0.0 1.0] ^f16]', '[["a" "b"] std/unicode^char]'):
+    compare("search.known-union", arg, bounded=True)
 
 compare("search.free-float-max", "1.0", status=1)
 

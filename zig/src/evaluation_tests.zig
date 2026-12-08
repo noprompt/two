@@ -133,6 +133,10 @@ test "effect jobs release captured values and pending mail after die" {
     try testing.expectEqual(0, heap.live);
 }
 
+test "nested picks from a listed integer set release the search on cutoff" {
+    try run("test/edge", "search.nested-pick", "[^u8]", 1, &.{"search:picked"}, null);
+}
+
 test "nested search interleaves and releases suspended branches on cutoff" {
     const root = "test/edge";
     try run(root, "search.unbound-get", "[]", 1, &.{}, null);
