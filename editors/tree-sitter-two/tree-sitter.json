@@ -1,0 +1,14 @@
+{
+  "grammars": [
+    {
+      "name": "two",
+      "camelcase": "Two",
+      "scope": "source.two",
+      "path": ".",
+      "file-types": ["two"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": { "version": "0.1.0" },
+  "bindings": { "c": true }
+}

@@ -1,0 +1,1210 @@
+====================
+Qualified module calls
+====================
+
+req a
+req b/c
+
+/// a word in a, which itself uses b/c and, in a cycle, root
+.main
+{  get 2
+   exe a.twice
+   exe b/c.inc }
+
+.base
+{  get 100 }
+
+---
+
+(source_file
+  (require_declaration
+    (module_path))
+  (require_declaration
+    (module_path))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (integer))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (integer))))))
+
+====================
+Comments in declarations and control branches
+====================
+
+/// Comments sit before declarations,
+/// at the top level too.
+/// Adds one.
+.inc
+{  set ?/x
+   get ?/x + 1 }
+
+.pick
+{  /// between controls
+   get 2
+   (  set 1
+      get :one
+      /// at the end of an arm
+   |  set 2
+      get :two
+      /// the last line of a block
+   ) }
+
+---
+
+(source_file
+  (comment)
+  (comment)
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (variable))
+        (pattern_control
+          (addition
+            (variable)
+            (integer))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (comment)
+        (pattern_control
+          (integer))
+        (control_group
+          (alternatives
+            (sequence
+              (pattern_control
+                (integer))
+              (pattern_control
+                (symbol))
+              (comment))
+            (sequence
+              (pattern_control
+                (integer))
+              (pattern_control
+                (symbol))
+              (comment))))))))
+
+====================
+Vectors and widths
+====================
+
+/// vectors: fixed size, numbers one component at a time
+.add
+{  get <1 2 3> + <4 5 6> }
+
+.cat
+{  get <1 2> . <3 4> }
+
+.scale
+{  get 2 * <1 2 3> }
+
+.sizes
+{  get <1 2> + <1 2 3> }
+
+.scalar-plus
+{  get <1 2> + 3 }
+
+.splits
+{  set ?/a + ?/b
+   get [?/a ?/b] }
+
+.divide
+{  set 3 * ?/v
+   get ?/v }
+
+.factor
+{  set ?/k * <2 3>
+   get ?/k }
+
+.solve
+{  set ?/a + <1 2>
+   get ?/a }
+
+.widths
+{  set ?/v^u1 + <0 0>
+   get ?/v }
+
+.matrix
+{  get <<1 2> <3 4>> + <<10 20> <30 40>> }
+
+.unscale
+{  set 3 * ?/m
+   get ?/m }
+
+.points
+{  get {<1 2> <1 3>} }
+
+.parts
+{  set <?/x ?/y ?/z>
+   get [?/x ?/y ?/z] }
+
+---
+
+(source_file
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (vector
+              (integer)
+              (integer)
+              (integer))
+            (vector
+              (integer)
+              (integer)
+              (integer)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (concatenation
+            (vector
+              (integer)
+              (integer))
+            (vector
+              (integer)
+              (integer)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (product
+            (integer)
+            (vector
+              (integer)
+              (integer)
+              (integer)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (vector
+              (integer)
+              (integer))
+            (vector
+              (integer)
+              (integer)
+              (integer)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (vector
+              (integer)
+              (integer))
+            (integer))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (variable)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (variable))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (product
+            (integer)
+            (variable)))
+        (pattern_control
+          (variable)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (product
+            (variable)
+            (vector
+              (integer)
+              (integer))))
+        (pattern_control
+          (variable)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (variable)
+            (vector
+              (integer)
+              (integer))))
+        (pattern_control
+          (variable)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (width_pattern
+              (variable)
+              (builtin_type))
+            (vector
+              (integer)
+              (integer))))
+        (pattern_control
+          (variable)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (addition
+            (vector
+              (vector
+                (integer)
+                (integer))
+              (vector
+                (integer)
+                (integer)))
+            (vector
+              (vector
+                (integer)
+                (integer))
+              (vector
+                (integer)
+                (integer))))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (product
+            (integer)
+            (variable)))
+        (pattern_control
+          (variable)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (set
+            (vector
+              (integer)
+              (integer))
+            (vector
+              (integer)
+              (integer)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (vector
+            (variable)
+            (variable)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (variable)
+            (variable)))))))
+
+====================
+Byte literals and pattern functions
+====================
+
+req std/bits
+req std/bytes
+req std/fs
+req std/io
+
+/// a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest
+.header
+{  set x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest
+   get [?/count ?/offset ?/rest] }
+
+/// the same pattern, the other way: [count offset rest] → bytes
+.write-header
+{  set [?/count ?/offset ?/rest]
+   get x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest }
+
+/// length-prefixed strings, one after another: bytes → a list of texts
+.strings
+{  set x""
+   get []
+|  set u16be(?/n) . sized(?/n utf8(?/text)) . ?/rest
+   get ?/rest
+   exe .strings
+   set ?/more
+   get [?/text] . ?/more }
+
+/// a byte → its two halves
+.nibbles
+{  set u8(16 * ?/hi^u4 + ?/lo^u4)
+   get [?/hi ?/lo] }
+
+.cuts
+{  set ?/a . ?/b
+   get [?/a ?/b] }
+
+.same-bytes
+{  set many(byte(?/b) ?/n ?/n)
+   get [?/b ?/n] }
+
+.is-byte
+{ set in(std/bytes^byte) }
+
+.float
+{  set f32le(?/x)
+   get [?/x f64be(?/x)] }
+
+.text
+{  set utf8(?/t)
+   get [?/t latin1(?/t) utf16le(?/t)] }
+
+.length
+{ exe std/bytes.length }
+
+.at
+{ exe std/bytes.at }
+
+.slice
+{ exe std/bytes.slice }
+
+.list
+{ exe std/bytes.list }
+
+.from-list
+{ exe std/bytes.from-list }
+
+.hex
+{ exe std/bytes.hex }
+
+.from-hex
+{ exe std/bytes.from-hex }
+
+.and
+{ exe std/bits.and }
+
+.or
+{ exe std/bits.or }
+
+.xor
+{ exe std/bits.xor }
+
+.shl
+{ exe std/bits.shl }
+
+.shr
+{ exe std/bits.shr }
+
+.not
+{ exe std/bits.not }
+
+.count
+{ exe std/bits.count }
+
+/// writes bytes to a file, reads them back whole, then in chunks through a handle
+!tour
+{  exe std/fs!temp-dir
+   set [std/fs:ok ?/dir]
+   get ?/dir . "/data.bin"
+   set ?/f
+   get [?/f (x"00ff10" . u32le(123456) . utf8("λ"))]
+   exe std/fs!write-bytes
+   exe std/io!print
+   get ?/f
+   exe std/fs!read-bytes
+   exe std/io!print
+   get [std/io:read ?/f std/io:bytes]
+   exe std/io!open
+   set [std/io:ok ?/h]
+   get ?/h
+   exe std/io!read
+   exe std/io!print
+   get [?/h 2]
+   exe std/io!read-bytes
+   exe std/io!print
+   get [?/h 100]
+   exe std/io!read-bytes
+   exe std/io!print
+   get [?/h 100]
+   exe std/io!read-bytes
+   exe std/io!print
+   get ?/h
+   exe std/io!close
+   get [std/io:append ?/f std/io:bytes]
+   exe std/io!open
+   set [std/io:ok ?/out]
+   get [?/out x"0a"]
+   exe std/io!write
+   exe std/io!print
+   get [?/out "text"]
+   exe std/io!write
+   exe std/io!print
+   get ?/out
+   exe std/io!close
+   get ?/f
+   exe std/fs!info
+   set [std/fs:ok [?/kind ?/size ?/when]]
+   get ?/size
+   exe std/io!print
+   get ?/f
+   exe std/fs!remove
+   get ?/dir
+   exe std/fs!remove
+   exe std/io!print }
+
+---
+
+(source_file
+  (require_declaration
+    (module_path))
+  (require_declaration
+    (module_path))
+  (require_declaration
+    (module_path))
+  (require_declaration
+    (module_path))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (concatenation
+            (bytes)
+            (pattern_function
+              (unary_function)
+              (variable))
+            (pattern_function
+              (unary_function)
+              (variable))
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (variable)
+            (variable))))))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (list
+            (variable)
+            (variable)
+            (variable)))
+        (pattern_control
+          (concatenation
+            (bytes)
+            (pattern_function
+              (unary_function)
+              (variable))
+            (pattern_function
+              (unary_function)
+              (variable))
+            (variable))))))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (alternatives
+        (sequence
+          (pattern_control
+            (bytes))
+          (pattern_control
+            (list)))
+        (sequence
+          (pattern_control
+            (concatenation
+              (pattern_function
+                (unary_function)
+                (variable))
+              (pattern_function
+                (function_name)
+                (variable)
+                (pattern_function
+                  (unary_function)
+                  (variable)))
+              (variable)))
+          (pattern_control
+            (variable))
+          (call
+            (local_word))
+          (pattern_control
+            (variable))
+          (pattern_control
+            (concatenation
+              (list
+                (variable))
+              (variable)))))))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (addition
+              (product
+                (integer)
+                (width_pattern
+                  (variable)
+                  (builtin_type)))
+              (width_pattern
+                (variable)
+                (builtin_type)))))
+        (pattern_control
+          (list
+            (variable)
+            (variable))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (concatenation
+            (variable)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (variable))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (function_name)
+            (pattern_function
+              (unary_function)
+              (variable))
+            (variable)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (variable))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (qualified_set))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (pattern_function
+              (unary_function)
+              (variable)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (pattern_function
+              (unary_function)
+              (variable))
+            (pattern_function
+              (unary_function)
+              (variable)))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word)))))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (variable)))
+        (pattern_control
+          (concatenation
+            (variable)
+            (string)))
+        (pattern_control
+          (variable))
+        (pattern_control
+          (list
+            (variable)
+            (pattern_group
+              (concatenation
+                (bytes)
+                (pattern_function
+                  (unary_function)
+                  (integer))
+                (pattern_function
+                  (unary_function)
+                  (string))))))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (variable)
+            (symbol)))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (variable)))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (variable)
+            (integer)))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (variable)
+            (integer)))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (variable)
+            (integer)))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (variable)
+            (symbol)))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (variable)))
+        (pattern_control
+          (list
+            (variable)
+            (bytes)))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (variable)
+            (string)))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (pattern_control
+          (list
+            (symbol)
+            (list
+              (variable)
+              (variable)
+              (variable))))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (pattern_control
+          (variable))
+        (call
+          (qualified_word))
+        (call
+          (qualified_word))))))
+
+====================
+Set declarations and languages
+====================
+
+req std/unicode
+
+^name ^("" . many(in(std/unicode^char) 1 16))
+
+^user ^({("id" in(^u64)) ("name" in(^name))})
+
+/// a list of numbers and lists like it, at any depth
+^tree ^([] . many([in(^u8 . ^tree)]))
+
+.user
+{ set in(^user) }
+
+.tree
+{ set in(^tree) }
+
+^flavor {:pumpkin-spice :turtle}
+
+.flavors
+{ get ^flavor }
+
+.triples
+{ get [in(^flavor) in(^flavor) in(^flavor)] }
+
+---
+
+(source_file
+  (require_declaration
+    (module_path))
+  (set_declaration
+    (set_name)
+    (language_pattern
+      (concatenation
+        (string)
+        (pattern_function
+          (function_name)
+          (pattern_function
+            (unary_function)
+            (qualified_set))
+          (integer)
+          (integer)))))
+  (set_declaration
+    (set_name)
+    (language_pattern
+      (set
+        (entry
+          (string)
+          (pattern_function
+            (unary_function)
+            (builtin_type)))
+        (entry
+          (string)
+          (pattern_function
+            (unary_function)
+            (local_set))))))
+  (comment)
+  (set_declaration
+    (set_name)
+    (language_pattern
+      (concatenation
+        (list)
+        (pattern_function
+          (function_name)
+          (list
+            (pattern_function
+              (unary_function)
+              (concatenation
+                (builtin_type)
+                (local_set))))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (local_set))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (local_set))))))
+  (set_declaration
+    (set_name)
+    (set
+      (symbol)
+      (symbol)))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (local_set)))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (list
+            (pattern_function
+              (unary_function)
+              (local_set))
+            (pattern_function
+              (unary_function)
+              (local_set))
+            (pattern_function
+              (unary_function)
+              (local_set))))))))
+
+====================
+Float widths and standalone types
+====================
+
+.saturate
+{ get (448.0 + 448.0)^f8 }
+
+.pairs8
+{  set (?/a + ?/b)^f8
+   get [?/a ?/b] }
+
+.all8
+{ get in(^f8) }
+
+.all8e5m2
+{ get in(^f8e5m2) }
+
+.type8
+{ get [^f8 ^f8e4m3 ^f8e5m2 ^f16 ^f32 ^f64] }
+
+---
+
+(source_file
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (width_pattern
+            (pattern_group
+              (addition
+                (float)
+                (float)))
+            (builtin_type))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (width_pattern
+            (pattern_group
+              (addition
+                (variable)
+                (variable)))
+            (builtin_type)))
+        (pattern_control
+          (list
+            (variable)
+            (variable))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (builtin_type))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (pattern_function
+            (unary_function)
+            (builtin_type))))))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (list
+            (builtin_type)
+            (builtin_type)
+            (builtin_type)
+            (builtin_type)
+            (builtin_type)
+            (builtin_type)))))))
+
+====================
+Kind rules and custom variables
+====================
+
+@tally
+{  new
+   {  set ?/k
+      get {[?/k 1]} }
+
+   set
+   {  set [?/k ?/t]
+      (  (  get ?/t
+            set {[?/k ?/n]} \. ?/rest
+            get {[?/k (?/n + 1)]} \. ?/rest )
+      ;  ( get {[?/k 1]} \. ?/t ) ) }
+
+   get
+   {  set ?/t
+      get [?/t ?/t] } }
+
+.walk
+(  set []
+|  set [@tally/h] . @mut/rest
+   get @mut/rest
+   exe .walk )
+
+/// [:a :b :a] gives {[:a 2] [:b 1]}
+.histogram
+{  exe .walk
+   (  get @tally/h
+   ;  get {} ) }
+
+---
+
+(source_file
+  (kind_declaration
+    (kind_name)
+    (kind_rule
+      (block
+        (sequence
+          (pattern_control
+            (variable))
+          (pattern_control
+            (set
+              (list
+                (variable)
+                (integer)))))))
+    (kind_rule
+      (block
+        (sequence
+          (pattern_control
+            (list
+              (variable)
+              (variable)))
+          (control_group
+            (soft_cut
+              (sequence
+                (control_group
+                  (sequence
+                    (pattern_control
+                      (variable))
+                    (pattern_control
+                      (disjoint_union
+                        (set
+                          (list
+                            (variable)
+                            (variable)))
+                        (variable)))
+                    (pattern_control
+                      (disjoint_union
+                        (set
+                          (list
+                            (variable)
+                            (pattern_group
+                              (addition
+                                (variable)
+                                (integer)))))
+                        (variable))))))
+              (sequence
+                (control_group
+                  (sequence
+                    (pattern_control
+                      (disjoint_union
+                        (set
+                          (list
+                            (variable)
+                            (integer)))
+                        (variable)))))))))))
+    (kind_rule
+      (block
+        (sequence
+          (pattern_control
+            (variable))
+          (pattern_control
+            (list
+              (variable)
+              (variable)))))))
+  (word_declaration
+    (local_word)
+    (control_group
+      (alternatives
+        (sequence
+          (pattern_control
+            (list)))
+        (sequence
+          (pattern_control
+            (concatenation
+              (list
+                (custom_variable
+                  (kind_name)
+                  (custom_variable_name)))
+              (custom_variable
+                (kind_name)
+                (custom_variable_name))))
+          (pattern_control
+            (custom_variable
+              (kind_name)
+              (custom_variable_name)))
+          (call
+            (local_word))))))
+  (comment)
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (call
+          (local_word))
+        (control_group
+          (soft_cut
+            (sequence
+              (pattern_control
+                (custom_variable
+                  (kind_name)
+                  (custom_variable_name))))
+            (sequence
+              (pattern_control
+                (set)))))))))

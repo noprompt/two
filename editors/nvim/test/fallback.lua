@@ -1,0 +1,11 @@
+local repo = assert(vim.env.TWO_TEST_REPO)
+vim.opt.runtimepath:prepend(repo .. '/editors/nvim')
+vim.cmd('filetype plugin on')
+vim.cmd('syntax on')
+vim.cmd.edit(repo .. '/examples/hello.two')
+
+assert(vim.bo.filetype == 'two', 'expected Two filetype')
+assert(vim.bo.commentstring == '/// %s', 'expected Two comments')
+assert(not vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()], 'parser unexpectedly loaded')
+assert(vim.fn.synIDattr(vim.fn.synID(6, 16, 1), 'name') == 'twoString', 'expected Vim syntax fallback')
+print('Passed Vim syntax fallback without parser')
