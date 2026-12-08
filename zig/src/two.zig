@@ -20,4 +20,5 @@ comptime {
 test {
     _ = value;
     _ = ext;
+    _ = seed;
 }
