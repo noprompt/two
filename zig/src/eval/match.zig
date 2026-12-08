@@ -8,6 +8,9 @@ const c = @import("common.zig");
 const Pattern = syntax.Pattern;
 const Value = value.Value;
 const Env = c.Env;
+const seed = @import("../seed.zig");
+const Key = seed.Key;
+const enumerate = @import("enumerate.zig");
 const Format = value.fl.Format;
 
 const Equation = struct {
@@ -17,6 +20,16 @@ const Equation = struct {
     repetition: ?Repeat = null,
     projected: ?*const Projection = null,
     float_retry: ?Format = null,
+    set_retry: ?SetPick = null,
+};
+
+const SetPick = struct {
+    singles: []const *const Pattern,
+    rests: []const *const Pattern,
+    original: Value,
+    covered: []const Value = &.{},
+    disjoint: bool,
+    index: i64 = 0,
 };
 
 const Repeat = struct { count: usize, offset: usize, lo: ?i128, hi: ?i128 };
@@ -34,9 +47,124 @@ pub fn match(ctx: *c.Context, p: *const Pattern, object: Value, env: Env) c.Erro
     var matches: Matches = .{};
     errdefer matches.deinit(ctx.heap());
     const solver: Solver = .{ .ctx = ctx, .matches = &matches };
-    try solver.solve(&.{ .pattern = p, .object = object, .next = null }, env, null);
+    solver.solve(&.{ .pattern = p, .object = object, .next = null }, env, null) catch |err| switch (err) {
+        error.SearchBudget => unreachable,
+        else => |e| return e,
+    };
     return matches;
 }
+
+// Keep the reference's shuffle for small matches. Charge candidate slots
+// as well as answers so a mostly rejected search cannot block the stream.
+pub fn smallMatch(ctx: *c.Context, p: *const Pattern, object: Value, env: Env, key: Key) c.Error!?Matches {
+    var matches: Matches = .{};
+    var budget: usize = 2000;
+    const solver: Solver = .{ .ctx = ctx, .matches = &matches, .budget = &budget, .key = key };
+    solver.solve(&.{ .pattern = p, .object = object, .next = null }, env, null) catch |err| {
+        matches.deinit(ctx.heap());
+        return switch (err) {
+            error.SearchBudget => null,
+            else => |e| e,
+        };
+    };
+    return matches;
+}
+
+// A suspended branch stores only its choice indices. Replaying the prefix
+// reconstructs the equations and their borrowed temporaries without retaining
+// an arena or a stack frame across pulls.
+const Branch = struct {
+    path: []const u128,
+    diagonal: u128,
+
+    fn order(_: void, a: Branch, b: Branch) std.math.Order {
+        const by_diagonal = std.math.order(a.diagonal, b.diagonal);
+        if (by_diagonal != .eq) return by_diagonal;
+        return std.mem.order(u128, a.path, b.path);
+    }
+};
+
+pub const Search = struct {
+    pattern: *const Pattern,
+    key: Key,
+    waiting: std.PriorityQueue(Branch, void, Branch.order) = .empty,
+    started: bool = false,
+
+    pub fn deinit(search: *Search, heap: *value.Heap) void {
+        while (search.waiting.pop()) |branch| heap.gpa.free(branch.path);
+        search.waiting.deinit(heap.gpa);
+    }
+
+    pub const Step = union(enum) { exhausted, rejected, answer: Env };
+
+    pub fn next(search: *Search, ctx: *c.Context, object: Value, env: Env) c.Error!Step {
+        const heap = ctx.heap();
+        const branch = if (!search.started)
+            Branch{ .path = &.{}, .diagonal = 0 }
+        else
+            search.waiting.pop() orelse return .exhausted;
+        search.started = true;
+        defer heap.gpa.free(branch.path);
+        var cursor: Cursor = .{ .search = search, .branch = branch };
+        defer cursor.path.deinit(heap.gpa);
+        errdefer if (cursor.output == .answer) c.release(heap, cursor.output.answer);
+        const solver: Solver = .{ .ctx = ctx, .cursor = &cursor, .key = search.key };
+        solver.solve(&.{ .pattern = search.pattern, .object = object, .next = null }, env, null) catch |err| switch (err) {
+            error.SearchBudget => unreachable,
+            else => |e| return e,
+        };
+        return cursor.output;
+    }
+};
+
+const Cursor = struct {
+    search: *Search,
+    branch: Branch,
+    path: std.ArrayList(u128) = .empty,
+    diagonal: u128 = 0,
+    output: Search.Step = .rejected,
+
+    fn choose(cursor: *Cursor, heap: *value.Heap, count: u128, weight: u128) c.Error!u128 {
+        const depth = cursor.path.items.len;
+        const index = if (depth < cursor.branch.path.len) cursor.branch.path[depth] else 0;
+        cursor.diagonal +|= index *| weight;
+        try cursor.path.append(heap.gpa, index);
+        if (depth + 1 >= cursor.branch.path.len and index + 1 < count) {
+            const sibling = try heap.gpa.dupe(u128, cursor.path.items);
+            errdefer heap.gpa.free(sibling);
+            sibling[depth] += 1;
+            try cursor.search.waiting.push(heap.gpa, .{ .path = sibling, .diagonal = cursor.diagonal +| weight });
+        }
+        return index;
+    }
+    fn chooseValue(cursor: *Cursor, heap: *value.Heap, count: Value, weight: u128) c.Error!Value {
+        var buf: value.integer.Buffer = undefined;
+        const n = heap.intView(count, &buf);
+        if (n.toInt(u127)) |small| {
+            if (small <= 1) return .small(0);
+            return c.integer(heap, @intCast(try cursor.choose(heap, small, weight)));
+        } else |_| {}
+        // Split into a low digit and a high digit. A final partial block
+        // chooses only from the ranks that exist in it.
+        const radix = try c.integer(heap, 1 << 64);
+        defer heap.release(radix);
+        const q, const r = value.integer.divide(heap, .euclidean, count, radix) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => unreachable,
+        };
+        defer heap.releaseAll(&.{ q, r });
+        const partial = !value.equal(heap, r, .small(0));
+        const blocks = if (partial) try value.integer.calculate(heap, .add, q, .small(1)) else heap.retain(q);
+        defer heap.release(blocks);
+        const block = try cursor.chooseValue(heap, blocks, weight *| (1 << 64));
+        defer heap.release(block);
+        const digit = try cursor.chooseValue(heap, if (partial and value.equal(heap, block, q)) r else radix, weight);
+        defer heap.release(digit);
+        const start = try value.integer.calculate(heap, .mul, block, radix);
+        defer heap.release(start);
+        return value.integer.calculate(heap, .add, start, digit);
+    }
+};
 
 const Projection = struct {
     arena: std.mem.Allocator,
@@ -53,24 +181,53 @@ const Projection = struct {
     }
 };
 
+const SolveError = c.Error || error{SearchBudget};
+
 const Solver = struct {
     ctx: *c.Context,
-    matches: *Matches,
+    matches: ?*Matches = null,
+    cursor: ?*Cursor = null,
+    budget: ?*usize = null,
+    key: ?Key = null,
 
-    fn solve(self: Solver, equations: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    const Span = struct { lo: i128, hi: i128 };
+
+    fn span(self: Solver, lo: i128, hi: i128) SolveError!Span {
+        if (lo >= hi) return .{ .lo = lo, .hi = hi };
+        if (self.cursor) |cursor| {
+            const count: u128 = @intCast(@as(i256, hi) - lo + 1);
+            const index = try cursor.choose(self.ctx.heap(), count, 1);
+            const selected: i128 = @intCast(@as(i256, lo) + index);
+            return .{ .lo = selected, .hi = selected };
+        }
+        if (self.budget) |budget| {
+            const count = @as(i256, hi) - lo + 1;
+            if (count > budget.*) return error.SearchBudget;
+            budget.* -= @intCast(count);
+        }
+        return .{ .lo = lo, .hi = hi };
+    }
+
+    fn solve(self: Solver, equations: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const eq = equations orelse {
-            var cursor = pending;
-            while (cursor) |test_eq| : (cursor = test_eq.next) {
+            var checks = pending;
+            while (checks) |test_eq| : (checks = test_eq.next) {
                 const set = try build.build(self.ctx, test_eq.pattern, env) orelse
                     return self.ctx.fail("error: in(…) was used before its set was known: bind it earlier in the program or the pattern", .{});
                 defer heap.release(set);
                 if (!try self.member(set, test_eq.object)) return;
             }
-            try self.matches.items.append(heap.gpa, env);
-            _ = c.retain(env);
+            if (self.cursor) |cursor| {
+                std.debug.assert(cursor.output == .rejected);
+                cursor.output = .{ .answer = c.retain(env) };
+            } else {
+                try self.matches.?.items.append(heap.gpa, env);
+                _ = c.retain(env);
+            }
             return;
         };
+        if (eq.set_retry) |pick_state| return self.pickSet(pick_state, eq.object, eq.next, env, pending);
         const p = eq.pattern;
         const w = eq.object;
         const tag = heap.tag(w);
@@ -93,6 +250,9 @@ const Solver = struct {
             .list_item => |q| {
                 if (tag == .list and heap.listItems(w).len == 1)
                     try self.solve(&.{ .pattern = q, .object = heap.listItems(w)[0], .next = eq.next }, env, pending);
+            },
+            .empty => {
+                if (tag == .set and try self.isEmpty(w)) try self.solve(eq.next, env, pending);
             },
             .set_item => |q| {
                 if (c.isListed(w) and heap.arrayItems(w).len == 1)
@@ -153,10 +313,14 @@ const Solver = struct {
                     if (op.op == .add or op.op == .cat or op.op == .mul) {
                         if (tag == .float) try self.splitFloat(op, fmt, heap.floatValue(w), eq.next, env, pending);
                         if (tag == .vec) try self.splitVector(width.pattern, w, width.format, eq.next, env, pending);
-                    }
+                    } else try self.solve(&.{ .pattern = width.pattern, .object = w, .next = eq.next }, env, pending);
                 } else try self.solve(&.{ .pattern = width.pattern, .object = w, .next = eq.next }, env, pending);
             },
             .repeat => |r| {
+                if (tag == .set and !c.isListed(w))
+                    return self.ctx.fail("unsupported: many(…) against a large set would look at every element", .{});
+                if (tag == .set and r.pattern.* != .set_item)
+                    return self.ctx.fail("unsupported: many(…) on a set takes one element at a time: write many({{p}})", .{});
                 const lower = try self.countBound(r.lo, env);
                 const upper = try self.countBound(r.hi, env);
                 if (lower == .bad or upper == .bad) return;
@@ -181,8 +345,6 @@ const Solver = struct {
                     return self.repeatSequence(p, w, .{ .count = 0, .offset = 0, .lo = lo, .hi = hi }, eq.next, env, pending);
                 }
                 if (tag != .set) return;
-                if (!c.isListed(w)) return self.ctx.fail("unsupported: many(…) against a large set would look at every element", .{});
-                if (r.pattern.* != .set_item) return self.ctx.fail("unsupported: many(…) on a set takes one element at a time: write many({{p}})", .{});
                 const items = heap.arrayItems(w);
                 if (items.len < (lo orelse 0) or items.len > (hi orelse std.math.maxInt(u64))) return;
                 const count = try c.integer(heap, items.len);
@@ -207,14 +369,20 @@ const Solver = struct {
                                 return self.pick(item, rest, w, op.op == .disj, eq.next, env, pending);
                         }
                         if (c.isListed(w)) return self.splitSet(op.items, w, op.op == .disj, eq.next, env, pending);
-                        if (op.op == .disj and op.items.len > 2 and op.items[op.items.len - 1].* != .set_item)
-                            return self.knownPicks(op.items, w, eq.next, env, pending);
+                        return self.describedSet(op.items, w, op.op == .disj, eq.next, env, pending);
                     }
                 }
-                if (tag == .int) return self.splitNumber(op.op, op.items, c.asInt(heap, w) orelse return, eq.next, env, pending);
+                if (tag == .int) return self.splitNumber(op.op, op.items, w, eq.next, env, pending);
                 if (op.op == .add or op.op == .cat or op.op == .mul) {
                     if (tag == .float) return self.splitFloat(op, .f64, heap.floatValue(w), eq.next, env, pending);
                     if (tag == .vec) return self.splitVector(p, w, null, eq.next, env, pending);
+                }
+                if (tag == .float and (op.op == .max or op.op == .min)) {
+                    const v = try build.build(self.ctx, p, env) orelse
+                        return self.ctx.fail("unsupported: matching max( or min( of floats with an unknown operand is not supported yet", .{});
+                    defer heap.release(v);
+                    if (value.equal(heap, v, w)) try self.solve(eq.next, env, pending);
+                    return;
                 }
                 try self.constant(eq, env, pending);
             },
@@ -224,14 +392,14 @@ const Solver = struct {
 
     const Count = union(enum) { known: i128, free, bad };
 
-    fn countBound(self: Solver, p: *const Pattern, env: Env) c.Error!Count {
+    fn countBound(self: Solver, p: *const Pattern, env: Env) SolveError!Count {
         const heap = self.ctx.heap();
         const v = try build.build(self.ctx, p, env) orelse return .free;
         defer heap.release(v);
         return if (c.asInt(heap, v)) |n| .{ .known = n } else .bad;
     }
 
-    fn repeatSequence(self: Solver, p: *const Pattern, w: Value, r: Repeat, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn repeatSequence(self: Solver, p: *const Pattern, w: Value, r: Repeat, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const len = c.size(heap, w).?;
         if (r.offset == len) {
@@ -247,7 +415,9 @@ const Solver = struct {
         const lo = @max(1, fixed orelse 1);
         const hi = @min(len - r.offset, fixed orelse len);
         if (lo > hi) return;
-        for (lo..hi + 1) |n| {
+        const choices = try self.span(lo, hi);
+        var n: usize = @intCast(choices.lo);
+        while (n <= choices.hi) : (n += 1) {
             const piece = try heap.slice(w, r.offset, n);
             defer heap.release(piece);
             try self.solve(&.{
@@ -263,19 +433,24 @@ const Solver = struct {
         }
     }
 
-    fn pick(self: Solver, item: *const Pattern, rest: *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn pick(self: Solver, item: *const Pattern, rest: *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
+        if (!c.isListed(set)) {
+            const pick_state: SetPick = .{
+                .singles = &.{item},
+                .rests = &.{rest},
+                .original = set,
+                .disjoint = disjoint,
+            };
+            return self.pickSet(pick_state, set, next, env, pending);
+        }
         if (try build.build(self.ctx, item, env)) |known| {
             defer heap.release(known);
             self.ctx.examined += 1;
             if (try self.member(set, known)) try self.pickOne(item, rest, known, set, disjoint, next, env, pending);
             return;
         }
-        if (!c.isListed(set)) {
-            const count = try @import("enumerate.zig").cardinal(self.ctx, set);
-            heap.release(count);
-            return self.ctx.fail("unsupported: large set matching inside a pattern", .{});
-        }
+
         const items = heap.arrayItems(set);
         const filter = try self.candidateFilter(item, env);
         defer if (filter) |f| heap.release(f.key);
@@ -283,7 +458,10 @@ const Solver = struct {
             candidateRange(heap, items, filter.?)
         else
             items;
-        for (range) |candidate| {
+        const choices = try self.span(0, @as(i128, @intCast(range.len)) - 1);
+        var i = choices.lo;
+        while (i <= choices.hi) : (i += 1) {
+            const candidate = range[@intCast(i)];
             self.ctx.examined += 1;
             if (filter) |f| if (f.compare(heap, candidate) != .eq) continue;
             try self.pickOne(item, rest, candidate, set, disjoint, next, env, pending);
@@ -318,7 +496,7 @@ const Solver = struct {
         }
     };
 
-    fn candidateFilter(self: Solver, item: *const Pattern, env: Env) c.Error!?Filter {
+    fn candidateFilter(self: Solver, item: *const Pattern, env: Env) SolveError!?Filter {
         if (item.* == .entry) {
             const key = try build.build(self.ctx, item.entry[0], env) orelse return null;
             return .{ .shape = .entry, .key = key };
@@ -350,42 +528,177 @@ const Solver = struct {
         return items[bound[0]..bound[1]];
     }
 
-    fn knownPicks(self: Solver, ps: []const *const Pattern, set: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn describedSet(self: Solver, ps: []const *const Pattern, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
-        if (ps.len == 1) return self.solve(&.{ .pattern = ps[0], .object = set, .next = next }, env, pending);
-        if (ps[0].* != .set_item) return;
-        const known = try build.build(self.ctx, ps[0].set_item, env) orelse return;
-        defer heap.release(known);
-        if (!try self.member(set, known)) return;
-        const remaining = try remove(self.ctx, set, known);
-        defer heap.release(remaining);
-        return self.knownPicks(ps[1..], remaining, next, env, pending);
+        const patterns = try heap.gpa.alloc(*const Pattern, ps.len);
+        defer heap.gpa.free(patterns);
+        var singles: usize = 0;
+        var rests = ps.len;
+        for (ps) |p| switch (p.*) {
+            .set_item => {
+                patterns[singles] = p.set_item;
+                singles += 1;
+            },
+            .empty => {},
+            else => {
+                rests -= 1;
+                patterns[rests] = p;
+            },
+        };
+        std.mem.reverse(*const Pattern, patterns[rests..]);
+        return self.pickSet(.{
+            .singles = patterns[0..singles],
+            .rests = patterns[rests..],
+            .original = set,
+            .disjoint = disjoint,
+        }, set, next, env, pending);
     }
 
-    fn pickOne(self: Solver, item: *const Pattern, rest: *const Pattern, candidate: Value, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn pickSet(self: Solver, state: SetPick, remaining: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
+        if (state.singles.len == 0) {
+            switch (state.rests.len) {
+                0 => {
+                    if (state.disjoint) {
+                        if (try self.isEmpty(remaining)) try self.solve(next, env, pending);
+                        return;
+                    }
+                    const count = try enumerate.cardinal(self.ctx, remaining);
+                    defer heap.release(count);
+                    const needed = try c.integer(heap, state.covered.len);
+                    defer heap.release(needed);
+                    if (value.equal(heap, count, needed)) try self.solve(next, env, pending);
+                },
+                1 => {
+                    if (state.disjoint)
+                        return self.solve(&.{ .pattern = state.rests[0], .object = remaining, .next = next }, env, pending);
+                    return self.coveredSet(state.rests[0], state.covered, remaining, next, env, pending);
+                },
+                else => switch ((if (state.disjoint) remaining else state.original).header().kind) {
+                    .set => return self.splitSet(state.rests, remaining, state.disjoint, next, env, pending),
+                    .range => return self.ctx.fail("unsupported: listing every element of a large range", .{}),
+                    .chars => return self.ctx.fail("unsupported: listing every element of a large set of characters", .{}),
+                    else => {
+                        const count = try enumerate.cardinal(self.ctx, remaining);
+                        heap.release(count);
+                    },
+                },
+            }
+            return;
+        }
+        const item = state.singles[0];
+        const set = if (state.disjoint) remaining else state.original;
+        // The oracle has no candidate source for a union, even for a ground pick.
+        if (set.header().kind == .union_set) return;
+        if (try build.build(self.ctx, item, env)) |known| {
+            defer heap.release(known);
+            self.ctx.examined += 1;
+            if (try self.member(if (state.disjoint) remaining else state.original, known))
+                try self.acceptPick(state, remaining, known, next, env, pending);
+            return;
+        }
+        if (set.header().kind == .floats)
+            return self.ctx.fail("unsupported: listing every value of ^{s} is not supported yet", .{@tagName(heap.floatFormat(set))});
+        const count = try enumerate.cardinal(self.ctx, set);
+        defer heap.release(count);
+        if (value.equal(heap, count, .small(0))) return;
+        if (self.budget) |budget| {
+            const n = c.asInt(heap, count) orelse return error.SearchBudget;
+            if (n > budget.*) return error.SearchBudget;
+            budget.* -= @intCast(n);
+        }
+        const key = self.key orelse Key.ofSeed("0");
+        var perm: ?seed.Permutation = if (c.isListed(set)) null else try seed.Permutation.init(heap, key.child(0, state.index), heap.retain(count));
+        defer if (perm) |*p| p.deinit(heap);
+        var index: Value = if (self.cursor) |cursor| try cursor.chooseValue(heap, count, 1) else .small(0);
+        defer heap.release(index);
+        while (value.compare(heap, index, count) == .lt) {
+            const rank = if (perm) |*p| try p.at(heap, index) else heap.retain(index);
+            defer heap.release(rank);
+            const candidate = try enumerate.unrank(self.ctx, set, rank);
+            defer heap.release(candidate);
+            self.ctx.examined += 1;
+            try self.acceptPick(state, remaining, candidate, next, env, pending);
+            if (self.cursor != null) break;
+            const successor = try value.integer.calculate(heap, .add, index, .small(1));
+            heap.release(index);
+            index = successor;
+        }
+    }
+
+    fn acceptPick(self: Solver, state: SetPick, remaining: Value, item: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
+        var successor = state;
+        successor.singles = state.singles[1..];
+        successor.index += 1;
+        const fresh = state.disjoint or !self.memberCovered(state.covered, item);
+        const remainder = if (fresh and (state.disjoint or state.rests.len != 0))
+            try remove(self.ctx, remaining, item)
+        else
+            heap.retain(remaining);
+        defer heap.release(remainder);
+        const covered = if (!state.disjoint and fresh)
+            try std.mem.concat(heap.gpa, Value, &.{ state.covered, &.{item} })
+        else
+            null;
+        defer if (covered) |items| heap.gpa.free(items);
+        if (covered) |items| successor.covered = items;
+        return self.solve(&.{
+            .pattern = state.singles[0],
+            .object = item,
+            .next = &.{ .pattern = state.singles[0], .object = remainder, .set_retry = successor, .next = next },
+        }, env, pending);
+    }
+
+    fn memberCovered(self: Solver, items: []const Value, item: Value) bool {
+        for (items) |existing| if (value.equal(self.ctx.heap(), existing, item)) return true;
+        return false;
+    }
+
+    fn coveredSet(self: Solver, p: *const Pattern, covered: []const Value, remaining: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        if (covered.len == 0) return self.solve(&.{ .pattern = p, .object = remaining, .next = next }, env, pending);
+        const heap = self.ctx.heap();
+        const choices = try self.span(0, 1);
+        var i = choices.lo;
+        while (i <= choices.hi) : (i += 1) {
+            const rest = if (i == 0) heap.retain(remaining) else blk: {
+                const singleton = heap.set(&.{heap.retain(covered[0])}) catch |err| return setError(err);
+                break :blk value.sets.unionOf(heap, heap.retain(remaining), singleton) catch |err| return setError(err);
+            };
+            defer heap.release(rest);
+            try self.coveredSet(p, covered[1..], rest, next, env, pending);
+        }
+    }
+
+    fn pickOne(self: Solver, item: *const Pattern, rest: *const Pattern, candidate: Value, set: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const remaining = try remove(self.ctx, set, candidate);
         defer heap.release(remaining);
-        try self.solve(&.{
+        const choices = try self.span(0, if (disjoint) 0 else 1);
+        var i = choices.lo;
+        while (i <= choices.hi) : (i += 1) try self.solve(&.{
             .pattern = item,
             .object = candidate,
-            .next = &.{ .pattern = rest, .object = remaining, .next = next },
-        }, env, pending);
-        if (!disjoint) try self.solve(&.{
-            .pattern = item,
-            .object = candidate,
-            .next = &.{ .pattern = rest, .object = set, .next = next },
+            .next = &.{ .pattern = rest, .object = if (i == 0) remaining else set, .next = next },
         }, env, pending);
     }
 
-    fn constant(self: Solver, eq: *const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn constant(self: Solver, eq: *const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const v = try build.build(self.ctx, eq.pattern, env) orelse return;
         defer heap.release(v);
         if (value.equal(heap, v, eq.object)) try self.solve(eq.next, env, pending);
     }
 
-    fn member(self: Solver, set: Value, w: Value) c.Error!bool {
+    fn isEmpty(self: Solver, set: Value) SolveError!bool {
+        const heap = self.ctx.heap();
+        if (set.header().kind == .language) return rxEmpty(heap, heap.languageView(set).rx);
+        const count = try enumerate.cardinal(self.ctx, set);
+        defer heap.release(count);
+        return value.equal(heap, count, .small(0));
+    }
+
+    fn member(self: Solver, set: Value, w: Value) SolveError!bool {
         const heap = self.ctx.heap();
         if (heap.tag(set) != .set) return false;
         switch (set.header().kind) {
@@ -397,9 +710,16 @@ const Solver = struct {
                     }
                 }
                 const inner = if (p.* == .language) p.language else p;
-                var matches = try match(self.ctx, inner, w, null);
-                defer matches.deinit(heap);
-                return matches.items.items.len != 0;
+                var search: Search = .{ .pattern = inner, .key = Key.ofSeed("two: membership") };
+                defer search.deinit(heap);
+                while (true) switch (try search.next(self.ctx, w, null)) {
+                    .exhausted => return false,
+                    .rejected => {},
+                    .answer => |bound| {
+                        c.release(heap, bound);
+                        return true;
+                    },
+                };
             },
             .union_set => {
                 for (heap.arrayItems(set)) |part| if (try self.member(part, w)) return true;
@@ -425,7 +745,7 @@ const Solver = struct {
         };
     }
 
-    fn rxMatches(self: Solver, rx: value.Rx, input: []const Value, chars: bool) c.Error!bool {
+    fn rxMatches(self: Solver, rx: value.Rx, input: []const Value, chars: bool) SolveError!bool {
         const heap = self.ctx.heap();
         switch (rx.data().node) {
             .none => return false,
@@ -471,7 +791,7 @@ const Solver = struct {
         }
     }
 
-    fn parts(self: Solver, ps: []const *const Pattern, vs: []const Value, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn parts(self: Solver, ps: []const *const Pattern, vs: []const Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const equations = try heap.gpa.alloc(Equation, ps.len);
         defer heap.gpa.free(equations);
@@ -485,7 +805,7 @@ const Solver = struct {
         try self.solve(head, env, pending);
     }
 
-    fn fixedLength(self: Solver, p: *const Pattern, env: Env) c.Error!?usize {
+    fn fixedLength(self: Solver, p: *const Pattern, env: Env) SolveError!?usize {
         const heap = self.ctx.heap();
         return switch (p.*) {
             .nil => 0,
@@ -503,7 +823,7 @@ const Solver = struct {
         };
     }
 
-    fn splitSequence(self: Solver, ps: []const *const Pattern, target: Value, pos: usize, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn splitSequence(self: Solver, ps: []const *const Pattern, target: Value, pos: usize, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const length = c.size(heap, target).?;
         const pieces = try heap.gpa.alloc(Value, ps.len);
@@ -511,7 +831,7 @@ const Solver = struct {
         try self.sequencePieces(ps, 0, pieces, target, pos, length, next, env, pending);
     }
 
-    fn sequencePieces(self: Solver, ps: []const *const Pattern, i: usize, pieces: []Value, target: Value, pos: usize, length: usize, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn sequencePieces(self: Solver, ps: []const *const Pattern, i: usize, pieces: []Value, target: Value, pos: usize, length: usize, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         if (i == ps.len) {
             if (pos == length) try self.parts(ps, pieces, next, env, pending);
             return;
@@ -522,7 +842,9 @@ const Solver = struct {
         const hi = @min(fixed orelse left, left);
         if (lo > hi) return;
         const heap = self.ctx.heap();
-        for (lo..hi + 1) |n| {
+        const choices = try self.span(lo, hi);
+        var n: usize = @intCast(choices.lo);
+        while (n <= choices.hi) : (n += 1) {
             const part = try heap.slice(target, pos, n);
             defer heap.release(part);
             pieces[i] = part;
@@ -530,24 +852,26 @@ const Solver = struct {
         }
     }
 
-    fn splitSet(self: Solver, ps: []const *const Pattern, target: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
-        if (ps.len > 63) return self.ctx.fail("unsupported: set matching with more than 63 operands", .{});
+    fn splitSet(self: Solver, ps: []const *const Pattern, target: Value, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const items = heap.arrayItems(target);
-        const masks = try heap.gpa.alloc(u64, items.len);
-        defer heap.gpa.free(masks);
-        @memset(masks, 0);
-        try self.assignSet(ps, items, masks, 0, disjoint, next, env, pending);
+        const selected = try heap.gpa.alloc(bool, std.math.mul(usize, items.len, ps.len) catch return error.OutOfMemory);
+        defer heap.gpa.free(selected);
+        try self.assignSet(ps, items, selected, 0, disjoint, next, env, pending);
     }
 
-    fn assignSet(self: Solver, ps: []const *const Pattern, items: []const Value, masks: []u64, i: usize, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn assignSet(self: Solver, ps: []const *const Pattern, items: []const Value, assigned: []bool, i: usize, disjoint: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         if (i < items.len) {
-            const end = @as(u64, 1) << @as(u6, @intCast(ps.len));
-            var mask: u64 = 1;
-            while (mask < end) : (mask = if (disjoint) mask << 1 else mask + 1) {
-                masks[i] = mask;
-                try self.assignSet(ps, items, masks, i + 1, disjoint, next, env, pending);
+            const row = assigned[i * ps.len ..][0..ps.len];
+            if (!disjoint)
+                return self.assignSubset(ps, items, assigned, i, row, row.len, false, next, env, pending);
+            const choices = try self.span(0, @as(i128, @intCast(ps.len)) - 1);
+            var col = choices.lo;
+            while (col <= choices.hi) : (col += 1) {
+                @memset(row, false);
+                row[@intCast(col)] = true;
+                try self.assignSet(ps, items, assigned, i + 1, disjoint, next, env, pending);
             }
             return;
         }
@@ -559,8 +883,8 @@ const Solver = struct {
         defer selected.deinit(heap.gpa);
         for (ps, vs, 0..) |p, *v, j| {
             selected.clearRetainingCapacity();
-            for (items, masks) |item, mask| {
-                if ((mask & (@as(u64, 1) << @as(u6, @intCast(j)))) != 0)
+            for (items, 0..) |item, row| {
+                if (assigned[row * ps.len + j])
                     try selected.append(heap.gpa, item);
             }
             if ((p.* == .set_item and selected.items.len != 1) or (p.* == .empty and selected.items.len != 0)) return;
@@ -574,7 +898,17 @@ const Solver = struct {
         try self.parts(ps, vs, next, env, pending);
     }
 
-    fn splitVector(self: Solver, p: *const Pattern, object: Value, format: ?[]const u8, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn assignSubset(self: Solver, ps: []const *const Pattern, items: []const Value, assigned: []bool, i: usize, row: []bool, columns: usize, nonempty: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        if (columns == 0) return self.assignSet(ps, items, assigned, i + 1, false, next, env, pending);
+        const choices = try self.span(if (columns == 1 and !nonempty) 1 else 0, 1);
+        var bit = choices.lo;
+        while (bit <= choices.hi) : (bit += 1) {
+            row[columns - 1] = bit != 0;
+            try self.assignSubset(ps, items, assigned, i, row, columns - 1, nonempty or bit != 0, next, env, pending);
+        }
+    }
+
+    fn splitVector(self: Solver, p: *const Pattern, object: Value, format: ?[]const u8, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const elements = heap.arrayItems(object);
         var arena: std.heap.ArenaAllocator = .init(heap.gpa);
@@ -596,7 +930,7 @@ const Solver = struct {
         return self.parts(ps, elements, &finish, plan.env, pending);
     }
 
-    fn project(self: Solver, plan: *Projection, p: *const Pattern, j: usize) c.Error!?*const Pattern {
+    fn project(self: Solver, plan: *Projection, p: *const Pattern, j: usize) SolveError!?*const Pattern {
         const heap = self.ctx.heap();
         switch (p.*) {
             .vector => |ps| return if (ps.len == plan.length) ps[j] else null,
@@ -658,7 +992,7 @@ const Solver = struct {
         }
     }
 
-    fn finishVector(self: Solver, plan: *const Projection, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn finishVector(self: Solver, plan: *const Projection, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         var extended = try c.removePrefix(heap, env, plan.prefix);
         defer c.release(heap, extended);
@@ -682,7 +1016,7 @@ const Solver = struct {
         parts: []const ?f64,
 
         fn run(fold: FloatFold, unknown: f64) f64 {
-            var acc = fold.parts[0] orelse unknown;
+            var acc = value.fl.fit(fold.format, fold.parts[0] orelse unknown);
             for (fold.parts[1..]) |part| {
                 const term = part orelse unknown;
                 acc = if (fold.op == .mul) value.fl.mul(fold.format, acc, term) else value.fl.add(fold.format, acc, term);
@@ -691,11 +1025,12 @@ const Solver = struct {
         }
     };
 
-    fn splitFloat(self: Solver, op: anytype, fmt: Format, target: f64, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn splitFloat(self: Solver, op: anytype, fmt: Format, target: f64, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const parts_values = try heap.gpa.alloc(?f64, op.items.len);
         defer heap.gpa.free(parts_values);
         var unknown: ?*const Pattern = null;
+        var multiple = false;
         var finite = true;
         for (op.items, parts_values) |q, *part| {
             if (try build.construct(self.ctx, q, env, null, fmt)) |v| {
@@ -704,25 +1039,29 @@ const Solver = struct {
                 part.* = heap.floatValue(v);
                 finite = finite and std.math.isFinite(part.*.?);
             } else {
-                if (unknown) |first| {
-                    const small = if (first.* == .float_width) Format.find(first.float_width.format).? else fmt;
-                    if (small != .f8 and small != .f8e5m2)
-                        return self.ctx.fail("unsupported: matching float arithmetic with two unknown operands needs a small format for them, such as ?/a^f8 + ?/b^f8", .{});
-                    const object = try heap.float(target);
-                    defer heap.release(object);
-                    const retry: Equation = .{ .pattern = &.{ .operation = op }, .object = object, .float_retry = fmt, .next = next };
-                    const top = value.fl.top(small);
-                    var i = -1 - top;
-                    while (i <= top) : (i += 1)
-                        try self.floatOperand(first, value.fl.atIndex(small, i), &retry, env, pending);
-                    const inf = std.math.inf(f64);
-                    const specials: []const f64 = if (small.hasInf()) &.{ -inf, inf, value.fl.nan } else &.{value.fl.nan};
-                    for (specials) |x| try self.floatOperand(first, x, &retry, env, pending);
-                    return;
-                }
+                multiple = multiple or unknown != null;
+                if (unknown == null) unknown = q;
                 part.* = null;
-                unknown = q;
             }
+        }
+        if (multiple) {
+            const first = unknown.?;
+            const small = if (first.* == .float_width) Format.find(first.float_width.format).? else fmt;
+            if (small != .f8 and small != .f8e5m2)
+                return self.ctx.fail("unsupported: matching float arithmetic with two unknown operands needs a small format for them, such as ?/a^f8 + ?/b^f8", .{});
+            const object = try heap.float(target);
+            defer heap.release(object);
+            const retry: Equation = .{ .pattern = &.{ .operation = op }, .object = object, .float_retry = fmt, .next = next };
+            const top = value.fl.top(small);
+            const inf = std.math.inf(f64);
+            const specials: []const f64 = if (small.hasInf()) &.{ -inf, inf, value.fl.nan } else &.{value.fl.nan};
+            const choices = try self.span(-1 - top, @as(i128, top) + specials.len);
+            var i = choices.lo;
+            while (i <= choices.hi) : (i += 1) {
+                const x = if (i <= top) value.fl.atIndex(small, @intCast(i)) else specials[@intCast(i - top - 1)];
+                try self.floatOperand(first, fmt, x, &retry, env, pending);
+            }
+            return;
         }
         const fold: FloatFold = .{ .op = op.op, .format = fmt, .parts = parts_values };
         const q = unknown orelse {
@@ -733,236 +1072,466 @@ const Solver = struct {
             return self.ctx.fail("unsupported: matching float arithmetic whose known operands include inf or nan is not supported yet", .{});
         const top = value.fl.top(fmt);
         const interval = if (finite) value.fl.solve(fmt, fold, FloatFold.run, target) else .{ -1 - top, top };
-        if (interval) |interval_bounds| {
-            if (@as(i128, interval_bounds[1]) - interval_bounds[0] > 100000)
-                return self.ctx.fail("unsupported: large floating-point search", .{});
-            var index = interval_bounds[0];
-            while (index <= interval_bounds[1]) : (index += 1) {
-                const x = value.fl.atIndex(fmt, index);
-                if (finite or value.fl.key(fold.run(x)) == value.fl.key(target))
-                    try self.floatOperand(q, x, next, env, pending);
-            }
-        }
         const inf = std.math.inf(f64);
         const specials: []const f64 = if (fmt.hasInf()) &.{ -inf, inf, value.fl.nan } else &.{value.fl.nan};
-        for (specials) |x| {
-            if (value.fl.key(fold.run(x)) == value.fl.key(target))
-                try self.floatOperand(q, x, next, env, pending);
+        const count: i128 = if (interval) |bounds_| @as(i128, bounds_[1]) - bounds_[0] + 1 else 0;
+        const choices = try self.span(0, count + specials.len - 1);
+        var permutation: ?seed.Permutation = if (self.cursor != null and finite and count > 1)
+            try seed.Permutation.init(heap, self.key.?, try c.integer(heap, count))
+        else
+            null;
+        defer if (permutation) |*perm| perm.deinit(heap);
+        var i = choices.lo;
+        while (i <= choices.hi) : (i += 1) {
+            const x = if (i < count) blk: {
+                const offset = if (permutation) |*perm| offset: {
+                    const index = try c.integer(heap, i);
+                    defer heap.release(index);
+                    const rank = try perm.at(heap, index);
+                    defer heap.release(rank);
+                    break :offset c.asInt(heap, rank).?;
+                } else i;
+                break :blk value.fl.atIndex(fmt, @intCast(@as(i128, interval.?[0]) + offset));
+            } else specials[@intCast(i - count)];
+            if ((finite and i < count) or value.fl.key(fold.run(x)) == value.fl.key(target))
+                try self.floatOperand(q, fmt, x, next, env, pending);
         }
     }
 
-    fn floatOperand(self: Solver, q: *const Pattern, x: f64, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn floatOperand(self: Solver, q: *const Pattern, fmt: Format, x: f64, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const v = try heap.float(x);
         defer heap.release(v);
-        try self.solve(&.{ .pattern = q, .object = v, .next = next }, env, pending);
+        const wrapped: Pattern = .{ .float_width = .{ .pattern = q, .format = @tagName(fmt) } };
+        try self.solve(&.{ .pattern = &wrapped, .object = v, .next = next }, env, pending);
     }
 
-    const Bounds = struct { lo: i128 = 0, hi: i128 = std.math.maxInt(u64) };
+    const Bounds = struct { lo: Value, hi: Value, known: bool = false };
 
-    fn bounds(self: Solver, p: *const Pattern, env: Env) c.Error!?Bounds {
+    fn bounds(self: Solver, p: *const Pattern, env: Env) SolveError!?Bounds {
         const heap = self.ctx.heap();
         if (try build.build(self.ctx, p, env)) |v| {
-            defer heap.release(v);
-            const n = c.asInt(heap, v) orelse return null;
-            return .{ .lo = n, .hi = n };
+            if (heap.tag(v) == .int) return .{ .lo = v, .hi = heap.retain(v), .known = true };
+            heap.release(v);
+            return null;
         }
         if (p.* == .int_width) {
             const w = p.int_width.width;
-            if (w.bits == 0) return .{ .lo = 0, .hi = 0 };
-            const top: i128 = @as(i128, 1) << @as(u7, @intCast(@min(100, if (w.signed) w.bits - 1 else w.bits)));
-            return .{ .lo = if (w.signed) -top else 0, .hi = top - 1 };
+            if (w.bits == 0) return .{ .lo = .small(0), .hi = .small(0) };
+            const limit = try value.integer.shift(heap, .left, .small(1), @intCast(w.bits - @intFromBool(w.signed)));
+            defer heap.release(limit);
+            const hi = try value.integer.calculate(heap, .sub, limit, .small(1));
+            errdefer heap.release(hi);
+            return .{
+                .lo = if (w.signed) try value.integer.calculate(heap, .sub, .small(0), limit) else .small(0),
+                .hi = hi,
+            };
         }
         return switch (p.*) {
-            .variable, .operation => .{},
+            .variable, .operation, .in => .{ .lo = .small(0), .hi = try c.integer(heap, std.math.maxInt(u64)) },
             else => null,
         };
     }
 
-    fn splitNumber(self: Solver, op: syntax.Operator, ps: []const *const Pattern, target: i128, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    const NumberCursor = struct {
+        current: Value,
+        upper: Value,
+        done: bool,
+
+        fn deinit(iterator: NumberCursor, heap: *value.Heap) void {
+            heap.release(iterator.current);
+        }
+
+        fn next(iterator: *NumberCursor, heap: *value.Heap) SolveError!?Value {
+            if (iterator.done) return null;
+            const result = iterator.current;
+            if (value.equal(heap, result, iterator.upper)) {
+                iterator.current = .small(0);
+                iterator.done = true;
+            } else {
+                iterator.current = try value.integer.calculate(heap, .add, result, .small(1));
+            }
+            return result;
+        }
+    };
+
+    fn numbers(self: Solver, lo: Value, hi: Value) SolveError!NumberCursor {
+        const heap = self.ctx.heap();
+        switch (value.compare(heap, lo, hi)) {
+            .gt => return .{ .current = .small(0), .upper = hi, .done = true },
+            .eq => return .{ .current = heap.retain(lo), .upper = hi, .done = false },
+            .lt => {},
+        }
+        if (self.cursor != null or self.budget != null) {
+            const distance = try value.integer.calculate(heap, .sub, hi, lo);
+            defer heap.release(distance);
+            const count = try value.integer.calculate(heap, .add, distance, .small(1));
+            defer heap.release(count);
+            if (self.cursor) |cursor| {
+                const i = try cursor.chooseValue(heap, count, 1);
+                defer heap.release(i);
+                const selected = try value.integer.calculate(heap, .add, lo, i);
+                return .{ .current = selected, .upper = selected, .done = false };
+            }
+            if (self.budget) |budget| {
+                const n = c.asInt(heap, count) orelse return error.SearchBudget;
+                if (n > budget.*) return error.SearchBudget;
+                budget.* -= @intCast(n);
+            }
+        }
+        return .{ .current = heap.retain(lo), .upper = hi, .done = false };
+    }
+
+    fn splitNumber(self: Solver, op: syntax.Operator, ps: []const *const Pattern, target: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
         const bs = try heap.gpa.alloc(Bounds, ps.len);
         defer heap.gpa.free(bs);
-        for (ps, bs) |p, *b| b.* = try self.bounds(p, env) orelse return;
+        var initialized: usize = 0;
+        defer for (bs[0..initialized]) |b| heap.releaseAll(&.{ b.lo, b.hi });
+        for (ps, bs) |p, *b| {
+            b.* = try self.bounds(p, env) orelse return;
+            initialized += 1;
+        }
         const vs = try heap.gpa.alloc(Value, ps.len);
         defer heap.gpa.free(vs);
         switch (op) {
-            .cat, .add, .disj => try self.sumPieces(ps, bs, vs, 0, target, next, env, pending),
-            .max, .min, .mul => {
-                var free: ?usize = null;
-                for (bs, 0..) |b, i| {
-                    if (b.lo == b.hi) continue;
-                    if (free != null) {
-                        if (op == .mul) return self.productPieces(ps, bs, vs, 0, target, next, env, pending);
-                        return self.extremePieces(op, ps, bs, vs, 0, target, false, next, env, pending);
-                    }
-                    free = i;
-                }
-                if (free) |index| {
-                    var lo = bs[index].lo;
-                    var hi = bs[index].hi;
-                    for (bs, 0..) |b, i| {
-                        if (i == index) continue;
-                        switch (op) {
-                            .max => {
-                                if (b.lo > target) return;
-                                if (b.lo < target) lo = @max(lo, target);
-                                hi = @min(hi, target);
-                            },
-                            .min => {
-                                if (b.lo < target) return;
-                                if (b.lo > target) hi = @min(hi, target);
-                                lo = @max(lo, target);
-                            },
-                            .mul => {},
-                            else => unreachable,
-                        }
-                    }
-                    if (op == .mul) {
-                        var factor: i128 = 1;
-                        for (bs, 0..) |b, i| {
-                            if (i != index) factor = std.math.mul(i128, factor, b.lo) catch return;
-                        }
-                        if (factor == 0) {
-                            if (target == 0) try self.zeroPieces(ps, bs, vs, 0, false, next, env, pending);
-                            return;
-                        }
-                        if (@rem(target, factor) != 0) return;
-                        const quotient = @divTrunc(target, factor);
-                        lo = @max(lo, quotient);
-                        hi = @min(hi, quotient);
-                    }
-                    if (hi - lo > 100000) return self.ctx.fail("unsupported: large arithmetic search", .{});
-                    var n = lo;
-                    while (n <= hi) : (n += 1) {
-                        bs[index] = .{ .lo = n, .hi = n };
-                        try self.fixedNumbers(op, ps, bs, vs, target, next, env, pending);
-                    }
-                } else try self.fixedNumbers(op, ps, bs, vs, target, next, env, pending);
+            .cat, .add, .disj => {
+                if (try self.linearSum(ps, bs, target, next, env, pending)) return;
+                try self.sumPieces(ps, bs, vs, 0, target, next, env, pending);
             },
+            .max, .min => try self.extreme(op, ps, bs, vs, target, next, env, pending),
+            .mul => try self.product(ps, bs, vs, target, next, env, pending),
         }
     }
 
-    fn extremePieces(self: Solver, op: syntax.Operator, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, target: i128, reached: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
-        if (i == ps.len) {
-            if (reached) try self.parts(ps, vs, next, env, pending);
-            return;
+    const Term = struct {
+        name: []const u8,
+        coefficient: u62 = 1,
+        top: u64 = std.math.maxInt(u64),
+
+        fn smaller(_: void, a: Term, b: Term) bool {
+            return a.top < b.top;
         }
-        var lo = if (op == .max) bs[i].lo else @max(bs[i].lo, target);
-        var hi = if (op == .min) bs[i].hi else @min(bs[i].hi, target);
-        if (!reached and i + 1 == ps.len) {
-            lo = @max(lo, target);
-            hi = @min(hi, target);
-        }
-        if (hi -| lo > 100000) return self.ctx.fail("unsupported: large arithmetic search", .{});
+    };
+
+    fn variableTerm(p: *const Pattern, env: Env) ?Term {
+        return switch (p.*) {
+            .variable => |name| if (c.lookup(env, name) == null) .{ .name = name } else null,
+            .int_width => |w| blk: {
+                if (w.width.signed) break :blk null;
+                var term = variableTerm(w.pattern, env) orelse break :blk null;
+                if (w.width.bits < 64)
+                    term.top = @min(term.top, (@as(u64, 1) << @intCast(w.width.bits)) - 1);
+                break :blk term;
+            },
+            else => null,
+        };
+    }
+
+    fn linearTerm(self: Solver, p: *const Pattern, env: Env) SolveError!?Term {
+        if (p.* != .operation or p.operation.op != .mul) return variableTerm(p, env);
         const heap = self.ctx.heap();
-        var n = lo;
-        while (n <= hi) : (n += 1) {
-            const v = try c.integer(heap, n);
+        var unknown: ?Term = null;
+        var coefficient: i128 = 1;
+        for (p.operation.items) |q| {
+            if (try build.build(self.ctx, q, env)) |known| {
+                defer heap.release(known);
+                const n = c.asInt(heap, known) orelse return null;
+                coefficient = std.math.mul(i128, coefficient, n) catch return null;
+            } else {
+                if (unknown != null) return null;
+                unknown = variableTerm(q, env) orelse return null;
+            }
+        }
+        var term = unknown orelse return null;
+        if (coefficient <= 0) return null;
+        term.coefficient = std.math.cast(u62, coefficient) orelse return null;
+        return term;
+    }
+
+    // Enumerate the smaller domains and divide exactly for the largest
+    // one, just as in Matcher.m_linear. This also handles repeated names.
+    fn linearSum(self: Solver, ps: []const *const Pattern, bs: []const Bounds, target: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!bool {
+        const heap = self.ctx.heap();
+        const terms = try heap.gpa.alloc(Term, ps.len);
+        defer heap.gpa.free(terms);
+        var len: usize = 0;
+        var remainder = heap.retain(target);
+        defer heap.release(remainder);
+        for (ps, bs) |p, b| {
+            if (b.known) {
+                const reduced = try value.integer.calculate(heap, .sub, remainder, b.lo);
+                heap.release(remainder);
+                remainder = reduced;
+                continue;
+            }
+            const term = try self.linearTerm(p, env) orelse return false;
+            for (terms[0..len]) |*existing| {
+                if (!std.mem.eql(u8, term.name, existing.name)) continue;
+                existing.coefficient = std.math.add(u62, existing.coefficient, term.coefficient) catch return false;
+                existing.top = @min(term.top, existing.top);
+                break;
+            } else {
+                terms[len] = term;
+                len += 1;
+            }
+        }
+        for (terms[0..len]) |term| {
+            if (term.coefficient > 1) break;
+        } else return false;
+        if (value.compare(heap, remainder, .small(0)) == .lt) return true;
+        std.mem.reverse(Term, terms[0..len]);
+        std.mem.sort(Term, terms[0..len], {}, Term.smaller);
+        try self.linearPieces(terms[0..len], remainder, next, env, pending);
+        return true;
+    }
+
+    fn linearPieces(self: Solver, terms: []const Term, remainder: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
+        const term = terms[0];
+        const coefficient = try c.integer(heap, term.coefficient);
+        defer heap.release(coefficient);
+        const bound = try c.integer(heap, term.top);
+        defer heap.release(bound);
+        const quotient, const residue = try divide(heap, remainder, coefficient);
+        defer heap.releaseAll(&.{ quotient, residue });
+        if (terms.len == 1) {
+            if (!value.equal(heap, residue, .small(0)) or value.compare(heap, quotient, bound) == .gt) return;
+            const extended = try c.bind(heap, env, term.name, quotient);
+            defer c.release(heap, extended);
+            return self.solve(next, extended, pending);
+        }
+        var choices = try self.numbers(.small(0), min(heap, quotient, bound));
+        defer choices.deinit(heap);
+        while (try choices.next(heap)) |v| {
+            defer heap.release(v);
+            const contribution = try value.integer.calculate(heap, .mul, coefficient, v);
+            defer heap.release(contribution);
+            const rest = try value.integer.calculate(heap, .sub, remainder, contribution);
+            defer heap.release(rest);
+            const extended = try c.bind(heap, env, term.name, v);
+            defer c.release(heap, extended);
+            try self.linearPieces(terms[1..], rest, next, extended, pending);
+        }
+    }
+
+    fn min(heap: *value.Heap, a: Value, b: Value) Value {
+        return if (value.compare(heap, a, b) == .gt) b else a;
+    }
+
+    fn max(heap: *value.Heap, a: Value, b: Value) Value {
+        return if (value.compare(heap, a, b) == .lt) b else a;
+    }
+
+    fn within(heap: *value.Heap, n: Value, b: Bounds) bool {
+        return value.compare(heap, n, b.lo) != .lt and value.compare(heap, n, b.hi) != .gt;
+    }
+
+    fn divide(heap: *value.Heap, n: Value, d: Value) SolveError![2]Value {
+        return value.integer.divide(heap, .euclidean, n, d) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => unreachable,
+        };
+    }
+
+    fn extreme(self: Solver, op: syntax.Operator, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, target: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
+        var reached = false;
+        for (bs, vs) |b, *v| {
+            if (!b.known) continue;
+            const order = value.compare(heap, b.lo, target);
+            if (order == (if (op == .max) std.math.Order.gt else .lt)) return;
+            reached = reached or order == .eq;
+            v.* = b.lo;
+        }
+        if (reached) return self.extremePieces(op, ps, bs, vs, 0, target, null, target, next, env, pending);
+
+        // Partition answers by which free operand first attains the target.
+        // This avoids searching a huge interval just to reach an endpoint.
+        const eligible = try heap.gpa.alloc(usize, ps.len);
+        defer heap.gpa.free(eligible);
+        var count: usize = 0;
+        for (bs, 0..) |b, i| {
+            if (b.known or !within(heap, target, b)) continue;
+            eligible[count] = i;
+            count += 1;
+        }
+        const strict = try value.integer.calculate(heap, if (op == .max) .sub else .add, target, .small(1));
+        defer heap.release(strict);
+        const choices = try self.span(0, @as(i128, @intCast(count)) - 1);
+        var index = choices.lo;
+        while (index <= choices.hi) : (index += 1) {
+            try self.extremePieces(op, ps, bs, vs, 0, target, eligible[@intCast(index)], strict, next, env, pending);
+        }
+    }
+
+    fn extremePieces(self: Solver, op: syntax.Operator, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, target: Value, anchor: ?usize, strict: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        if (i == ps.len) return self.parts(ps, vs, next, env, pending);
+        const b = bs[i];
+        if (b.known or anchor == i) {
+            if (!b.known) vs[i] = target;
+            return self.extremePieces(op, ps, bs, vs, i + 1, target, anchor, strict, next, env, pending);
+        }
+        const heap = self.ctx.heap();
+        const fence = if (anchor != null and i < anchor.?) strict else target;
+        const lo = if (op == .max) b.lo else max(heap, b.lo, fence);
+        const hi = if (op == .min) b.hi else min(heap, b.hi, fence);
+        var choices = try self.numbers(lo, hi);
+        defer choices.deinit(heap);
+        while (try choices.next(heap)) |v| {
             defer heap.release(v);
             vs[i] = v;
-            try self.extremePieces(op, ps, bs, vs, i + 1, target, reached or n == target, next, env, pending);
+            try self.extremePieces(op, ps, bs, vs, i + 1, target, anchor, strict, next, env, pending);
         }
     }
 
-    fn productPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, remaining: i128, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn product(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, target: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
+        var fixed: Value = .small(1);
+        defer heap.release(fixed);
+        var free: usize = 0;
+        for (bs, vs) |b, *v| {
+            if (!b.known) {
+                free += 1;
+                continue;
+            }
+            v.* = b.lo;
+            const factor = try value.integer.calculate(heap, .mul, fixed, b.lo);
+            heap.release(fixed);
+            fixed = factor;
+        }
+        if (value.equal(heap, fixed, .small(0))) {
+            if (value.equal(heap, target, .small(0))) try self.zeroPieces(ps, bs, vs, 0, true, next, env, pending);
+            return;
+        }
+        const quotient, const residue = try divide(heap, target, fixed);
+        defer heap.releaseAll(&.{ quotient, residue });
+        if (!value.equal(heap, residue, .small(0))) return;
+        return self.productPieces(ps, bs, vs, 0, free, quotient, next, env, pending);
+    }
+
+    fn productPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, free: usize, remaining: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
+        const heap = self.ctx.heap();
         if (i == ps.len) {
-            if (remaining == 1 or remaining == 0) try self.parts(ps, vs, next, env, pending);
+            if (value.equal(heap, remaining, .small(1))) try self.parts(ps, vs, next, env, pending);
             return;
         }
         const b = bs[i];
-        if (remaining == 0) return self.zeroPieces(ps, bs, vs, i, false, next, env, pending);
-        if (i + 1 == ps.len or b.lo == b.hi) {
-            const factor = if (b.lo == b.hi) b.lo else remaining;
-            return self.testFactor(ps, bs, vs, i, factor, remaining, next, env, pending);
+        if (b.known) return self.productPieces(ps, bs, vs, i + 1, free, remaining, next, env, pending);
+        if (value.equal(heap, remaining, .small(0))) return self.zeroPieces(ps, bs, vs, i, false, next, env, pending);
+        if (free == 1) {
+            if (!within(heap, remaining, b)) return;
+            vs[i] = remaining;
+            return self.productPieces(ps, bs, vs, i + 1, 0, .small(1), next, env, pending);
         }
-        const magnitude = @abs(remaining);
-        var divisor: u128 = 1;
-        while (divisor <= magnitude / divisor) : (divisor += 1) {
-            if (magnitude % divisor != 0) continue;
-            const partner = magnitude / divisor;
-            const d: i128 = @intCast(divisor);
-            const other: i128 = @intCast(partner);
-            try self.testFactor(ps, bs, vs, i, d, remaining, next, env, pending);
-            try self.testFactor(ps, bs, vs, i, -d, remaining, next, env, pending);
-            if (d != other) {
-                try self.testFactor(ps, bs, vs, i, other, remaining, next, env, pending);
-                try self.testFactor(ps, bs, vs, i, -other, remaining, next, env, pending);
+        if (value.compare(heap, remaining, .small(0)) == .lt) return;
+        var n = try std.math.big.int.Managed.init(heap.gpa);
+        defer n.deinit();
+        var buffer: value.integer.Buffer = undefined;
+        try n.copy(heap.intView(remaining, &buffer));
+        n.sqrt(&n) catch |err| switch (err) {
+            error.SqrtOfNegativeNumber => unreachable,
+            error.OutOfMemory => return error.OutOfMemory,
+        };
+        const root = try heap.intConst(n.toConst());
+        defer heap.release(root);
+        var choices = try self.numbers(.small(1), root);
+        defer choices.deinit(heap);
+        while (try choices.next(heap)) |divisor| {
+            defer heap.release(divisor);
+            const partner, const residue = try divide(heap, remaining, divisor);
+            defer heap.releaseAll(&.{ partner, residue });
+            if (!value.equal(heap, residue, .small(0))) continue;
+            const alternatives = try self.span(0, if (value.equal(heap, divisor, partner)) 0 else 1);
+            var slot = alternatives.lo;
+            while (slot <= alternatives.hi) : (slot += 1) {
+                const factor = if (slot == 0) divisor else partner;
+                if (!within(heap, factor, b)) continue;
+                vs[i] = factor;
+                try self.productPieces(ps, bs, vs, i + 1, free - 1, if (slot == 0) partner else divisor, next, env, pending);
             }
         }
     }
 
-    fn zeroPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, reached: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
+    fn zeroPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, reached: bool, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         if (i == ps.len) {
             if (reached) try self.parts(ps, vs, next, env, pending);
             return;
         }
-        const b = bs[i];
-        const lo = if (!reached and i + 1 == ps.len) @max(b.lo, 0) else b.lo;
-        const hi = if (!reached and i + 1 == ps.len) @min(b.hi, 0) else b.hi;
-        if (hi -| lo > 100000) return self.ctx.fail("unsupported: large arithmetic search", .{});
         const heap = self.ctx.heap();
-        var n = lo;
-        while (n <= hi) : (n += 1) {
-            const v = try c.integer(heap, n);
+        const b = bs[i];
+        if (b.known) return self.zeroPieces(ps, bs, vs, i + 1, reached, next, env, pending);
+        var last_free = true;
+        for (bs[i + 1 ..]) |later| last_free = last_free and later.known;
+        const lo = max(heap, b.lo, .small(0));
+        const hi = if (!reached and last_free) min(heap, b.hi, .small(0)) else b.hi;
+        var choices = try self.numbers(lo, hi);
+        defer choices.deinit(heap);
+        while (try choices.next(heap)) |v| {
             defer heap.release(v);
             vs[i] = v;
-            try self.zeroPieces(ps, bs, vs, i + 1, reached or n == 0, next, env, pending);
+            try self.zeroPieces(ps, bs, vs, i + 1, reached or value.equal(heap, v, .small(0)), next, env, pending);
         }
     }
 
-    fn testFactor(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, n: i128, remaining: i128, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
-        if (n == 0 or n < bs[i].lo or n > bs[i].hi or @rem(remaining, n) != 0) return;
+    fn sumPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, rest: Value, next: ?*const Equation, env: Env, pending: ?*const Equation) SolveError!void {
         const heap = self.ctx.heap();
-        const v = try c.integer(heap, n);
-        defer heap.release(v);
-        vs[i] = v;
-        try self.productPieces(ps, bs, vs, i + 1, @divTrunc(remaining, n), next, env, pending);
-    }
-
-    fn fixedNumbers(self: Solver, op: syntax.Operator, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, target: i128, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
-        const heap = self.ctx.heap();
-        var len: usize = 0;
-        defer heap.releaseAll(vs[0..len]);
-        for (bs, vs) |b, *v| {
-            v.* = try c.integer(heap, b.lo);
-            len += 1;
-        }
-        const combined = try build.combine(self.ctx, op, vs, null, .f64) orelse return;
-        defer heap.release(combined);
-        if (c.asInt(heap, combined) == target) try self.parts(ps, vs, next, env, pending);
-    }
-
-    fn sumPieces(self: Solver, ps: []const *const Pattern, bs: []const Bounds, vs: []Value, i: usize, rest: i128, next: ?*const Equation, env: Env, pending: ?*const Equation) c.Error!void {
         if (i == ps.len) {
-            if (rest == 0) try self.parts(ps, vs, next, env, pending);
+            if (value.equal(heap, rest, .small(0))) try self.parts(ps, vs, next, env, pending);
             return;
         }
-        var rest_lo: i128 = 0;
-        var rest_hi: i128 = 0;
+        var rest_lo = heap.retain(rest);
+        defer heap.release(rest_lo);
+        var rest_hi = heap.retain(rest);
+        defer heap.release(rest_hi);
         for (bs[i + 1 ..]) |b| {
-            rest_lo +|= b.lo;
-            rest_hi +|= b.hi;
+            const lower = try value.integer.calculate(heap, .sub, rest_lo, b.hi);
+            heap.release(rest_lo);
+            rest_lo = lower;
+            const upper = try value.integer.calculate(heap, .sub, rest_hi, b.lo);
+            heap.release(rest_hi);
+            rest_hi = upper;
         }
-        const lo = @max(bs[i].lo, rest -| rest_hi);
-        const hi = @min(bs[i].hi, rest -| rest_lo);
-        if (hi -| lo > 100000) return self.ctx.fail("unsupported: large arithmetic search", .{});
-        const heap = self.ctx.heap();
-        var n = lo;
-        while (n <= hi) : (n += 1) {
-            const v = try c.integer(heap, n);
+        var choices = try self.numbers(max(heap, bs[i].lo, rest_lo), min(heap, bs[i].hi, rest_hi));
+        defer choices.deinit(heap);
+        while (try choices.next(heap)) |v| {
             defer heap.release(v);
             vs[i] = v;
-            try self.sumPieces(ps, bs, vs, i + 1, rest - n, next, env, pending);
+            const remainder = try value.integer.calculate(heap, .sub, rest, v);
+            defer heap.release(remainder);
+            try self.sumPieces(ps, bs, vs, i + 1, remainder, next, env, pending);
         }
     }
 };
+
+fn rxEmpty(heap: *value.Heap, rx: value.Rx) bool {
+    return switch (rx.data().node) {
+        .none => true,
+        .eps => false,
+        .atom => |set| c.isListed(set) and heap.arrayItems(set).len == 0,
+        .cat => |r| rxEmpty(heap, r[0]) or rxEmpty(heap, r[1]),
+        .alt => |r| rxEmpty(heap, r[0]) and rxEmpty(heap, r[1]),
+        .rep => |r| !value.equal(heap, r.lo, .small(0)) and rxEmpty(heap, r.rx),
+        .in => |r| rxEmpty(heap, r.rx),
+    };
+}
+
+pub fn setMember(ctx: *c.Context, set: Value, object: Value) c.Error!bool {
+    const solver: Solver = .{ .ctx = ctx };
+    return solver.member(set, object) catch |err| switch (err) {
+        error.SearchBudget => unreachable,
+        else => |e| e,
+    };
+}
 
 pub fn matchPicked(ctx: *c.Context, item: *const Pattern, rest: *const Pattern, element: Value, set: Value, env: Env) c.Error!Matches {
     var matches: Matches = .{};
     errdefer matches.deinit(ctx.heap());
     const solver: Solver = .{ .ctx = ctx, .matches = &matches };
-    try solver.pickOne(item, rest, element, set, true, null, env, null);
+    solver.pickOne(item, rest, element, set, true, null, env, null) catch |err| switch (err) {
+        error.SearchBudget => unreachable,
+        else => |e| return e,
+    };
     return matches;
 }
 
@@ -1007,7 +1576,7 @@ pub fn remove(ctx: *c.Context, set: Value, item: Value) c.Error!Value {
             return heap.language(l.kind, value.sets.retainRx(heap, l.rx), remaining.items, if (l.name) |n| heap.symName(n) else null) catch |err| return setError(err);
         },
         .named => return ctx.fail("unsupported: taking a member out of {s}, which is described, not listed", .{heap.namedName(set)}),
-        else => return ctx.fail("unsupported: removing a member from this set", .{}),
+        else => return heap.retain(set),
     }
 }
 
@@ -1022,6 +1591,9 @@ pub fn matchParts(ctx: *c.Context, ps: []const *const Pattern, objects: []const 
     var matches: Matches = .{};
     errdefer matches.deinit(ctx.heap());
     const solver: Solver = .{ .ctx = ctx, .matches = &matches };
-    try solver.parts(ps, objects, null, env, null);
+    solver.parts(ps, objects, null, env, null) catch |err| switch (err) {
+        error.SearchBudget => unreachable,
+        else => |e| return e,
+    };
     return matches;
 }
