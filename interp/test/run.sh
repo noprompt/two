@@ -150,7 +150,7 @@ check die            'die: the config file is missing'        --main lang.die
 # which of its three messages it dies with depends on the seed (§6)
 got=$($TWOP --timeout 20 --main lang.die-value 2>&1)
 case "$got" in 'die: ["cannot split" [] [1 2]]'|'die: ["cannot split" [1] [2]]'|'die: ["cannot split" [1 2] []]') pass=$((pass+1));; *) fail=$((fail+1)); echo "FAIL die-value: $got";; esac
-check die-unbuilt    'die: (the message ?/x could not be built)' --main lang.die-unbuilt
+check die-unbuilt    "die: (the message ?'x could not be built)" --main lang.die-unbuilt
 check die-unreached  '3'                                      --main lang.die-later
 check rep            '{"abcc" "abccc"}'                       --main lang.rep
 check rep-exact      '[1 2 3]'                                --main lang.rep-exact
@@ -192,7 +192,7 @@ errs=$(for s in 0 1 2 3 4 5 6 7 8 9; do $TWOP --main lang.die-arm --seed $s >/de
 if [ "$errs" == "1" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL die-arm exit status by seed: $errs"; fi
 got=$($TWO --check test/lang.two 2>&1)
 if echo "$got" | grep -q "lang.list-all: this lists the members of an infinite" \
-  && echo "$got" | grep -q "lang.die-unbuilt: ?/x is not bound here, so this die cannot build its message"; then
+  && echo "$got" | grep -q "lang.die-unbuilt: ?'x is not bound here, so this die cannot build its message"; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lang --check: $got"; fi
 got=$($TWO --check test/effects.two 2>&1)
 if echo "$got" | grep -q "effects.!ambiguous: this set can match in several ways inside an effect word"; then
@@ -363,7 +363,7 @@ if [ "$(echo "$got" | wc -l)" -eq 2 ] && echo "$got" | grep -q '"code": -32700' 
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL mcp errors: $got"; fi
 n=$($TWOP --timeout 20 --main trace!main | sort -u | wc -l)
 if [ "$n" -eq 6 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL trace: $n permutations"; fi
-effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or all ( … ): get "ab"  set ?/a . ?/b' '' --main effects!ambiguous
+effect ambiguous  $'runtime error: this step has several answers inside an effect word; choose with one ( … ) or all ( … ): get "ab"  set ?\'a . ?\'b' '' --main effects!ambiguous
 effect failed     $'error: effects.!fails failed; the last step that failed was:\n    set [std/io:ok]' '' --main effects!fails
 effect any-arm    $'b' '' --main effects!case
 got=$(timeout 20 $TWO test/pure-calls-effect.two --main pure-calls-effect.x 2>&1)
@@ -410,6 +410,23 @@ mod_check() {   # mod_check NAME EXPECTED ARGS...
 mod_check entry       '5'       $M/root.two --main .main
 mod_check cycle       '101'     --root $M --main a.from-root
 mod_check on-demand   'b/c:done' --root $M --main b/c.tag
+mod_check qualified-kinds '[7 3]' "$M/kinds.two" --main .main
+
+# Legacy variable separators are diagnosed by the lexer.
+legacy=$(mktemp)
+for kind in '?' '@k' 'mod/a@!k'; do
+  printf '.x { get %s/x }\n' "$kind" > "$legacy"
+  status=0
+  got=$("$TWO" --fmt "$legacy" 2>&1) || status=$?
+  if [[ $status -ne 0 && $got == "line 1: write ${kind}'x, not $kind/x" ]]; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1))
+    echo "FAIL legacy variable $kind: $got (status $status)"
+  fi
+done
+rm -f "$legacy"
+
 mod_check missing-req 'error: module missing-req uses a without requiring it: add req a' $M/missing-req.two --main .x
 mod_check no-file     "error: no module nowhere: $M/nowhere.two does not exist" $M/no-file.two --main .x
 mod_check wrapper     "$M/wrapper.two:1: a file is a module, so its declarations go at the top level: remove the wrapper wrapper { … }" $M/wrapper.two --main .x
@@ -428,7 +445,7 @@ if [ "$n" -eq 2000 ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL s
 
 # declared sets
 got=$($TWO test/set-var.two --main .x 2>&1)
-if [ "$got" == "error: the set set-var^bad has the variable ?/x; a set's pattern has none" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set with a variable: $got"; fi
+if [ "$got" == "error: the set set-var^bad has the variable ?'x; a set's pattern has none" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set with a variable: $got"; fi
 got=$($TWO test/set-old.two --main .x 2>&1)
 if [ "$got" == "error: the set set-old^coin is declared as in({1 5 10 25}); a declaration gives the set itself, without in( )" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL set declared with in: $got"; fi
 got=$($TWO test/set-not-set.two --main .x 2>&1)
@@ -715,7 +732,7 @@ rm -rf "$cdir"
 got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" 2>&1)
 want="['definitionProvider', 'documentFormattingProvider', 'documentSymbolProvider', 'hoverProvider', 'textDocumentSync']
 warnings: 5 clean: []
-hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?/a . []) ?/b^u32)} \`\`\`
+hover: \`lists.length\`: every \`(in out)\` it can have \`\`\`two {((?'a . []) ?'b^u32)} \`\`\`
 definition: 10
 symbols: ['.reverse', '.length', '.at-least-2']
 syntax error: [(3, 1, 'unexpected end of input')]
@@ -804,17 +821,17 @@ check_effect() {   # check_effect WORD EXPECTED
   local got; got=$(effect_of "$1")
   if [ "$got" == "$2" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect $1"; echo "  want: $2"; echo "  got:  $got"; fi
 }
-check_effect lists.member  '{([?/a (?/b . [])] ?/a)}'
-check_effect json.decode  '{((?/a . "") [json:error ?/b ?/c]) ((?/a . "") [json:ok ?/b])}'
-check_effect json.digits  '{(?/a^i7 char(?/a + 48)) (min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}'
-check_effect patterns.set-set  '{(?/a in(^([] . many([in({1 2})]))))}'
-check_effect json.negate  '{([json:error ?/a ?/b] [json:error ?/a ?/b]) ([json:ok ?/a ?/b] [json:ok ?/c^i64 ?/b])}'
-check_effect mcp.reply    '{((?/a . "") (?/b . "\n"))}'
-check_effect db.staff     '{(?/a ["ada" db:math]) (?/a ["grace" db:navy])}'
-check_effect json.decoded-value '{((?/a . "") in(json^value))}'
+check_effect lists.member  $'{([?\'a (?\'b . [])] ?\'a)}'
+check_effect json.decode  $'{((?\'a . "") [json:error ?\'b ?\'c]) ((?\'a . "") [json:ok ?\'b])}'
+check_effect json.digits  $'{(?\'a^i7 char(?\'a + 48)) (min(?\'a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}'
+check_effect patterns.set-set  $'{(?\'a in(^([] . many([in({1 2})]))))}'
+check_effect json.negate  $'{([json:error ?\'a ?\'b] [json:error ?\'a ?\'b]) ([json:ok ?\'a ?\'b] [json:ok ?\'c^i64 ?\'b])}'
+check_effect mcp.reply    $'{((?\'a . "") (?\'b . "\\n"))}'
+check_effect db.staff     $'{(?\'a ["ada" db:math]) (?\'a ["grace" db:navy])}'
+check_effect json.decoded-value $'{((?\'a . "") in(json^value))}'
 effects_t=$(timeout 60 $TWO --root test test/vectors.two --effects 2>&1)
 got=$(echo "$effects_t" | awk '$0 == "vectors.parts" {on=1; next} /^[^ ]/ {on=0} on' | sed 's/^ *//')
-if [ "$got" == "{(<?/a ?/b ?/c> [?/a ?/b ?/c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
+if [ "$got" == "{(<?'a ?'b ?'c> [?'a ?'b ?'c])}" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL effect vectors.parts: $got"; fi
 if echo "$effects" | grep -q "did not settle"; then fail=$((fail+1)); echo "FAIL effects did not settle"; else pass=$((pass+1)); fi
 
 # Dynamic loading belongs to Zig. Keep the shared check count the same.

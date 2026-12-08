@@ -4,26 +4,26 @@
 .tail
 {  set []
    get 0
-|  set [?/head] . ?/tail
-   get ?/tail
+|  set [?'head] . ?'tail
+   get ?'tail
    exe .tail }
 
 .depth
 {  set []
    get 0
-|  set [?/head] . ?/tail
-   get ?/tail
+|  set [?'head] . ?'tail
+   get ?'tail
    exe .depth
-   set ?/depth
-   get ?/depth + 1 }
+   set ?'depth
+   get ?'depth + 1 }
 
 .arithmetic
-{  set [0 ?/sum]
-   get ?/sum
-|  set [(?/n + 1) ?/sum]
-   get [?/n (?/sum + 3 * ?/n + 1)]
+{  set [0 ?'sum]
+   get ?'sum
+|  set [(?'n + 1) ?'sum]
+   get [?'n (?'sum + 3 * ?'n + 1)]
    exe .arithmetic }
 
 .wide
-{  set ?/a + ?/b
-   get [?/a ?/b] }
+{  set ?'a + ?'b
+   get [?'a ?'b] }

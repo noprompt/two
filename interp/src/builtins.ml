@@ -859,7 +859,7 @@ let time_words =
   ]
 
 (* The std/bytes module: pure words on bytes. Splitting, joining and
-   decoding are patterns (x"…" . ?/rest, u32le(?/n), utf8(?/text)); these
+   decoding are patterns (x"…" . ?'rest, u32le(?'n), utf8(?'text)); these
    are the rest. Its set ^byte, every one-byte value, is built into Obj. *)
 let bytes_words =
   let word name f = { path = [ "std"; "bytes" ]; name; run = (fun o -> match f o with Some v -> [ v ] | None -> []) } in

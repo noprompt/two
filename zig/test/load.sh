@@ -57,6 +57,7 @@ from_suite() {
 cd "$root/interp"
 M=test/modules
 from_suite loaded entry "$M/root.two" --main .main
+from_suite loaded qualified-kinds "$M/kinds.two" --main .main
 from_suite loaded cycle --root "$M" --main a.from-root
 from_suite loaded on-demand --root "$M" --main b/c.tag
 from_suite rejected missing-req "$M/missing-req.two" --main .x
@@ -117,8 +118,9 @@ fixture 'kind rule effect' $'req std/io\n@k { new { exe std/io!print } }\n.x { g
 fixture 'qualified symbol without req' '.x { get other:s }' --main .x
 fixture 'qualified set diagnostic' $'req std/unicode\n.x { get std/unicode^absent }' --main .x
 fixture 'qualified effect diagnostic' $'req std/io\n!x { exe std/io!absent }' --main '!x'
-fixture 'qualified kind syntax' '.x { get mod/a@k/v }' --main .x
-fixture 'custom variable in a language' '.x { get ^(@mut/x) }' --main .x
+fixture 'qualified kind without req' ".x { get mod/a@k'v }" --main .x
+fixture 'custom variable in a language' ".x { get ^(@mut'x) }" --main .x
+fixture 'custom variable in a declared set' $'@k {}\n^s @k\'x\n.x { get [] }' --main .x
 fixture 'resolved set diagnostic' $'^s in({:yes})\n.x { get 1 }' --main .x
 fixture 'input uses an unknown module' '.x { get 1 }' --main .x --input 'absent:s'
 fixture 'rightmost control error' '.x { exe .left exe .right }' --main .x

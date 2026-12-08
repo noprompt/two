@@ -81,26 +81,26 @@ req std/text
 
 /// "k=v, k=v" → a map of trimmed keys to integer values
 .config
-{  set ?/text
-   get [?/text ","]
+{  set ?'text
+   get [?'text ","]
    exe std/text.split
    exe .pairs }
 
 .pairs
 {  set []
    get {}
-|  set [?/item] . ?/rest
-   get [?/item "="]
+|  set [?'item] . ?'rest
+   get [?'item "="]
    exe std/text.split
-   set [?/k ?/v]
-   get ?/k
+   set [?'k ?'v]
+   get ?'k
    exe std/text.trim
-   set ?/key
-   get ?/v
+   set ?'key
+   get ?'v
    exe std/text.trim
    exe std/int.parse
-   set ?/n
-   get ?/rest
+   set ?'n
+   get ?'rest
    exe .pairs
-   set ?/more
-   get {(?/key ?/n)} \. ?/more }
+   set ?'more
+   get {(?'key ?'n)} \. ?'more }

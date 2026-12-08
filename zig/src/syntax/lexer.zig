@@ -113,6 +113,32 @@ const Lexer = struct {
         return text;
     }
 
+    fn variable(self: *Lexer, kind: []const u8) tree.Error![]const u8 {
+        const sep = self.peek(0);
+        self.pos += 1;
+        const text = self.read(isIdent);
+        if (sep == '/') return self.fail("write {s}'{s}, not {s}/{s}", .{ kind, text, kind, text });
+        if (text.len == 0) return self.fail("expected a name after {s}'", .{kind});
+        return text;
+    }
+
+    fn custom(self: *Lexer, path: []const u8) tree.Error!Kind {
+        const start = self.pos - path.len;
+        self.pos += 1;
+        const kind_start = self.pos;
+        if (self.peek(0) == '!') self.pos += 1;
+        _ = try self.name("@");
+        const kind = self.source[kind_start..self.pos];
+        const spelling = self.source[start..self.pos];
+        return switch (self.peek(0)) {
+            '\'', '/' => .{ .cvar = .{
+                .kind = .{ .path = path, .name = kind },
+                .variable = try self.variable(spelling),
+            } },
+            else => if (path.len == 0) .{ .kind = kind } else self.fail("expected an apostrophe after {s}", .{spelling}),
+        };
+    }
+
     fn number(self: *Lexer, negative: bool) tree.Error!Kind {
         const start = self.pos;
         if (negative) self.pos += 1;
@@ -147,6 +173,8 @@ const Lexer = struct {
     fn run(self: *Lexer) tree.Error!Kind {
         const text = self.read(isRun);
         if (text[0] == '/') return self.fail("paths start at the project root, so there is no leading /: {s}", .{text});
+        if (self.peek(0) == '@' and std.mem.indexOfAny(u8, text, ":^!.") == null)
+            return self.custom(text);
         for (":^!.", 0..) |sep, priority| {
             const at = if (sep == ':') std.mem.indexOfScalar(u8, text, sep) else std.mem.lastIndexOfScalar(u8, text, sep);
             if (at) |i| {
@@ -292,21 +320,11 @@ const Lexer = struct {
                     return .{ .float = "-inf" };
                 }
             },
-            '?' => if (following == '/') {
-                self.pos += 2;
-                return .{ .qvar = try self.name("?/") };
-            },
-            '@' => {
+            '?' => if (following == '\'' or following == '/') {
                 self.pos += 1;
-                const start = self.pos;
-                if (self.peek(0) == '!') self.pos += 1;
-                _ = try self.name("@");
-                const kind = self.source[start..self.pos];
-                if (self.peek(0) != '/') return .{ .kind = kind };
-                self.pos += 1;
-                const after = self.source[start - 1 .. self.pos];
-                return .{ .cvar = .{ .kind = .{ .name = kind }, .variable = try self.name(after) } };
+                return .{ .qvar = try self.variable("?") };
             },
+            '@' => return self.custom(""),
             '^' => {
                 if (following == '(') {
                     self.pos += 2;

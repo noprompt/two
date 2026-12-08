@@ -13,21 +13,21 @@ req std/io
 !main
 {  get [32 24]
    exe gfx/window!open
-   (  set [gfx/window:error ?/why] die ?/why
-   ;  set ?/win
-      get [?/win 34 105 185]
+   (  set [gfx/window:error ?'why] die ?'why
+   ;  set ?'win
+      get [?'win 34 105 185]
       exe gfx/window!clear
       set gfx/window:ok
-      get ?/win
+      get ?'win
       exe gfx/window!present
       set gfx/window:ok
-      get ?/win
+      get ?'win
       exe gfx/window!poll
       set gfx/window:open
-      get ?/win
+      get ?'win
       exe gfx/window!close
       set gfx/window:ok
-      get ?/win
+      get ?'win
       exe gfx/window!close
       set gfx/window:ok
       get "window smoke passed"

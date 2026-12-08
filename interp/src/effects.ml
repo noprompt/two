@@ -2,7 +2,7 @@
 
    The effect of a word is a set of entries <In Out>: In describes inputs
    the word can accept and Out what it gives back for them. Both sides are
-   patterns that share variables, so `<[?/a ?/b] [?/b ?/a]>` says the word
+   patterns that share variables, so `<[?'a ?'b] [?'b ?'a]>` says the word
    swaps a pair. Nothing is declared; effects are traced from the code:
    objects come only from constants, from parts of the input bound by `set`,
    and from native words, so following `get` and `set` is enough.
@@ -447,7 +447,6 @@ let tkind h t =
   | _ -> None
 
 let var_name x = "?" ^ x
-let custom_name k x = "@" ^ kind_key k ^ "/" ^ x
 
 (* get: the terms a pattern can build. *)
 let rec build p st : (term * st) list =
@@ -1133,7 +1132,7 @@ let to_pats h ts =
       match s with
       | { str = true; list = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; flt = false; byt = false; chars = Some (l, u); _ }
         when Z.leq u (Z.of_int 255) || Z.leq (Z.sub u l) (Z.of_int 15) ->
-          (* only a narrow alphabet says more than ?/a . "" *)
+          (* only a narrow alphabet says more than ?'a . "" *)
           Option.map (fun p -> PIn p) (elem_set s)
       | { list = true; str = false; set = false; entry = false; num = None; sym = NoSym; handle = false; vec = false; flt = false; byt = false; elem = Some _; _ } ->
           Option.map (fun p -> PIn p) (elem_set s)

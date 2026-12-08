@@ -6,83 +6,83 @@ req std/time
 /// works in a fresh temporary directory, printing each answer
 !tour
 {  exe std/fs!temp-dir
-   set [std/fs:ok ?/dir]
-   get [?/dir "sub" "deep"]
+   set [std/fs:ok ?'dir]
+   get [?'dir "sub" "deep"]
    exe std/path.join
-   set ?/deep
-   get ?/deep
+   set ?'deep
+   get ?'deep
    exe std/fs!mkdir
    exe std/io!print
-   get [?/deep "a.txt"]
+   get [?'deep "a.txt"]
    exe std/path.join
-   set ?/a
-   get [?/a "héllo\n"]
+   set ?'a
+   get [?'a "héllo\n"]
    exe std/fs!write-file
    exe std/io!print
-   get [?/a "more\n"]
+   get [?'a "more\n"]
    exe std/fs!append-file
    exe std/io!print
-   get ?/a
+   get ?'a
    exe std/fs!read-file
    exe std/io!print
-   get ?/a
+   get ?'a
    exe std/fs!info
-   set [std/fs:ok [?/kind ?/size ?/modified]]
-   get [?/kind ?/size]
+   set [std/fs:ok [?'kind ?'size ?'modified]]
+   get [?'kind ?'size]
    exe std/io!print
-   get [?/deep "b.txt"]
+   get [?'deep "b.txt"]
    exe std/path.join
-   set ?/b
-   get [?/a ?/b]
+   set ?'b
+   get [?'a ?'b]
    exe std/fs!rename
    exe std/io!print
-   get ?/deep
+   get ?'deep
    exe std/fs!list
    exe std/io!print
-   get ?/a
+   get ?'a
    exe std/fs!info
    exe std/io!print
-   get ?/a
+   get ?'a
    exe std/fs!read-file
-   set [std/fs:error ?/why]
+   set [std/fs:error ?'why]
    get :missing-file-is-an-error
    exe std/io!print
-   get ?/deep
+   get ?'deep
    exe std/fs!remove
-   set [std/fs:error ?/why2]
+   set [std/fs:error ?'why2]
    get :non-empty-directory-is-an-error
    exe std/io!print
-   get ?/b
+   get ?'b
    exe std/fs!remove
    exe std/io!print
-   get ?/deep
+   get ?'deep
    exe std/fs!remove
    exe std/io!print
-   get ?/deep
+   get ?'deep
    exe std/path.dir
    exe std/fs!remove
-   get ?/dir
+   get ?'dir
    exe std/fs!remove
    exe std/io!print
-   get ?/dir
+   get ?'dir
    exe std/fs!info
    exe std/io!print }
 
 .path-parts
-{  set ?/p
-   get ?/p
+{  set ?'p
+   get ?'p
    exe std/path.dir
-   set ?/d
-   get ?/p
+   set ?'d
+   get ?'p
    exe std/path.base
-   set ?/b
-   get ?/p
+   set ?'b
+   get ?'p
    exe std/path.ext
-   set ?/e
-   get ?/p
+   set ?'e
+   get ?'p
    exe std/path.stem
-   set ?/s
-   get [?/d ?/b ?/e ?/s] }
+   set ?'s
+   get [?'d ?'b ?'e ?'s] }
 
 .date
 { exe std/time.date }
@@ -98,16 +98,16 @@ req std/time
 
 !clock
 {  exe std/time!now
-   set ?/before
+   set ?'before
    get 30
    exe std/time!sleep
    exe std/time!now
-   set ?/after
-   get ?/after
-   set ?/before + ?/waited
-   get max(?/waited 25)
-   set ?/waited
-   get max(?/waited 5000)
+   set ?'after
+   get ?'after
+   set ?'before + ?'waited
+   get max(?'waited 25)
+   set ?'waited
+   get max(?'waited 5000)
    set 5000
    get :slept
    exe std/io!print }

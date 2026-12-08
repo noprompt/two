@@ -49,8 +49,8 @@ provisional; where it is undecided, the abstract syntax is used. Items marked
    if adopted; §3.3).
 8. **Relevance is downstream.** The language does not decide which answers
    are useful. Every way a match succeeds is an answer, even when two of
-   them look alike: `"aaa"` against `many(in({"a" "aa"}) ?/n ?/n)` gives
-   `?/n = 2` twice, once for each way of reading it, because both are part
+   them look alike: `"aaa"` against `many(in({"a" "aa"}) ?'n ?'n)` gives
+   `?'n = 2` twice, once for each way of reading it, because both are part
    of the space. Choosing among answers, or limiting how much of the space
    is explored, is the job of the tools built for it (`one`, `any`, the
    seed, `--first`), not of the matching rules.
@@ -90,7 +90,7 @@ w ∈ Obj  ::=  a
   `[97 98]`. `.` on strings is concatenation, with the same splits as
   lists. `char(p)` is a one-character string whose code point is the
   number `p`, which connects strings to numbers:
-  `set char(?/c) . ?/rest` takes the first character's code point, and
+  `set char(?'c) . ?'rest` takes the first character's code point, and
   `get char(65)` builds `"A"`. Reading and writing (`std/io!read`, `std/io!write`)
   use UTF-8.
 - **Bytes are their own kind.** A bytes object is a sequence of bytes,
@@ -110,24 +110,24 @@ w ∈ Obj  ::=  a
     pattern reads as `nan`, and `nan` writes back as one of them. A number
     that does not fit, or bytes that do not decode, fail.
   - **One pattern parses a format and writes it.**
-    `b"DATA" . u16le(?/count) . u32le(?/offset) . ?/rest` reads a header
+    `b"DATA" . u16le(?'count) . u32le(?'offset) . ?'rest` reads a header
     with `set` and builds one with `get`. Bit fields need nothing more than
-    arithmetic: `set u8(16 * ?/hi^u4 + ?/lo^u4)` takes a byte's two halves
+    arithmetic: `set u8(16 * ?'hi^u4 + ?'lo^u4)` takes a byte's two halves
     apart.
   - **`sized(n p)`** is `p` with exactly `n` elements (bytes, characters
     or list items). With `n` known it takes exactly that many, so
-    length-prefixed data is `u16be(?/n) . sized(?/n ?/body) . ?/rest`; with
+    length-prefixed data is `u16be(?'n) . sized(?'n ?'body) . ?'rest`; with
     `n` unknown it binds the length. Bytes are split left to right, and a
     count bound by an earlier part fixes the length of a later one, so this
     takes one slice, not a search.
 
   ```
   get u32be(1)                                   x"00000001"
-  get x"feff"  set i16le(?/n)                    ?/n = -2
-  get x"68c3a96c6c6f"  set utf8(?/t)             ?/t = "héllo"
-  get x"0003616263ffff"  set u16be(?/n) . sized(?/n utf8(?/text)) . ?/rest
-                                                 ?/text = "abc", ?/rest = x"ffff"
-  get x"a7"  set u8(16 * ?/hi^u4 + ?/lo^u4)      ?/hi = 10, ?/lo = 7
+  get x"feff"  set i16le(?'n)                    ?'n = -2
+  get x"68c3a96c6c6f"  set utf8(?'t)             ?'t = "héllo"
+  get x"0003616263ffff"  set u16be(?'n) . sized(?'n utf8(?'text)) . ?'rest
+                                                 ?'text = "abc", ?'rest = x"ffff"
+  get x"a7"  set u8(16 * ?'hi^u4 + ?'lo^u4)      ?'hi = 10, ?'lo = 7
   ```
 
   The pure words of `std/bytes` are `length`, `at` (`[bytes i]`, a number),
@@ -143,7 +143,7 @@ w ∈ Obj  ::=  a
   (E4M3, also written `^f8e4m3`) and `^f8e5m2`. As with integers the
   object is the value and the width is a check: `1.5^f32` and `1.5` are
   the same object, `0.1^f32` is the float32 nearest to 0.1, and
-  `set ?/x^f32` fails on 0.1, which float32 cannot hold.
+  `set ?'x^f32` fails on 0.1, which float32 cannot hold.
   - **Equality is by bits, and the order is totalOrder:**
     `-inf < … < -0.0 < 0.0 < … < inf < nan`. So `nan` equals `nan` (there
     is one NaN) and `-0.0` is not `0.0`. Matching needs equality to be
@@ -166,10 +166,10 @@ w ∈ Obj  ::=  a
   get (0.1 + 0.2)^f32                  0.30000001192092896
   get 1e16 + 1.0                       1e+16
   get (448.0 + 448.0)^f8               448.0     (saturates)
-  get 3.0  set ?/a + 1.0               ?/a = 2.0 and 1.9999999999999998: both round to 3.0
-  get 1.0  set 3.0 * ?/a               ?/a = 0.3333333333333333 and 0.33333333333333337
-  get 7.0  set 2.0 * ?/a + 1.0         ?/a = 3.0
-  get 2.0  set (?/a + ?/b)^f8          331 pairs
+  get 3.0  set ?'a + 1.0               ?'a = 2.0 and 1.9999999999999998: both round to 3.0
+  get 1.0  set 3.0 * ?'a               ?'a = 0.3333333333333333 and 0.33333333333333337
+  get 7.0  set 2.0 * ?'a + 1.0         ?'a = 3.0
+  get 2.0  set (?'a + ?'b)^f8          331 pairs
   get in(^f8)                          all 255 values (E4M3's 256 bit patterns, with one NaN)
   get 2.0 * <1.5 2.5> + <0.5 0.25>     <3.5 5.25>
   ```
@@ -193,10 +193,10 @@ w ∈ Obj  ::=  a
   entries, such as the details of an error:
   `[mod:error {("key" "value")}]`. Sets may mix entries with anything else
   (`{("foo" "bar") 1 :x}`), and an entry is also a value on its own.
-  Because of the rule, looking up a known key, `set {(?/k ?/v)} \. ?/rest`
-  with `?/k` bound, has at most one answer, and with indexing (below) it is
+  Because of the rule, looking up a known key, `set {(?'k ?'v)} \. ?'rest`
+  with `?'k` bound, has at most one answer, and with indexing (below) it is
   a binary search. In a pattern, `( )` with one item groups and with two is
-  an entry, so `(?/c + 1)` is a number and `("a" 1)` an entry; `( )` with
+  an entry, so `(?'c + 1)` is a number and `("a" 1)` an entry; `( )` with
   three items is an error.
 - **Vectors have a fixed size.** `<1 2 3>` is a vector: never equal to the
   list `[1 2 3]`, and never longer or shorter. Vectors behave like numbers,
@@ -209,9 +209,9 @@ w ∈ Obj  ::=  a
   get <1 2 3> + <4 5 6>        <5 7 9>
   get 2 * <1 2 3>              <2 4 6>
   get <1 2> + <1 2 3>          none: different sizes
-  get <3 4>  set ?/a + ?/b      the 4 × 5 = 20 ways, component by component
-  get <6 9>  set 3 * ?/v        ?/v = <2 3>
-  get <6 9>  set ?/k * <2 3>    ?/k = 3
+  get <3 4>  set ?'a + ?'b      the 4 × 5 = 20 ways, component by component
+  get <6 9>  set 3 * ?'v        ?'v = <2 3>
+  get <6 9>  set ?'k * <2 3>    ?'k = 3
   get <<1 2> <3 4>> + <<10 20> <30 40>>   <<11 22> <33 44>>
   ```
 
@@ -298,8 +298,8 @@ w ∈ Obj  ::=  a
   - is ground (exact lookup);
   - starts with known list elements, written as constants or as variables
     already bound when matching starts (all pairs `["key" …]`, or all
-    `[k …]` for a bound `?/k`);
-  - is a string starting with known text (`"app" . ?/s`);
+    `[k …]` for a bound `?'k`);
+  - is a string starting with known text (`"app" . ?'s`);
   - is an entry with a known key (entries sort by key);
   - has a known kind (all lists, all numbers, …).
 
@@ -308,7 +308,7 @@ w ∈ Obj  ::=  a
   number, and looking up a known key in a map examines one element.
   Indexing never changes the answers or their fairness, because it only
   removes candidates that would fail. In terms of plans (§4.5), it is a
-  tighter relaxation for free. A lookup by a later position (`[?/k "value"]`)
+  tighter relaxation for free. A lookup by a later position (`[?'k "value"]`)
   gets no help from this order and would need a second index.
 
 ---
@@ -318,7 +318,7 @@ w ∈ Obj  ::=  a
 ### 3.1 Core patterns
 
 ```
-x ∈ Var                                       ?/x   (the built-in kind ?)
+x ∈ Var                                       ?'x   (the built-in kind ?)
 p ∈ Pat  ::=  a | c | x
            |  "…" | char(p)                   string literal, one-character string with code point p
            |  in(p)                           any element of the set p (p is an input)
@@ -331,7 +331,7 @@ p ∈ Pat  ::=  a | c | x
 σ ∈ Sub  =  Var ⇀ Obj                         finite, always ground
 ```
 
-Patterns may also contain custom variables `@K/i` (§5.3). Before matching
+Patterns may also contain custom variables `@K'i` (§5.3). Before matching
 or building, each occurrence is replaced by a fresh `?` variable, so this
 section and §4 only ever deal with `?` variables.
 
@@ -347,8 +347,8 @@ section and §4 only ever deal with `?` variables.
 are flattened into a single k-ary node. Mixing `.` and `\.` in one
 expression needs parentheses until precedence is decided.
 
-Note that `{?/x ?/y}` is `{?/x} . {?/y}`, so it does **not** require
-`?/x ≠ ?/y`. Because `{1 1} = {1}`, `x = y` is a legitimate solution.
+Note that `{?'x ?'y}` is `{?'x} . {?'y}`, so it does **not** require
+`?'x ≠ ?'y`. Because `{1 1} = {1}`, `x = y` is a legitimate solution.
 
 ### 3.3 Union and disjoint union, by kind
 
@@ -372,79 +372,79 @@ for arithmetic, to say which they mean; `.` stays the general monoid
 operation.
 
 **Numbers behave like lists.** Under `+`, ℕ is the free monoid on one
-generator, so every count and plan for lists applies to numbers: `set ?/x . 1`
-against n gives n − 1 (and fails on 0), and `set ?/x . ?/y` has n + 1 answers.
+generator, so every count and plan for lists applies to numbers: `set ?'x . 1`
+against n gives n − 1 (and fails on 0), and `set ?'x . ?'y` has n + 1 answers.
 Overflow makes `get` fail, just as an overlap makes `\.` fail.
 
-**Comparison.** With `?/x` bound, `get ?/y  set ?/x . ?/d` succeeds exactly
+**Comparison.** With `?'x` bound, `get ?'y  set ?'x . ?'d` succeeds exactly
 when x ≤ y, binding d = y − x.
 
 **Multiplication `*`.** An infix pattern operator on numbers, binding
 tighter than `.` and `+`: `get 2 * 3 + 4` is 10. It is associative and commutative,
-with unit 1. `get` multiplies; `set ?/a * ?/b` against n finds every
+with unit 1. `get` multiplies; `set ?'a * ?'b` against n finds every
 ordered factorization (six for 12, two for a prime). A product of 0 lets
 the other operands be anything up to their widths, so it is finite only
 because every number has a width. A constant times a variable is a
-coefficient, so a matching problem such as `set 10 * ?/q + ?/d^u4` is a
+coefficient, so a matching problem such as `set 10 * ?'q + ?'d^u4` is a
 linear equation, solved directly by division rather than by trying every
 split:
 
 ```
-get 47  set 10 * ?/q + ?/d^u4  get max(?/d 9)  set 9      ?/q = 4, ?/d = 7
+get 47  set 10 * ?'q + ?'d^u4  get max(?'d 9)  set 9      ?'q = 4, ?'d = 7
 ```
 
 **`max(…)`.** A pattern function on numbers, written `max(p₁ … pₖ)` with
 no space between the name and the parenthesis. In general `name(` with no
 space is a pattern function; `max` is currently the only one. It is
 associative, commutative and idempotent, with unit 0, so it is to numbers
-what `∪` is to sets. `get max(?/x ?/y)` builds the larger number.
-`set max(?/x₁ … ?/xₖ)` against n finds every tuple whose largest member is
+what `∪` is to sets. `get max(?'x ?'y)` builds the larger number.
+`set max(?'x₁ … ?'xₖ)` against n finds every tuple whose largest member is
 n: (n+1)ᵏ − nᵏ answers, numbered exactly by the first position holding n.
 Because max(x, n) = n exactly when x ≤ n, matching against `max(…)` ranges
 over every number up to a limit:
 
 ```
 get max(3 5)                      5
-get 4  set max(?/x 4)             ?/x = 0, 1, 2, 3, 4
-get 4  set max(?/x . 1  4)        ?/x = 0, 1, 2, 3          (strictly below)
-get max(?/x ?/y)  set ?/y         succeeds iff x ≤ y
+get 4  set max(?'x 4)             ?'x = 0, 1, 2, 3, 4
+get 4  set max(?'x . 1  4)        ?'x = 0, 1, 2, 3          (strictly below)
+get max(?'x ?'y)  set ?'y         succeeds iff x ≤ y
 ```
 
 With one operand free, the numbers come out in seeded order, so
-`get n  set max(?/x n)` is also "a random number up to n".
+`get n  set max(?'x n)` is also "a random number up to n".
 
 **`min(…)`.** The mirror image of `max(…)`: `get min(3 5)` is 3, and
-`set min(?/x₁ … ?/xₖ)` against n finds every tuple whose smallest member is
+`set min(?'x₁ … ?'xₖ)` against n finds every tuple whose smallest member is
 n. A free operand ranges from n up to the top of its own width, so `min`
 is finite only because every number has a width; that is why it needs the
 default.
 
 ```
 get min(3 5)                       3
-get 253  set min(?/x^u8 253)       ?/x = 253, 254, 255
-get 5  set min(?/a^u3 ?/b^u3)      [5 5] [5 6] [5 7] [6 5] [7 5]
+get 253  set min(?'x^u8 253)       ?'x = 253, 254, 255
+get 5  set min(?'a^u3 ?'b^u3)      [5 5] [5 6] [5 7] [6 5] [7 5]
 ```
 
 **Signed widths.** `^iₙ` is the signed type of n bits, and `p^iₙ` checks a
 number against it. `get` already builds negative numbers (`get 2 + -5` is
 −3); the width matters only when matching has to find one. Every
 discovered number ranges over its width, and without a width that is
-`^u64`, so `get 3  set ?/a + ?/b` keeps its four natural answers. Writing
+`^u64`, so `get 3  set ?'a + ?'b` keeps its four natural answers. Writing
 a signed width asks for the larger search: on `^i8`, `a + b = 3` has 252
 answers, still finite because the width bounds both operands. Over all of
 ℤ the equation would have infinitely many, and widths are what keep every
 match finite.
 
 ```
-get -3  set ?/x^i8 + 1              ?/x = −4
-get -3  set ?/x + 1                 no answer: ?/x is unsigned
-get -3  set ?/a^i2 + ?/b^i2         [−1 −2] [−2 −1]
-get -6  set 2 * ?/x^i8              ?/x = −3
-get 0   set ?/neg^i64 + 5           ?/neg = −5     (negation)
+get -3  set ?'x^i8 + 1              ?'x = −4
+get -3  set ?'x + 1                 no answer: ?'x is unsigned
+get -3  set ?'a^i2 + ?'b^i2         [−1 −2] [−2 −1]
+get -6  set 2 * ?'x^i8              ?'x = −3
+get 0   set ?'neg^i64 + 5           ?'neg = −5     (negation)
 get ^i2                             {−2 −1 0 1}
 ```
 
-The linear solver (`10 * ?/q + ?/d^u4`) and the factorizations of `*`
+The linear solver (`10 * ?'q + ?'d^u4`) and the factorizations of `*`
 still assume non-negative operands; a signed operand there is matched by
 enumerating its width.
 
@@ -454,7 +454,7 @@ repetition: `many(q n m)` is from n to m copies of `q` joined with `.`, like
 `q{n,m}` in regular expressions. The counts default to 0 and the top of
 `u64`, so `many(q)` is any number of copies, `many(q 2)` at least two,
 `many(q 0 3)` at most three and `many(q 3 3)` exactly three. The counts are
-patterns, so they may be variables: `many(q ?/n ?/n)` is exactly `?/n`
+patterns, so they may be variables: `many(q ?'n ?'n)` is exactly `?'n`
 copies. `^(…)` generalizes `^u8`, the set of all bytes, from widths to
 patterns. Inside it, the choices come from repetitions, `in(S)` (one of the
 strings or lists in S, or one member of another `^(…)`), `char(in(S))` (one
@@ -470,7 +470,7 @@ get [7 200 3]  set in(^(many([in(^u8)])))        succeeds: a list of bytes
 get [1 2]  set in(^(many([in(^u8)] 3 3)))            fails: not three bytes
 get "héllo"  set in(^("" . many(char(in(^u21)))))   succeeds: a string
 get ^("a" . in({"b" "c"}))                    {"ab" "ac"}: finite, so listed
-get ^("ab" . many("c"))  set {"abc"} \. ?/r      ?/r = ^("ab" . many("c")) minus {"abc"}
+get ^("ab" . many("c"))  set {"abc"} \. ?'r      ?'r = ^("ab" . many("c")) minus {"abc"}
 get in(^("ab" . many("c")))                      error: its members cannot be listed
 ```
 
@@ -484,22 +484,22 @@ reports.
 matching `q`, and is defined by four rules:
 
 - **Variables bind once**, as everywhere: every piece matches the same
-  value of a variable in `q`. `set many([?/x])` means "all elements are
-  equal", and `set many(?/x 2)` finds the periods of a string. To test each
+  value of a variable in `q`. `set many([?'x])` means "all elements are
+  equal", and `set many(?'x 2)` finds the periods of a string. To test each
   element without binding, use `set in(^(many(…)))`.
 - **Pieces are never empty**, as in regular expressions, so there are at
   most as many pieces as atoms and the answers are finite.
 - **Counts:** a count that is known (a constant, or a bound variable) is a
   bound; one that is not yet known is matched against the number of pieces.
-  So `set many(q ?/n ?/n)` tells you how many times `q` occurred, and so
-  does `set many(q ?/n)`, since the count itself is the tightest "at least".
+  So `set many(q ?'n ?'n)` tells you how many times `q` occurred, and so
+  does `set many(q ?'n)`, since the count itself is the tightest "at least".
 - **Strings and lists, and sets one element at a time.** On a set the
   pieces are disjoint as well as never empty, so `set many({p})` means
   every element matches `p`, and the count is the number of elements;
   `json^value` uses it for objects (§5.4). Other pieces of a set
   (`many({a b})`) are not supported: with `.` as union, `S = S . S`, and
   without one element at a time the number of ways to cut grows with the
-  set's partitions. On numbers, `many(?/x k k)` is `k * ?/x`, which
+  set's partitions. On numbers, `many(?'x k k)` is `k * ?'x`, which
   already exists.
 
 Each way of cutting is an answer, like any split; with nothing unbound,
@@ -508,12 +508,12 @@ Each way of cutting is an answer, like any split; with nothing unbound,
 ```
 get many("ab" 1 3)                            "ab" "abab" "ababab"
 get many(in({"a" "b"}) 2 2)                   "aa" "ab" "ba" "bb"
-get "ababab"  set many("ab" ?/n ?/n)          ?/n = 3
-get "ababab"  set many(?/x ?/n ?/n)           [?/x ?/n] = ["ab" 3] and ["ababab" 1]
-get [7 7 7]  set many([?/x] ?/n ?/n)          ?/x = 7, ?/n = 3
-get [7 8 7]  set many([?/x])                  fails: not all equal
-get ""  set many(?/x ?/n ?/n)                 ?/n = 0
-get "aaa"  set many(in({"a" "aa"}) ?/n ?/n)   ?/n = 2 (twice: a|aa, aa|a) and 3
+get "ababab"  set many("ab" ?'n ?'n)          ?'n = 3
+get "ababab"  set many(?'x ?'n ?'n)           [?'x ?'n] = ["ab" 3] and ["ababab" 1]
+get [7 7 7]  set many([?'x] ?'n ?'n)          ?'x = 7, ?'n = 3
+get [7 8 7]  set many([?'x])                  fails: not all equal
+get ""  set many(?'x ?'n ?'n)                 ?'n = 0
+get "aaa"  set many(in({"a" "aa"}) ?'n ?'n)   ?'n = 2 (twice: a|aa, aa|a) and 3
 get many("ab")                                error: no maximum
 ```
 
@@ -527,7 +527,7 @@ same regular expression; `^(many("x") . "x")` and `^("x" . many("x"))` are
 the same set but compare unequal, since deciding equality in general is
 open (§11).
 
-**Testing elements.** As a test on a single element, `set [max(?/x 2)]`
+**Testing elements.** As a test on a single element, `set [max(?'x 2)]`
 keeps elements of 2 or more, but honestly gives several answers at the
 boundary, because 2 = max(x, 2) for x = 0, 1 and 2. To keep an element as
 it is, bind it and test it with `get`:
@@ -535,15 +535,15 @@ it is, bind it and test it with `get`:
 ```
 .at-least-2 {
     set []  get []
-  | set [?/x] . ?/xs
-    get ?/xs  exe .at-least-2  set ?/kept
-    ( get max(?/x 2)      set ?/x  get [?/x] . ?/kept       x ≥ 2: keep it
-    | get max(?/x . 1  2)  set 2   get ?/kept )             x < 2: drop it
+  | set [?'x] . ?'xs
+    get ?'xs  exe .at-least-2  set ?'kept
+    ( get max(?'x 2)      set ?'x  get [?'x] . ?'kept       x ≥ 2: keep it
+    | get max(?'x . 1  2)  set 2   get ?'kept )             x < 2: drop it
 }
 ```
 
 `[3 1 2 0 5]` gives `[3 2 5]`. The two arms exclude each other, so no `;`
-is needed. Alternatively `set [?/d . 2]` matches exactly the elements of 2
+is needed. Alternatively `set [?'d . 2]` matches exactly the elements of 2
 or more, once each, binding d to the amount above 2.
 
 **Membership `in(…)`.** `in(S)` is any element of the set `S`. Its argument
@@ -556,8 +556,8 @@ discover `S`, only test against it.
 - With `get`, it gives each element of `S` as a separate answer, in seeded
   order: `get [in({1 2}) in({:a :b})]` has four answers.
 - `S` must be known by the time the match reaches it, but it can be bound
-  later in the same pattern: in `set [in(?/s) ?/s]` the check waits until
-  `?/s` is bound. If `S` is still unknown when everything else has been
+  later in the same pattern: in `set [in(?'s) ?'s]` the check waits until
+  `?'s` is bound. If `S` is still unknown when everything else has been
   matched, that is an error, not a failure (logic programming calls this
   *floundering*). With `get`, an unknown `S` makes the pattern undefined,
   like an unbound variable.
@@ -566,8 +566,8 @@ discover `S`, only test against it.
 `get` it expresses "not" for the two most common cases, on any objects:
 
 ```
-get {?/x} \. {?/y}       succeeds iff x ≠ y
-get {?/x} \. ?/s         succeeds iff x ∉ s
+get {?'x} \. {?'y}       succeeds iff x ≠ y
+get {?'x} \. ?'s         succeeds iff x ∉ s
 ```
 
 Entries help in the same way: inserting `(k v)` into a set that already has
@@ -682,7 +682,7 @@ alternatives that are sure to fail:
 ```
 
 `(Pick\.)` with a seeded order is a lazy Fisher–Yates shuffle: recursing on
-`?/rest` produces the elements of `S` in a seeded random order.
+`?'rest` produces the elements of `S` in a seeded random order.
 
 ### 4.4 Properties to prove
 
@@ -727,8 +727,8 @@ such that `decode` is a bijection from the accepted indices
 
 | Pattern, against an n-element set or length-n list | N |
 |---|---|
-| `{?/x₁} . … . {?/xₘ} . ?/r₁ . … . ?/rᵥ` | Σₖ S(m,k) · n⁽ᵏ⁾ · (2ᵛ − 1)ⁿ⁻ᵏ · 2ᵛᵏ |
-| `{?/x₁} \. … \. {?/xₘ} \. ?/r₁ \. … \. ?/rᵥ` | n⁽ᵐ⁾ · vⁿ⁻ᵐ |
+| `{?'x₁} . … . {?'xₘ} . ?'r₁ . … . ?'rᵥ` | Σₖ S(m,k) · n⁽ᵏ⁾ · (2ᵛ − 1)ⁿ⁻ᵏ · 2ᵛᵏ |
+| `{?'x₁} \. … \. {?'xₘ} \. ?'r₁ \. … \. ?'rᵥ` | n⁽ᵐ⁾ · vⁿ⁻ᵐ |
 | any *linear* list pattern (no repeated variable) | a table computed over (operand, position), in polynomial time |
 
 Derivation of the first row: group the answers by k, the number of distinct
@@ -741,7 +741,7 @@ values among the x's. Then:
 
 `decode` follows the same steps: find k by subtracting group sizes, then
 decode a set partition (a restricted growth string), then a sequence of
-distinct elements, then one digit per element. For `get ^u2 set {?/x ?/y} . ?/r`
+distinct elements, then one digit per element. For `get ^u2 set {?'x ?'y} . ?'r`
 this gives 8 + 48 = 56. `doc/count.py` checks both formulas and the decoder
 against brute-force enumeration for all n ≤ 4, m ≤ 3, v ≤ 2.
 
@@ -778,8 +778,8 @@ variables, and the object has n elements e₀ … eₙ₋₁ in canonical order.
    cⱼ(e), which is the index of that singleton's inner answer. Decode the
    inner answers recursively.
 
-*Example.* `set { {?/a} . ?/b } \. ?/r` against `S = {{1 2} {3} {}}`: m = 1,
-v = 1, disjoint. The inner counts of `{?/a} . ?/b` are 0 for `{}`, 4 for
+*Example.* `set { {?'a} . ?'b } \. ?'r` against `S = {{1 2} {3} {}}`: m = 1,
+v = 1, disjoint. The inner counts of `{?'a} . ?'b` are 0 for `{}`, 4 for
 `{1 2}` and 2 for `{3}`.
 
 | i | Element | D[i][∅] | D[i][{1}] |
@@ -791,7 +791,7 @@ v = 1, disjoint. The inner counts of `{?/a} . ?/b` are 0 for `{}`, 4 for
 
 Decoding gives each of the 6 answers once:
 
-| i | `?/a` | `?/b` | `?/r` |
+| i | `?'a` | `?'b` | `?'r` |
 |---|---|---|---|
 | 0 | 3 | `{}` | `{{} {1 2}}` |
 | 1 | 3 | `{3}` | `{{} {1 2}}` |
@@ -806,7 +806,7 @@ in the size of the object and exponential only in the number of singletons
 in the pattern.
 
 *Shortcut for copies of one pattern.* When every singleton has the same
-inner counts c(e), as in `{?/x ?/y}`, only the number of filled singletons
+inner counts c(e), as in `{?'x ?'y}`, only the number of filled singletons
 matters, and the table shrinks to n · m entries. In generating-function
 form, where `[tᵐ]` is the coefficient of tᵐ:
 
@@ -816,7 +816,7 @@ form, where `[tᵐ]` is the coefficient of tᵐ:
 ```
 
 With c = 1 everywhere this gives the formulas in the table above (56 for
-`{?/x ?/y} . ?/r` on 4 elements). For `\.` it is m! times an elementary
+`{?'x ?'y} . ?'r` on 4 elements). For `\.` it is m! times an elementary
 symmetric polynomial of the inner counts.
 
 `doc/nested.py` checks the table and decoder against brute-force
@@ -862,24 +862,24 @@ singleton.
 
 ```
 object:   S = {[1 2]  [3]  []}
-pattern:  set {?/x . ?/y} \. ?/r
+pattern:  set {?'x . ?'y} \. ?'r
 ```
 
-Pick one element of S, split it into `?/x . ?/y`, and let `?/r` be the other
+Pick one element of S, split it into `?'x . ?'y`, and let `?'r` be the other
 elements. The true answers: `[]` splits 1 way, `[1 2]` splits 3 ways and `[3]`
 splits 2 ways, so there are **6**.
 
-1. **Relax.** Replace `?/x . ?/y` with a fresh `?/z`. The relaxed pattern
-   `{?/z} \. ?/r` has an exact plan (m = 1, v = 1) with Nᵣ = 3·1² = 3.
-   `decodeᵣ(r)` sets `?/z` to the r-th element in canonical order (`[]`,
-   `[1 2]`, `[3]`) and `?/r` to the other two. The leftover equation is
-   `?/x . ?/y ≐ z`.
-2. **Bound.** `?/x . ?/y ≐ z` has |z| + 1 answers. The longest list in S has
+1. **Relax.** Replace `?'x . ?'y` with a fresh `?'z`. The relaxed pattern
+   `{?'z} \. ?'r` has an exact plan (m = 1, v = 1) with Nᵣ = 3·1² = 3.
+   `decodeᵣ(r)` sets `?'z` to the r-th element in canonical order (`[]`,
+   `[1 2]`, `[3]`) and `?'r` to the other two. The leftover equation is
+   `?'x . ?'y ≐ z`.
+2. **Bound.** `?'x . ?'y ≐ z` has |z| + 1 answers. The longest list in S has
    length 2, so **M = 3**. This is computed from S without solving anything.
 3. **Number the slots.** N = Nᵣ · M = 9. Slot j means `(r, t) = divmod(j, 3)`:
    the t-th answer of the leftover equation, ordered by where the cut falls.
 
-   | j | r | t | `?/z` | `?/x` | `?/y` | `?/r` | |
+   | j | r | t | `?'z` | `?'x` | `?'y` | `?'r` | |
    |---|---|---|---|---|---|---|---|
    | 0 | 0 | 0 | `[]` | `[]` | `[]` | `{[1 2] [3]}` | ✓ |
    | 1 | 0 | 1 | `[]` | | | | ⊥ (only 1 split) |
@@ -892,7 +892,7 @@ splits 2 ways, so there are **6**.
    | 8 | 2 | 2 | `[3]` | | | | ⊥ |
 
    Six slots are accepted and three rejected, so the acceptance rate is
-   6/9. `?/z` is scaffolding and is dropped from the answers. The plan law
+   6/9. `?'z` is scaffolding and is dropped from the answers. The plan law
    holds: an answer fixes z = x ++ y, which fixes r, and the position of the
    cut fixes t.
 4. **Run.** `set` opens `choose(9, f, π, 0)` (§7.2). For example, with
@@ -906,11 +906,11 @@ splits 2 ways, so there are **6**.
 **The role of M.**
 
 - **M too small breaks the plan law.** With M = 2, slot (1, 2) does not
-  exist, so `?/x = [1 2], ?/y = []` is never produced.
+  exist, so `?'x = [1 2], ?'y = []` is never produced.
 - **M too large costs turns but not fairness.** With M = 10, N = 30 and the
   acceptance rate is 6/30. The order is still uniform.
 - **Elements that cannot match at all** are rejected in all of their M
-  slots. If the element pattern were `[?/a ?/b]`, every slot for `[]` and
+  slots. If the element pattern were `[?'a ?'b]`, every slot for `[]` and
   `[3]` would be ⊥.
 
 **When relax-and-reject is needed.** This example also has a cheap exact
@@ -981,7 +981,7 @@ any ( get 1
     | get 3 )
 ```
 
-`one` is what a fold over a set needs. `one ( set {?/e} \. ?/rest )` takes the
+`one` is what a fold over a set needs. `one ( set {?'e} \. ?'rest )` takes the
 set apart once, in an order chosen by the seed, so a fold such as a sum gives
 one answer in n steps instead of the same answer n! times, and nothing about
 the canonical order becomes visible. `one` does not replace `;`: `a ; b`
@@ -1003,15 +1003,15 @@ recursive left arm that never answers blocks them.
 answer, it keeps that answer's object and restores the outer substitution.
 Only the object crosses the boundary, so a block behaves like a function
 call: the object is both argument and return value. Several values travel as
-a list: `get [?/x ?/y] { set [?/a ?/b] … }`.
+a list: `get [?'x ?'y] { set [?'a ?'b] … }`.
 
 ```
-get 1  set ?/x  { get ?/x }          fails: ?/x is not in scope inside the block
-get 1  set ?/x  { get 2 }  get ?/x   succeeds with 1: the outer ?/x is restored
+get 1  set ?'x  { get ?'x }          fails: ?'x is not in scope inside the block
+get 1  set ?'x  { get 2 }  get ?'x   succeeds with 1: the outer ?'x is restored
 ```
 
 **Duplicate answers are kept.** Bindings are discarded at the boundary but
-derivations are not, so `get [1 2]  { set ?/a . ?/b  get 1 }` yields the
+derivations are not, so `get [1 2]  { set ?'a . ?'b  get 1 }` yields the
 object 1 three times. Throwing duplicates away would hide answers.
 
 `exe f` runs the body of the word `f` (§5.4):
@@ -1027,13 +1027,21 @@ a loop cannot keep its state in them. How loop state should work is open
 
 ### 5.3 Custom variables
 
-Every variable is written `kind/name`. `?` is the only built-in kind: it
+Every variable is written `kind'name`. `?` is the only built-in kind: it
 binds once, and every later use compares. **Equality is primitive.** It
 cannot be defined in Two, because any definition would itself need a
 repeated `?` variable.
 
-A custom kind `@K` is declared with three rules (§5.4), and `@K/name` names
-an instance of it:
+A custom kind `@K` is declared with three rules (§5.4), and `@K'name` names
+an instance of it. Write `@!K'name` for an effectful kind. A variable's
+kind and name are adjacent to the apostrophe. Slashes separate module path
+components outside strings and comments.
+
+```
+variable ::= ?'name | @name'name | @!name'name | path@name'name | path@!name'name
+```
+
+The rules of a custom kind are:
 
 | Rule | Object in | Object out | Runs |
 |---|---|---|---|
@@ -1043,19 +1051,19 @@ an instance of it:
 
 Each rule runs as a block, may fail, and may have several answers (each one
 a separate branch). A rule whose output has the wrong shape fails, because
-the runtime matches the output (for example `set [?/out ?/new]` after
+the runtime matches the output (for example `set [?'out ?'new]` after
 `get`). An analyzer can warn about wrong shapes ahead of time, but since
 rules can recurse it cannot decide them in general.
 
 ```
-@mut   { new { nop "the state is the value" }  set { set [?/in ?/cur]  get ?/in }         get { set ?/v  get [?/v ?/v] } }
-@fifo  { new { set ?/v  get [?/v] } set { set [?/in ?/q]   get ?/q . [?/in] } get { set [?/v] . ?/q  get [?/v ?/q] } }
-@count { new { get 1 }             set { set [?/in ?/n]    get ?/n . 1 }      get { set ?/n  get [?/n ?/n] } }
+@mut   { new { nop "the state is the value" }  set { set [?'in ?'cur]  get ?'in }         get { set ?'v  get [?'v ?'v] } }
+@fifo  { new { set ?'v  get [?'v] } set { set [?'in ?'q]   get ?'q . [?'in] } get { set [?'v] . ?'q  get [?'v ?'q] } }
+@count { new { get 1 }             set { set [?'in ?'n]    get ?'n . 1 }      get { set ?'n  get [?'n ?'n] } }
 ```
 
 ```
-get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]     the queue a holds [1 2 3]
-get [@fifo/a @fifo/a]                          → [1 2]; a lifo would give [3 2]
+get [1 2 3]  set [@fifo'a @fifo'a @fifo'a]     the queue a holds [1 2 3]
+get [@fifo'a @fifo'a]                          → [1 2]; a lifo would give [3 2]
 ```
 
 **How custom variables enter a pattern.** State lives in σ, keyed by the
@@ -1072,12 +1080,12 @@ Occurrences are processed **from left to right**:
   values to fresh `?` variables, then build the pattern.
 
 ```
-set, at an occurrence @K/i with incoming value u:
+set, at an occurrence @K'i with incoming value u:
     i ∉ dom σ   →  s′ ∈ Ans({ new_K })(u, ∅)
     i ∈ dom σ   →  s′ ∈ Ans({ set_K })([u σ(i)], ∅)
     then σ[i ↦ s′]
 
-get, at an occurrence @K/i:
+get, at an occurrence @K'i:
     i ∉ dom σ   →  fail
     i ∈ dom σ   →  [out s′] ∈ Ans({ get_K })(σ(i), ∅);  the value is out, then σ[i ↦ s′]
 ```
@@ -1116,6 +1124,8 @@ name with one is written in full, from the root:
 | `exe .parse` in `json.two`; `exe json.parse` elsewhere | calls it |
 | `:true` in `json.two`; `json:true` elsewhere | the symbol (json, true), an atom |
 | `exe std/io!read`, `std/io:ok` | the built-in `std/io` module (§5.6) |
+| `@k'v` in `mod/a.two`; `mod/a@k'v` elsewhere | an instance of a declared custom kind |
+| `@!k'v` in `mod/a.two`; `mod/a@!k'v` elsewhere | an instance of an effectful kind |
 | `^user S` in `people.two`; `^user` there, `people^user` elsewhere | a declared set |
 
 **`req`.** A file names another module only if it says so: `req json` at
@@ -1202,9 +1212,9 @@ the last line, on the right (as in Hehner's style).
 ```
 .word
 {  get 10
-   set ?/x
+   set ?'x
 |  get 11
-   set ?/y }
+   set ?'y }
 ```
 
 **Comments** are written `/// text` and run to the end of the line. They
@@ -1216,7 +1226,7 @@ nothing, such as an arm of `;`.
 
 Groups nest the same way. A body with a single control stays on one line:
 `.f { get 1 }`. Compound items inside a literal are parenthesised, as in
-`[?/l (?/c . 1) ?/r]`, so the items are easy to tell apart.
+`[?'l (?'c . 1) ?'r]`, so the items are easy to tell apart.
 
 ### 5.6 Effect words and `std/io`
 
@@ -1319,7 +1329,7 @@ two cli.two --main !main -- greet ada
 
 !main
 {  exe std/os!args
-   (  (  set ["greet" ?/name]
+   (  (  set ["greet" ?'name]
          … )
    ;  (  get "usage: cli (greet NAME | home | upper TEXT)\n"
          exe !err
@@ -1396,11 +1406,11 @@ protocol is a declared set, and receiving is selective by membership:
 !worker
 {  get ^request
    exe std/job!take
-   (  set [:square ?/x ?/from]
-      get [?/from [:result ?/x * ?/x]]
+   (  set [:square ?'x ?'from]
+      get [?'from [:result ?'x * ?'x]]
       exe std/job!send
       exe !worker
-   |  set [:stop ?/x ?/from] ) }
+   |  set [:stop ?'x ?'from] ) }
 ```
 
 - **Errors stay in their job.** `die`, and the interpreter's own errors,
@@ -1424,7 +1434,7 @@ protocol is a declared set, and receiving is selective by membership:
 
 **Text and integers: `std/text` and `std/int`.** These are pure words, not
 effects. Everything in them can be written with patterns
-(`set ?/a . "," . ?/b` is every way to cut at a comma); the words give the
+(`set ?'a . "," . ?'b` is every way to cut at a comma); the words give the
 usual single answer, quickly. They count in characters, and give no answer
 for input of the wrong shape.
 
@@ -1454,22 +1464,22 @@ for input of the wrong shape.
 cat
 {  !main
    {  exe std/io!stdin
-      set [std/io:ok ?/in]
+      set [std/io:ok ?'in]
       exe std/io!stdout
-      set [std/io:ok ?/out]
-      get [?/in ?/out]
+      set [std/io:ok ?'out]
+      get [?'in ?'out]
       exe !copy
       … }
 
    !copy
-   {  set [?/in ?/out]
-      get ?/in
+   {  set [?'in ?'out]
+      get ?'in
       exe std/io!read
-      (  set [std/io:ok ?/c]
-         get [?/out ?/c]
+      (  set [std/io:ok ?'c]
+         get [?'out ?'c]
          exe std/io!write
          set [std/io:ok]
-         get [?/in ?/out]
+         get [?'in ?'out]
          exe !copy
       |  set [std/io:end] ) } }
 ```
@@ -1494,7 +1504,7 @@ constrained first, dispatch on arms):
 | a compound `set` uses two or more variables that are already bound | it compares them instead of binding new values |
 | a recursive `( )` word binds a `?` variable | later calls compare against the first value (often intended; `@mut` rebinds) |
 | `in(…)` whose set is never bound | the match flounders |
-| `set {?/x} . ?/rest` | each element comes out twice; `\.` takes it out once |
+| `set {?'x} . ?'rest` | each element comes out twice; `\.` takes it out once |
 | `exe std/io.read` followed by a match on `std/io:ok` only | the error answer is silently dropped |
 | operands of different kinds, such as `[1] + [2]` | the pattern can never match or build |
 | `get in(^(…))` of a set with an unbounded repetition | listing its members never finishes; the run stops with an error |
@@ -1515,27 +1525,27 @@ bound by `set`, and from native words.
 
 Both sides are patterns, and they share variables, so the relation between
 input and output survives. A variable's shape is written at its first
-occurrence, as the set pattern that matches exactly that shape: `?/a . ""`
-is a string, `?/a . []` a list, `?/a . {}` a set, `?/a + 0` a number in the
-default range, `max(?/a 9)` at most 9, `min(?/a 10)` at least 10, `?/a^u8` a
-byte, and `in({:x :y})` one of a few symbols. A plain `?/a` is anything.
+occurrence, as the set pattern that matches exactly that shape: `?'a . ""`
+is a string, `?'a . []` a list, `?'a . {}` a set, `?'a + 0` a number in the
+default range, `max(?'a 9)` at most 9, `min(?'a 10)` at least 10, `?'a^u8` a
+byte, and `in({:x :y})` one of a few symbols. A plain `?'a` is anything.
 When the analysis knows what a string or list is made of, and the variable
 occurs only once (so it needs no name), it is written as the set it belongs
 to, with `^(…)` (§3.3): `in(^("" . many(in({"0" "1" … "9"}))))` is a string
 of digits, `in(^([] . many([in(^u8)])))` a list of bytes.
 
 ```
-list.member   {([?/a (?/b . [])] ?/a)}
-json.decode   {((?/a . "") [json:error ?/b ?/c])
-               ((?/a . "") [json:ok ?/b])}
-json.digits   {(?/a^i7 char(?/a + 48))
-               (min(?/a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}
-list.reverse  {(([?/a] . ?/b) (?/c . [?/a]))
+list.member   {([?'a (?'b . [])] ?'a)}
+json.decode   {((?'a . "") [json:error ?'b ?'c])
+               ((?'a . "") [json:ok ?'b])}
+json.digits   {(?'a^i7 char(?'a + 48))
+               (min(?'a 10) in(^("" . many(in({"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"})))))}
+list.reverse  {(([?'a] . ?'b) (?'c . [?'a]))
                ([] [])}
-json.number   {([?/a ?/b ?/c ?/d] [json:ok ?/d [?/a ?/b ?/c]])
-               ([?/a ?/b (char(?/c^u8) . ?/d) ?/e] [json:error [?/a ?/b] (?/f . "")])
+json.number   {([?'a ?'b ?'c ?'d] [json:ok ?'d [?'a ?'b ?'c]])
+               ([?'a ?'b (char(?'c^u8) . ?'d) ?'e] [json:error [?'a ?'b] (?'f . "")])
                …}
-mcp.reply     {((?/a . "") (?/b . "\n"))}
+mcp.reply     {((?'a . "") (?'b . "\n"))}
 ```
 
 The analysis is an abstract interpretation. A state holds a symbolic term
@@ -1555,16 +1565,16 @@ the first half: every answer of every run it makes is matched against the
 word's effect (`two --effects --cover FILE`). Known places where it is
 coarse: custom variables are not modelled (a read is any object), the
 relation between the parts of a `.` split with several open parts is
-dropped, and a variable whose shape mixes kinds prints as a plain `?/a`.
+dropped, and a variable whose shape mixes kinds prints as a plain `?'a`.
 Vectors are tracked as terms, component by component, so
-`set <?/x ?/y ?/z>  get [?/x ?/y ?/z]` has the effect
-`{(<?/a ?/b ?/c> [?/a ?/b ?/c])}`, and constant arithmetic folds
+`set <?'x ?'y ?'z>  get [?'x ?'y ?'z]` has the effect
+`{(<?'a ?'b ?'c> [?'a ?'b ?'c])}`, and constant arithmetic folds
 (`get <1 2 3> + <4 5 6>` gives `<5 7 9>`). Membership in a declared set is
 remembered: after `set in(json^value)` the analysis knows the object is a
 JSON value, and a variable used once with that fact prints as
 `in(json^value)`, so `json.decoded-value` has the effect
-`{((?/a . "") in(json^value))}`. A variable used twice has no way to say
-it: Two has no conjunction pattern, so `json.is-value` is `{(?/a ?/a)}`.
+`{((?'a . "") in(json^value))}`. A variable used twice has no way to say
+it: Two has no conjunction pattern, so `json.is-value` is `{(?'a ?'a)}`.
 
 Element shapes are tracked one range per string (its code points) and
 one shape per list (its elements), so `"-" . digits` and digits blur into
@@ -1573,8 +1583,8 @@ one alphabet, and a recursive shape (a JSON value) would need named sets
 `^i65`, the smallest width holding both `^i64` and `^u64`.
 
 The effects already find real things: `.digits` accepts numbers down to −48
-(`?/a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;
-only `.encode`'s `set ?/n + 0` keeps negatives away from it.
+(`?'a^i7`), because `max(-5 9)` is 9, so `get -5 exe .digits` gives `"+"`;
+only `.encode`'s `set ?'n + 0` keeps negatives away from it.
 
 ### 5.8 Compilation
 
@@ -1604,20 +1614,20 @@ The compiler sorts words by how many answers a step can have:
     lists of different lengths, text that starts differently), or
   - one arm fails whenever the other's pattern matches. The compiler
     finds this by running the arm's first steps at compile time on what
-    the other pattern says: beside an arm for `"null" . ?/r`, the arm
-    `set char(?/ch) . ?/r  get ?/ch  exe .digit` is run with `?/ch` as the
+    the other pattern says: beside an arm for `"null" . ?'r`, the arm
+    `set char(?'ch) . ?'r  get ?'ch  exe .digit` is run with `?'ch` as the
     letter n, and fails. A catch-all arm with a test after it is therefore
     as cheap as an `else`, with no ordering among the arms.
-- **Steps with one answer by arithmetic or by key.** `set ?/n + 1`, with
-  `?/n` not yet known, is a subtraction and a range check. A `set`
-  `{(k ?/v)} \. ?/rest` with `k` known is a lookup: no set has two entries
+- **Steps with one answer by arithmetic or by key.** `set ?'n + 1`, with
+  `?'n` not yet known, is a subtraction and a range check. A `set`
+  `{(k ?'v)} \. ?'rest` with `k` known is a lookup: no set has two entries
   with one key (§2).
-- **Sets taken apart in a loop.** `set {p} \. ?/rest` is a loop over the
+- **Sets taken apart in a loop.** `set {p} \. ?'rest` is a loop over the
   set's elements in an order the seed picks, each with the set without
-  it; `one ( set {p} \. ?/rest )` picks a single element, which makes a
+  it; `one ( set {p} \. ?'rest )` picks a single element, which makes a
   fold over a set a plain function that takes a key.
-- **Lists that are never made.** After `get [?/l ?/c ?/r]` the compiler
-  knows the object is a list of those three, so a `set [?/a ?/b ?/c]` that
+- **Lists that are never made.** After `get [?'l ?'c ?'r]` the compiler
+  knows the object is a list of those three, so a `set [?'a ?'b ?'c]` that
   follows binds them directly, and a call passes them as three arguments
   to a version of the word made for three. State threaded through a
   parser this way costs no allocation.
@@ -1641,7 +1651,7 @@ word that is all search (`sets.permutations`, 40,320 answers for eight
 elements) takes 4.8 s interpreted and 0.6 s compiled; what is left there
 is the cost of fair streams.
 
-Open: splitting a set every way (`?/a \. ?/b`), arithmetic with several
+Open: splitting a set every way (`?'a \. ?'b`), arithmetic with several
 unknowns,
 numbers and floats without boxes where
 a width is known (§5.7 has the shapes), compiling effect words, and deep
@@ -1985,7 +1995,7 @@ the outer one chose, so every row has its own order.
 
 ```
 get [in(^u16) in(^u16)]                             [18842 14303] [39484 48530] [29546 5036] …
-get ^u16  set {?/x} \. {?/y} \. ?/r  get [?/x ?/y]   [50090 36476] [50090 64484] [11851 36170] …
+get ^u16  set {?'x} \. {?'y} \. ?'r  get [?'x ?'y]   [50090 36476] [50090 64484] [11851 36170] …
 ```
 
 ### 8.2 Building blocks for plans
@@ -2045,22 +2055,22 @@ over sequencing: in general `(a ; b) c ≠ (a c) ; (b c)`.
 | Program | Answers |
 |---|---|
 | `get 1 \| get 2` | object 1; object 2 |
-| `(get [1] set [?/x]) ; get 2` | `?/x = 1` (the right arm never runs) |
-| `get [1 2 3]  set ?/x . [?/y] . ?/z` | 3: one per position of `?/y` |
-| `get ^u2  set {?/x} \. ?/r` | 4: each element once, `?/r` = the rest |
-| `get ^u2  set {?/x} . ?/r` | 8: each element twice, once with `?/r = ^u2 ∖ {x}` and once with `?/r = ^u2` |
-| `get ^u2  set {?/x} \. {?/y} \. ?/r` | 12: ordered pairs with `x ≠ y` |
-| `get ^u2  set {?/x ?/y} . ?/r` | 56: in general 4n(n−1) + 2n, including the 2n answers with `x = y` |
-| `set ?/w  get {?/w} . ^u2  set ^u2` | succeeds iff the object is a member of u2; one membership check, no search |
-| `get ?/y  set ?/x . ?/d` (with `?/x` bound) | one answer, d = y − x, if x ≤ y; otherwise none |
-| `get 1  set ?/x  { get ?/x }` | none: the block cannot see `?/x` |
-| `get [1 2]  { set ?/a . ?/b  get 1 }` | the object 1, three times |
-| `math { .inc { set ?/x  get ?/x . 1 } }`, then `get 9  exe math.inc` | 10 |
-| `get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a]` | `[1 2]` |
-| `get {("foo" "bar") 1}  set {("foo" ?/v)} \. ?/rest` | `?/v = "bar"`, `?/rest = {1}` |
+| `(get [1] set [?'x]) ; get 2` | `?'x = 1` (the right arm never runs) |
+| `get [1 2 3]  set ?'x . [?'y] . ?'z` | 3: one per position of `?'y` |
+| `get ^u2  set {?'x} \. ?'r` | 4: each element once, `?'r` = the rest |
+| `get ^u2  set {?'x} . ?'r` | 8: each element twice, once with `?'r = ^u2 ∖ {x}` and once with `?'r = ^u2` |
+| `get ^u2  set {?'x} \. {?'y} \. ?'r` | 12: ordered pairs with `x ≠ y` |
+| `get ^u2  set {?'x ?'y} . ?'r` | 56: in general 4n(n−1) + 2n, including the 2n answers with `x = y` |
+| `set ?'w  get {?'w} . ^u2  set ^u2` | succeeds iff the object is a member of u2; one membership check, no search |
+| `get ?'y  set ?'x . ?'d` (with `?'x` bound) | one answer, d = y − x, if x ≤ y; otherwise none |
+| `get 1  set ?'x  { get ?'x }` | none: the block cannot see `?'x` |
+| `get [1 2]  { set ?'a . ?'b  get 1 }` | the object 1, three times |
+| `math { .inc { set ?'x  get ?'x . 1 } }`, then `get 9  exe math.inc` | 10 |
+| `get [1 2 3]  set [@fifo'a @fifo'a @fifo'a]  get [@fifo'a @fifo'a]` | `[1 2]` |
+| `get {("foo" "bar") 1}  set {("foo" ?'v)} \. ?'rest` | `?'v = "bar"`, `?'rest = {1}` |
 | `get {("a" 1)} . {("a" 2)}` | none: two entries with the key `"a"` |
 
-Counting the 56: for x ≠ y there are 12 pairs, and `?/r`
+Counting the 56: for x ≠ y there are 12 pairs, and `?'r`
 must contain the other two elements and may or may not contain x and y, so
 12 · 4 = 48 answers. For x = y there are 4 elements with 2 choices each,
 giving 8. The total is 56.
@@ -2080,7 +2090,7 @@ giving 8. The total is 56.
   Efraimidis–Spirakis. This affects only the order, never the answers.
 - **Collecting answers into a set** (Hehner's packaging). Like `;`, it has
   to wait for exhaustion.
-- **Dynamic calls** (`exe ?/f`): ruled out for now, possibly for good.
+- **Dynamic calls** (`exe ?'f`): ruled out for now, possibly for good.
 - **Privacy and loading.** Fresh or private symbols (the old `&name` idea),
   and `req` for loading a file as a module.
 
@@ -2090,26 +2100,25 @@ giving 8. The total is 56.
   equality ignores it, equal objects can behave differently:
 
   ```
-  get 3^u2  set ?/x       x = 3^u2
-  get 3^u3  set ?/x       succeeds, since 3^u3 = 3^u2; x stays 3^u2
-  get ?/x . 1             fails: 3 + 1 overflows u2
+  get 3^u2  set ?'x       x = 3^u2
+  get 3^u3  set ?'x       succeeds, since 3^u3 = 3^u2; x stays 3^u2
+  get ?'x . 1             fails: 3 + 1 overflows u2
   ```
 
   Swapping the first two lines makes the last one succeed. The options are:
   - **A** *(recommended)*: the object is just the number, and `2^u2` is a
     pattern meaning "2, which must be in `^u2`". Overflow is the same check
-    on a result, e.g. `get (?/x . 1)^u8`. An analyzer can require every
+    on a result, e.g. `get (?'x . 1)^u8`. An analyzer can require every
     number pattern to carry a width.
   - **B**: the object carries its width, and the runtime decides the width
     of each result. This keeps "numbers carry their width" literally true,
     but breaks substitutivity.
 - **Entry point:** a word given to the runner (e.g. `app.main`), or a
   convention.
-- **Naming custom kinds across modules**, e.g. `@std.fifo/a`.
 - **`( )` words:** what they mean exactly, and how loop state works.
 - **Better plans.** Exact plans for constant set operands (e.g.
-  `{1} . ?/r`, where the constant's elements are forced into that operand)
-  and for mixed operators within one level (e.g. `({?/a} \. ?/b) . ?/c`, where
+  `{1} . ?'r`, where the constant's elements are forced into that operand)
+  and for mixed operators within one level (e.g. `({?'a} \. ?'b) . ?'c`, where
   an operand matches a subset rather than one element). Which other pattern
   shapes have exact plans? What is the best relaxation for a given pattern,
   and how good a bound M can be found cheaply? When are approximate plans
@@ -2119,7 +2128,7 @@ giving 8. The total is 56.
   the second arm because the first found nothing, however complex the first
   arm is.
 - **Ordered split** (an idea). `A ◁ B` would be `A ∪ B` where every element
-  of A precedes every element of B in canonical order, so `{?/x} ◁ ?/rest`
+  of A precedes every element of B in canonical order, so `{?'x} ◁ ?'rest`
   takes the least element. It satisfies the operator law (its splits are
   list cuts), but it makes the canonical order observable, which `one`
   avoids.
@@ -2142,7 +2151,7 @@ giving 8. The total is 56.
   not make sense with `set`: against the empty list or string, `0 * x`
   matches for every x, and lists have no width to bound x; on sets,
   `S = n * S` for every n ≥ 1, so the answers carry no information. So `*`
-  stays on numbers. A narrower `repeat(?/n ?/x)` with n ≥ 1 and x non-empty
+  stays on numbers. A narrower `repeat(?'n ?'x)` with n ≥ 1 and x non-empty
   would be finite (period detection on strings and lists) if it is ever
   needed.
 - **Merge and assoc.** Right-biased merge of entries is associative, but its
@@ -2174,13 +2183,13 @@ giving 8. The total is 56.
     fixed values and records writes (effect handlers, at the module level).
   - **Later, maybe: devices.** Conveniences explored and deliberately set
     aside until the base has proved itself: effectful custom kinds
-    (`@!kind/name`) such as `@!stdin` and `@!stdout`; `new` as a third verb
+    (`@!kind'name`) such as `@!stdin` and `@!stdout`; `new` as a third verb
     (initialize, beside write and read); an `end` rule run when a variable's
     scope ends, for closing automatically; and devices staying visible in
     nested blocks. Devices would pass the get/set criterion (they never see
     the search: the match is decided first, and in an effect word it must
     have one answer), but they need more machinery than the base should
-    have. The interpreter parses `new`, `@!kind/name` and `end` rules but
+    have. The interpreter parses `new`, `@!kind'name` and `end` rules but
     does not run them.
   - The purer alternative, returning effect requests as data for the runner
     (as Elm does), makes interaction awkward, so it is not the lead.
@@ -2226,7 +2235,7 @@ followed by the contents. Integers beyond 63 bits are boxed limbs; floats
 are boxed doubles.
 
 **Sharing.** Strings, bytes and lists are a view (a start and a length)
-into a buffer that views share, so `set ?/a . ?/b` on a list takes it
+into a buffer that views share, so `set ?'a . ?'b` on a list takes it
 apart without copying. A small view of a large buffer keeps the whole
 buffer alive; the runtime may copy a view out when it is much smaller than
 its buffer.
@@ -2239,7 +2248,7 @@ reading a value never touches its count.
 
 **Reuse.** When a value's count is one, nothing else can see it, so an
 operation that would copy it and drop the original may change it in place
-instead: `set [?/x] . ?/xs  get [?/y] . ?/xs` can reuse the cell. This is
+instead: `set [?'x] . ?'xs  get [?'y] . ?'xs` can reuse the cell. This is
 invisible to the program, because nothing else holds the old value.
 
 **Freeing.** Releasing the last reference frees the block and releases

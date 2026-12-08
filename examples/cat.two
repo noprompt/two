@@ -2,26 +2,26 @@ req std/io
 
 !main
 {  exe std/io!stdin
-   set [std/io:ok ?/in]
+   set [std/io:ok ?'in]
    exe std/io!stdout
-   set [std/io:ok ?/out]
-   get [?/in ?/out]
+   set [std/io:ok ?'out]
+   get [?'in ?'out]
    exe !copy
-   get ?/in
+   get ?'in
    exe std/io!close
    set [std/io:ok]
-   get ?/out
+   get ?'out
    exe std/io!close
    set [std/io:ok] }
 
 !copy
-{  set [?/in ?/out]
-   get ?/in
+{  set [?'in ?'out]
+   get ?'in
    exe std/io!read
-   (  set [std/io:ok ?/c]
-      get [?/out ?/c]
+   (  set [std/io:ok ?'c]
+      get [?'out ?'c]
       exe std/io!write
       set [std/io:ok]
-      get [?/in ?/out]
+      get [?'in ?'out]
       exe !copy
    |  set [std/io:end] ) }

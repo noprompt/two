@@ -84,16 +84,16 @@ test "effect jobs release captured values and pending mail after die" {
         \\req std/job
         \\!worker { get {1} exe std/job!take }
         \\!child
-        \\{ set ?/resource
+        \\{ set ?'resource
         \\  job ( die "child stopped" )
         \\  exe std/job!wait
         \\  set [std/job:died "child stopped"]
-        \\  get ?/resource }
+        \\  get ?'resource }
         \\!parent
-        \\{ set ?/resource
+        \\{ set ?'resource
         \\  job ( exe !worker )
-        \\  set ?/job
-        \\  get [?/job ?/resource]
+        \\  set ?'job
+        \\  get [?'job ?'resource]
         \\  exe std/job!send
         \\  die "parent stopped" }
     ;

@@ -458,7 +458,7 @@ and m_str key ps v s =
 
 (* Bytes split left to right. An operand whose length is known takes
    exactly that many bytes, and lengths are worked out as the match goes,
-   so a count bound by an earlier operand (u16be(?/n) . sized(?/n ?/body))
+   so a count bound by an earlier operand (u16be(?'n) . sized(?'n ?'body))
    fixes a later one. Other operands take every length that leaves room for
    what follows. *)
 and m_bytes key ps v s =
@@ -926,7 +926,7 @@ and m_float key (f : Fl.fmt) op ps v s =
         (* the first unknown, at every value of its format *)
         let g = match q with PFWidth (_, g) -> Option.get (Fl.find g) | _ -> f in
         if g.bits > 8 then
-          raise (Obj.Unsupported "matching float arithmetic with two unknown operands needs a small format for them, such as ?/a^f8 + ?/b^f8");
+          raise (Obj.Unsupported "matching float arithmetic with two unknown operands needs a small format for them, such as ?'a^f8 + ?'b^f8");
         let* u = List.to_seq (Fl.all_values g) in
         let* s' = m key (PFWidth (q, f.name)) (Obj.Float u) s in
         m_float key f op ps v s'

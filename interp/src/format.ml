@@ -4,9 +4,9 @@
 
      .word
      {  get 10
-        set ?/x
+        set ?'x
      |  get 11
-        set ?/y }
+        set ?'y }
 
    It prints the parsed (unresolved) syntax, so names stay as written. *)
 open Syntax
@@ -70,7 +70,7 @@ and operand = function
   | `Pat p when compound p -> "(" ^ pat p ^ ")"
   | `Pat p -> atom p
 
-(* Items of a literal: compound items get parentheses, so [?/l (?/c . 1) ?/r]
+(* Items of a literal: compound items get parentheses, so [?'l (?'c . 1) ?'r]
    reads unambiguously. *)
 and items ps = String.concat " " (List.map item ps)
 
@@ -96,8 +96,8 @@ and atom p =
   | PLang q -> "^(" ^ pat q ^ ")"
   | PRep (q, lo, hi) -> "many(" ^ items (q :: rep_counts lo hi) ^ ")"
   | PSym r -> name_ref ":" r
-  | PVar x -> "?/" ^ x
-  | PCustom (k, x) -> "@" ^ k.name ^ "/" ^ x
+  | PVar x -> "?'" ^ x
+  | PCustom (k, x) -> kind_key k ^ "'" ^ x
   | PType w -> width w
   | PSetRef r -> name_ref "^" r
   | PNil -> "[]"

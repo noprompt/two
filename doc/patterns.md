@@ -21,16 +21,16 @@ A constant builds itself and matches only itself.
 | `get :red set :red` | `patterns:red` |
 | `get :red set :blue` | none |
 
-## Variables `?/x`
+## Variables `?'x`
 
 `set` binds a variable the first time and compares every time after that. `get` needs it bound.
 
 | Program | Answers |
 |---|---|
-| `get 7 set ?/x get [?/x ?/x]` | `[7 7]` |
-| `get ?/x` | none |
-| `get 7 set ?/x get ?/x` | `7` |
-| `get 7 set ?/x get 8 set ?/x` | none |
+| `get 7 set ?'x get [?'x ?'x]` | `[7 7]` |
+| `get ?'x` | none |
+| `get 7 set ?'x get ?'x` | `7` |
+| `get 7 set ?'x get 8 set ?'x` | none |
 
 ## Lists `[…]`
 
@@ -39,8 +39,8 @@ A list pattern has a fixed length; `[]` is the empty list.
 | Program | Answers |
 |---|---|
 | `get [1 :red "hi"]` | `[1 patterns:red "hi"]` |
-| `get [1 2 3] set [?/a ?/b ?/c] get [?/c ?/b ?/a]` | `[3 2 1]` |
-| `get [1 2] set [?/a ?/b ?/c]` | none |
+| `get [1 2 3] set [?'a ?'b ?'c] get [?'c ?'b ?'a]` | `[3 2 1]` |
+| `get [1 2] set [?'a ?'b ?'c]` | none |
 | `get []` | `[]` |
 | `get [] set []` | `[]` |
 
@@ -51,9 +51,9 @@ A list pattern has a fixed length; `[]` is the empty list.
 | Program | Answers |
 |---|---|
 | `get [1 2] . [3] . []` | `[1 2 3]` |
-| `get [1 2 3] set ?/a . ?/b get [?/a ?/b]` | `[[1 2 3] []]`<br>`[[1 2] [3]]`<br>`[[1] [2 3]]`<br>`[[] [1 2 3]]` |
-| `get [1 2 3] set [?/h] . ?/t get [?/h ?/t]` | `[1 [2 3]]` |
-| `get [1 2 1] set ?/before . [1] . ?/after get [?/before ?/after]` | `[[1 2] []]`<br>`[[] [2 1]]` |
+| `get [1 2 3] set ?'a . ?'b get [?'a ?'b]` | `[[1 2 3] []]`<br>`[[1 2] [3]]`<br>`[[1] [2 3]]`<br>`[[] [1 2 3]]` |
+| `get [1 2 3] set [?'h] . ?'t get [?'h ?'t]` | `[1 [2 3]]` |
+| `get [1 2 1] set ?'before . [1] . ?'after get [?'before ?'after]` | `[[1 2] []]`<br>`[[] [2 1]]` |
 | `get [1 2] \. [3]` | `[1 2 3]` |
 
 ## Strings `"…"` and `char(…)`
@@ -63,11 +63,11 @@ A string is its own kind of object, never equal to a list. `.` joins strings and
 | Program | Answers |
 |---|---|
 | `get "ab" . "cd"` | `"abcd"` |
-| `get "[1 2]" set "[" . ?/body . "]" get ?/body` | `"1 2"` |
+| `get "[1 2]" set "[" . ?'body . "]" get ?'body` | `"1 2"` |
 | `get "ab" set [97 98]` | none |
 | `get char(955) . "x"` | `"λx"` |
-| `get "hi" set char(?/c) . ?/rest get [?/c ?/rest]` | `[104 "i"]` |
-| `get "abc" set ?/before . char(98) . ?/after get [?/before ?/after]` | `["a" "c"]` |
+| `get "hi" set char(?'c) . ?'rest get [?'c ?'rest]` | `[104 "i"]` |
+| `get "abc" set ?'before . char(98) . ?'after get [?'before ?'after]` | `["a" "c"]` |
 
 ## Addition `+`
 
@@ -76,26 +76,26 @@ A string is its own kind of object, never equal to a list. `.` joins strings and
 | Program | Answers |
 |---|---|
 | `get 2 + 3` | `5` |
-| `get 3 set ?/a + ?/b get [?/a ?/b]` | `[0 3]`<br>`[1 2]`<br>`[2 1]`<br>`[3 0]` |
+| `get 3 set ?'a + ?'b get [?'a ?'b]` | `[0 3]`<br>`[1 2]`<br>`[2 1]`<br>`[3 0]` |
 | `get 2 . 3` | `5` |
 | `get [1] + [2]` | none |
-| `get 5 set ?/x + 1 get ?/x` | `4` |
-| `get 0 set ?/x + 1 get ?/x` | none |
-| `get 5 set 2 + ?/d get ?/d` | `3` |
-| `get 1 set 2 + ?/d get ?/d` | none |
+| `get 5 set ?'x + 1 get ?'x` | `4` |
+| `get 0 set ?'x + 1 get ?'x` | none |
+| `get 5 set 2 + ?'d get ?'d` | `3` |
+| `get 1 set 2 + ?'d get ?'d` | none |
 
 ## Multiplication `*`
 
-`*` multiplies, and binds tighter than `+`. Matching against it finds every factorization, so it also divides: `5 * ?/q + ?/d` with d ≤ 4 is division with remainder, solved directly rather than by trying every split.
+`*` multiplies, and binds tighter than `+`. Matching against it finds every factorization, so it also divides: `5 * ?'q + ?'d` with d ≤ 4 is division with remainder, solved directly rather than by trying every split.
 
 | Program | Answers |
 |---|---|
 | `get 6 * 7` | `42` |
-| `get 12 set ?/a * ?/b get [?/a ?/b]` | `[1 12]`<br>`[12 1]`<br>`[2 6]`<br>`[3 4]`<br>`[4 3]`<br>`[6 2]` |
-| `get 13 set ?/a * ?/b get [?/a ?/b]` | `[1 13]`<br>`[13 1]` |
+| `get 12 set ?'a * ?'b get [?'a ?'b]` | `[1 12]`<br>`[12 1]`<br>`[2 6]`<br>`[3 4]`<br>`[4 3]`<br>`[6 2]` |
+| `get 13 set ?'a * ?'b get [?'a ?'b]` | `[1 13]`<br>`[13 1]` |
 | `get 2 * 3 + 4` | `10` |
-| `get 47 set 5 * ?/q + ?/d^u3 get max(?/d 4) set 4 get [?/q ?/d]` | `[9 2]` |
-| `get 0 set 3 * ?/x^u2 get ?/x` | `0` |
+| `get 47 set 5 * ?'q + ?'d^u3 get max(?'d 4) set 4 get [?'q ?'d]` | `[9 2]` |
+| `get 0 set 3 * ?'x^u2 get ?'x` | `0` |
 
 ## Widths `^uN`
 
@@ -105,8 +105,8 @@ A width after a pattern checks that the number fits in N bits, both when buildin
 |---|---|
 | `get (250 + 5)^u8` | `255` |
 | `get (250 + 10)^u8` | none |
-| `get 200 set ?/n^u8 get ?/n` | `200` |
-| `get 300 set ?/n^u8 get ?/n` | none |
+| `get 200 set ?'n^u8 get ?'n` | `200` |
+| `get 300 set ?'n^u8 get ?'n` | none |
 
 ## Types `^uN`
 
@@ -119,13 +119,13 @@ On its own, `^uN` is the set of all N-bit numbers.
 
 ## Sets `{…}`
 
-Sets have no order and no duplicates. `{?/x ?/y}` does not require x and y to differ.
+Sets have no order and no duplicates. `{?'x ?'y}` does not require x and y to differ.
 
 | Program | Answers |
 |---|---|
 | `get {3 1 2 1}` | `{1 2 3}` |
-| `get {1 2} set {?/x ?/y} get [?/x ?/y]` | `[1 2]`<br>`[2 1]` |
-| `get {1} set {?/x ?/y} get [?/x ?/y]` | `[1 1]` |
+| `get {1 2} set {?'x ?'y} get [?'x ?'y]` | `[1 2]`<br>`[2 1]` |
+| `get {1} set {?'x ?'y} get [?'x ?'y]` | `[1 1]` |
 | `get {} set {}` | `{}` |
 
 ## Union `.` on sets
@@ -135,24 +135,24 @@ Sets have no order and no duplicates. `{?/x ?/y}` does not require x and y to di
 | Program | Answers |
 |---|---|
 | `get {1 2} . {2 3}` | `{1 2 3}` |
-| `get {1 2} set ?/a . ?/b get [?/a ?/b]` | `[{1 2} {1 2}]`<br>`[{1 2} {1}]`<br>`[{1 2} {2}]`<br>`[{1 2} {}]`<br>`[{1} {1 2}]`<br>`[{1} {2}]`<br>`[{2} {1 2}]`<br>`[{2} {1}]`<br>`[{} {1 2}]` |
-| `get 2 set ?/w get {?/w} . {1 2 3} set {1 2 3} get :member` | `patterns:member` |
+| `get {1 2} set ?'a . ?'b get [?'a ?'b]` | `[{1 2} {1 2}]`<br>`[{1 2} {1}]`<br>`[{1 2} {2}]`<br>`[{1 2} {}]`<br>`[{1} {1 2}]`<br>`[{1} {2}]`<br>`[{2} {1 2}]`<br>`[{2} {1}]`<br>`[{} {1 2}]` |
+| `get 2 set ?'w get {?'w} . {1 2 3} set {1 2 3} get :member` | `patterns:member` |
 
 ## Disjoint union `\.` on sets
 
-`get` takes the union only if the parts don't overlap. `set` finds every way of dividing the set into parts that don't overlap. Picking one element is `{?/x} \. ?/rest`; with `.` instead, each element comes out twice.
+`get` takes the union only if the parts don't overlap. `set` finds every way of dividing the set into parts that don't overlap. Picking one element is `{?'x} \. ?'rest`; with `.` instead, each element comes out twice.
 
 | Program | Answers |
 |---|---|
 | `get {1} \. {2}` | `{1 2}` |
 | `get {1} \. {1}` | none |
-| `get {1 2} set ?/a \. ?/b get [?/a ?/b]` | `[{1 2} {}]`<br>`[{1} {2}]`<br>`[{2} {1}]`<br>`[{} {1 2}]` |
-| `get {1 2 3} set {?/x} \. ?/rest get [?/x ?/rest]` | `[1 {2 3}]`<br>`[2 {1 3}]`<br>`[3 {1 2}]` |
-| `get {1 2} set {?/x} . ?/rest get [?/x ?/rest]` | `[1 {1 2}]`<br>`[1 {2}]`<br>`[2 {1 2}]`<br>`[2 {1}]` |
-| `get [1 2] set [?/x ?/y] get {?/x} \. {?/y} get :different` | `patterns:different` |
-| `get [1 1] set [?/x ?/y] get {?/x} \. {?/y} get :different` | none |
-| `get 4 set ?/x get {?/x} \. {1 2 3} get :absent` | `patterns:absent` |
-| `get 2 set ?/x get {?/x} \. {1 2 3} get :absent` | none |
+| `get {1 2} set ?'a \. ?'b get [?'a ?'b]` | `[{1 2} {}]`<br>`[{1} {2}]`<br>`[{2} {1}]`<br>`[{} {1 2}]` |
+| `get {1 2 3} set {?'x} \. ?'rest get [?'x ?'rest]` | `[1 {2 3}]`<br>`[2 {1 3}]`<br>`[3 {1 2}]` |
+| `get {1 2} set {?'x} . ?'rest get [?'x ?'rest]` | `[1 {1 2}]`<br>`[1 {2}]`<br>`[2 {1 2}]`<br>`[2 {1}]` |
+| `get [1 2] set [?'x ?'y] get {?'x} \. {?'y} get :different` | `patterns:different` |
+| `get [1 1] set [?'x ?'y] get {?'x} \. {?'y} get :different` | none |
+| `get 4 set ?'x get {?'x} \. {1 2 3} get :absent` | `patterns:absent` |
+| `get 2 set ?'x get {?'x} \. {1 2 3} get :absent` | none |
 
 ## Entries `(k v)`
 
@@ -161,11 +161,11 @@ An entry binds a key to a value. In a pattern, `( )` with one item groups and wi
 | Program | Answers |
 |---|---|
 | `get ("a" 1)` | `("a" 1)` |
-| `get ("a" 1) set (?/k ?/v) get [?/k ?/v]` | `["a" 1]` |
+| `get ("a" 1) set (?'k ?'v) get [?'k ?'v]` | `["a" 1]` |
 | `get {("a" 1)} . {("b" 2)}` | `{("a" 1) ("b" 2)}` |
 | `get {("a" 1)} . {("a" 2)}` | none |
-| `get {("a" 1) ("b" 2) 3} set {("a" ?/v)} \. ?/rest get [?/v ?/rest]` | `[1 {3 ("b" 2)}]` |
-| `get {("a" 1) ("b" 2)} set {(?/k ?/v)} \. ?/rest get [?/k ?/v]` | `["a" 1]`<br>`["b" 2]` |
+| `get {("a" 1) ("b" 2) 3} set {("a" ?'v)} \. ?'rest get [?'v ?'rest]` | `[1 {3 ("b" 2)}]` |
+| `get {("a" 1) ("b" 2)} set {(?'k ?'v)} \. ?'rest get [?'k ?'v]` | `["a" 1]`<br>`["b" 2]` |
 
 ## Vectors `<…>`
 
@@ -177,11 +177,11 @@ A vector has a fixed size and is never equal to a list. It behaves like numbers,
 | `get <1 2 3> + <4 5 6>` | `<5 7 9>` |
 | `get 2 * <1 2 3>` | `<2 4 6>` |
 | `get <1 2> + <1 2 3>` | none |
-| `get <3 4> set <?/x ?/y> get [?/x ?/y]` | `[3 4]` |
-| `get <3 4> set [?/x ?/y]` | none |
-| `get <1 1> set ?/a + ?/b get [?/a ?/b]` | `[<0 0> <1 1>]`<br>`[<0 1> <1 0>]`<br>`[<1 0> <0 1>]`<br>`[<1 1> <0 0>]` |
-| `get <6 9> set 3 * ?/v get ?/v` | `<2 3>` |
-| `get <6 9> set ?/k * <2 3> get ?/k` | `3` |
+| `get <3 4> set <?'x ?'y> get [?'x ?'y]` | `[3 4]` |
+| `get <3 4> set [?'x ?'y]` | none |
+| `get <1 1> set ?'a + ?'b get [?'a ?'b]` | `[<0 0> <1 1>]`<br>`[<0 1> <1 0>]`<br>`[<1 0> <0 1>]`<br>`[<1 1> <0 0>]` |
+| `get <6 9> set 3 * ?'v get ?'v` | `<2 3>` |
+| `get <6 9> set ?'k * <2 3> get ?'k` | `3` |
 | `get <<1 2> <3 4>> + <<10 20> <30 40>>` | `<<11 22> <33 44>>` |
 | `get {<1 2> <1 3>}` | `{<1 2> <1 3>}` |
 
@@ -199,11 +199,11 @@ Floats are their own kind of number, with a width: `^f16`, `^f32`, `^f64` (the d
 | `get 1 + 1.5` | none |
 | `get nan set nan` | `nan` |
 | `get 0.0 set -0.0` | none |
-| `get 0.1 set ?/x^f32` | none |
+| `get 0.1 set ?'x^f32` | none |
 | `get {2.5 -1.0 nan -0.0 0.0 inf}` | `{-1.0 -0.0 0.0 2.5 inf nan}` |
-| `get 3.0 set ?/a + 1.0 get ?/a` | `1.9999999999999998`<br>`2.0` |
-| `get 1.0 set 3.0 * ?/a get ?/a` | `0.3333333333333333`<br>`0.33333333333333337` |
-| `get 7.0 set 2.0 * ?/a + 1.0 get ?/a` | `3.0` |
+| `get 3.0 set ?'a + 1.0 get ?'a` | `1.9999999999999998`<br>`2.0` |
+| `get 1.0 set 3.0 * ?'a get ?'a` | `0.3333333333333333`<br>`0.33333333333333337` |
+| `get 7.0 set 2.0 * ?'a + 1.0 get ?'a` | `3.0` |
 | `get (448.0 + 448.0)^f8` | `448.0` |
 | `get 1.5 set in(^f32)` | `1.5` |
 | `get 2.0 * <1.5 2.5> + <0.5 0.25>` | `<3.5 5.25>` |
@@ -217,8 +217,8 @@ Bytes are their own kind: a sequence of bytes, never equal to a string or a list
 | `get x"89504e47"` | `x"89504e47"` |
 | `get b"PNG\r\n"` | `x"504e470d0a"` |
 | `get x"8950" . x"4e47"` | `x"89504e47"` |
-| `get x"89504e47" set x"8950" . ?/rest get ?/rest` | `x"4e47"` |
-| `get x"a7" set byte(?/n) get ?/n` | `167` |
+| `get x"89504e47" set x"8950" . ?'rest get ?'rest` | `x"4e47"` |
+| `get x"a7" set byte(?'n) get ?'n` | `167` |
 | `get x"41" set in(std/bytes^byte)` | `x"41"` |
 | `get x"6162" set "ab"` | none |
 
@@ -229,14 +229,14 @@ A value encoded as bytes, both ways: `get` encodes and `set` decodes. Integers a
 | Program | Answers |
 |---|---|
 | `get [u32be(1) u32le(1) i16le(-2)]` | `[x"00000001" x"01000000" x"feff"]` |
-| `get x"00000001" set u32be(?/n) get ?/n` | `1` |
+| `get x"00000001" set u32be(?'n) get ?'n` | `1` |
 | `get u8(300)` | none |
-| `get x"444154410300aabb" set b"DATA" . u16le(?/count) . ?/rest get [?/count ?/rest]` | `[3 x"aabb"]` |
-| `get x"a7" set u8(16 * ?/hi^u4 + ?/lo^u4) get [?/hi ?/lo]` | `[10 7]` |
+| `get x"444154410300aabb" set b"DATA" . u16le(?'count) . ?'rest get [?'count ?'rest]` | `[3 x"aabb"]` |
+| `get x"a7" set u8(16 * ?'hi^u4 + ?'lo^u4) get [?'hi ?'lo]` | `[10 7]` |
 | `get utf8("héllo")` | `x"68c3a96c6c6f"` |
-| `get x"68c3a96c6c6f" set utf8(?/t) get ?/t` | `"héllo"` |
-| `get x"ff" set utf8(?/t)` | none |
-| `get x"0000c03f" set f32le(?/x) get ?/x` | `1.5` |
+| `get x"68c3a96c6c6f" set utf8(?'t) get ?'t` | `"héllo"` |
+| `get x"ff" set utf8(?'t)` | none |
+| `get x"0000c03f" set f32le(?'x) get ?'x` | `1.5` |
 
 ## Sizes `sized(n p)`
 
@@ -244,33 +244,33 @@ A value encoded as bytes, both ways: `get` encodes and `set` decodes. Integers a
 
 | Program | Answers |
 |---|---|
-| `get x"0003616263ffff" set u16be(?/n) . sized(?/n ?/body) . ?/rest get [?/body ?/rest]` | `[x"616263" x"ffff"]` |
-| `get "hello" set sized(?/n ?/s) get ?/n` | `5` |
-| `get [1 2 3] set sized(2 ?/l)` | none |
+| `get x"0003616263ffff" set u16be(?'n) . sized(?'n ?'body) . ?'rest get [?'body ?'rest]` | `[x"616263" x"ffff"]` |
+| `get "hello" set sized(?'n ?'s) get ?'n` | `5` |
+| `get [1 2 3] set sized(2 ?'l)` | none |
 
-## Custom variables `@kind/name`
+## Custom variables `@kind'name`
 
 Writing and reading run the kind's `new`, `set` and `get` rules, left to right. `@mut` is built in; `@fifo` is declared at the top of `examples/patterns.two`.
 
 | Program | Answers |
 |---|---|
-| `get [1 2] set [@mut/x @mut/x] get @mut/x` | `2` |
-| `get [1 2 3] set [@fifo/q @fifo/q @fifo/q] get [@fifo/q @fifo/q]` | `[1 2]` |
-| `get @mut/x` | none |
+| `get [1 2] set [@mut'x @mut'x] get @mut'x` | `2` |
+| `get [1 2 3] set [@fifo'q @fifo'q @fifo'q] get [@fifo'q @fifo'q]` | `[1 2]` |
+| `get @mut'x` | none |
 
 ## Maximum `max(…)`
 
-`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?/x + 1  n)` gives the numbers below n.
+`max(…)` is the largest of its numbers (written with no space before the parenthesis). Matching against it gives every number up to a limit, because max(x, n) = n exactly when x ≤ n; `max(?'x + 1  n)` gives the numbers below n.
 
 | Program | Answers |
 |---|---|
 | `get max(3 5)` | `5` |
-| `get max(?/x 5)` | none |
-| `get 2 set max(?/a ?/b) get [?/a ?/b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
-| `get 4 set max(?/x 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
-| `get 4 set max(?/x + 1 4) get ?/x` | `0`<br>`1`<br>`2`<br>`3` |
-| `get [2 5] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | `patterns:le` |
-| `get [5 2] set [?/x ?/y] get max(?/x ?/y) set ?/y get :le` | none |
+| `get max(?'x 5)` | none |
+| `get 2 set max(?'a ?'b) get [?'a ?'b]` | `[0 2]`<br>`[1 2]`<br>`[2 0]`<br>`[2 1]`<br>`[2 2]` |
+| `get 4 set max(?'x 4) get ?'x` | `0`<br>`1`<br>`2`<br>`3`<br>`4` |
+| `get 4 set max(?'x + 1 4) get ?'x` | `0`<br>`1`<br>`2`<br>`3` |
+| `get [2 5] set [?'x ?'y] get max(?'x ?'y) set ?'y get :le` | `patterns:le` |
+| `get [5 2] set [?'x ?'y] get max(?'x ?'y) set ?'y get :le` | none |
 
 ## Minimum `min(…)` and the default width
 
@@ -279,16 +279,16 @@ Writing and reading run the kind's `new`, `set` and `get` rules, left to right. 
 | Program | Answers |
 |---|---|
 | `get min(3 5)` | `3` |
-| `get 5 set min(?/a^u3 ?/b^u3) get [?/a ?/b]` | `[5 5]`<br>`[5 6]`<br>`[5 7]`<br>`[6 5]`<br>`[7 5]` |
-| `get 253 set min(?/x^u8 253) get ?/x` | `253`<br>`254`<br>`255` |
-| `get 18446744073709551613 set min(?/x 18446744073709551613) get ?/x` | `18446744073709551613`<br>`18446744073709551614`<br>`18446744073709551615` |
+| `get 5 set min(?'a^u3 ?'b^u3) get [?'a ?'b]` | `[5 5]`<br>`[5 6]`<br>`[5 7]`<br>`[6 5]`<br>`[7 5]` |
+| `get 253 set min(?'x^u8 253) get ?'x` | `253`<br>`254`<br>`255` |
+| `get 18446744073709551613 set min(?'x 18446744073709551613) get ?'x` | `18446744073709551613`<br>`18446744073709551614`<br>`18446744073709551615` |
 | `get 18446744073709551615` | `18446744073709551615` |
 | `get 18446744073709551615 + 1` | none |
 | `get (18446744073709551615 + 1)^u65` | `18446744073709551616` |
 
 ## Signed numbers `^iN`
 
-Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−1) to 2^(N−1) − 1. `get` builds negative numbers freely. A number that matching has to discover ranges over its width, which is unsigned 64 bits unless a signed width is written, so `?/x + 1` never matches a negative number but `?/x^i8 + 1` does. The width keeps the search finite: over all integers, a + b = −3 would have infinitely many answers.
+Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−1) to 2^(N−1) − 1. `get` builds negative numbers freely. A number that matching has to discover ranges over its width, which is unsigned 64 bits unless a signed width is written, so `?'x + 1` never matches a negative number but `?'x^i8 + 1` does. The width keeps the search finite: over all integers, a + b = −3 would have infinitely many answers.
 
 | Program | Answers |
 |---|---|
@@ -296,11 +296,11 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get -128^i8` | `-128` |
 | `get -129^i8` | none |
 | `get ^i2` | `{-2 -1 0 1}` |
-| `get -3 set ?/x^i8 + 1 get ?/x` | `-4` |
-| `get -3 set ?/x + 1 get ?/x` | none |
-| `get -3 set ?/a^i2 + ?/b^i2 get [?/a ?/b]` | `[-1 -2]`<br>`[-2 -1]` |
-| `get 0 set ?/n^i64 + 5 get ?/n` | `-5` |
-| `get -6 set 2 * ?/x^i8 get ?/x` | `-3` |
+| `get -3 set ?'x^i8 + 1 get ?'x` | `-4` |
+| `get -3 set ?'x + 1 get ?'x` | none |
+| `get -3 set ?'a^i2 + ?'b^i2 get [?'a ?'b]` | `[-1 -2]`<br>`[-2 -1]` |
+| `get 0 set ?'n^i64 + 5 get ?'n` | `-5` |
+| `get -6 set 2 * ?'x^i8 get ?'x` | `-3` |
 
 ## Sets of strings and lists `^(…)` and `many(…)`
 
@@ -314,12 +314,12 @@ Numbers may be negative, and `^iN` is the signed type of N bits, from −2^(N−
 | `get [1 2] set in(^(many([in(^u8)] 3 3)))` | none |
 | `get "abcd" set in(^("ab" . many("c")))` | none |
 | `get ^("a" . in({"b" "c"}) . "!")` | `{"ab!" "ac!"}` |
-| `get ^("ab" . many("c")) set {"abc"} \. ?/rest get ?/rest` | `^("ab" . many("c")) minus {"abc"}` |
+| `get ^("ab" . many("c")) set {"abc"} \. ?'rest get ?'rest` | `^("ab" . many("c")) minus {"abc"}` |
 | `get [1 2 3 2 3] set in(^([1] . many([2 3])))` | `[1 2 3 2 3]` |
 | `get [7 200 3] set in(^(many([in(^u8)])))` | `[7 200 3]` |
 | `get [7 300 3] set in(^(many([in(^u8)])))` | none |
 | `get "héllo" set in(^("" . many(char(in(^u21)))))` | `"héllo"` |
-| `get "ab" set ?/w get ^(?/w . many(?/w))` | `^("ab" . many("ab"))` |
+| `get "ab" set ?'w get ^(?'w . many(?'w))` | `^("ab" . many("ab"))` |
 | `get ^("x" . many("x")) set ^(many("x") . "x")` | none |
 
 ## Character sets: `std/ascii`, `std/unicode`
@@ -340,7 +340,7 @@ The character sets are sets declared by built-in modules, so a file says `req st
 | `get char(7) set in(std/ascii^control)` | `"\u{7}"` |
 | `get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"}` | `std/ascii^digit` |
 | `get "x_1" set in(^(in(std/ascii^alpha) . many(in(std/ascii^alnum . {"_"}))))` | `"x_1"` |
-| `get std/unicode^char set {"a"} \. ?/rest get ?/rest` | `std/unicode^char minus {"a"}` |
+| `get std/unicode^char set {"a"} \. ?'rest get ?'rest` | `std/unicode^char minus {"a"}` |
 
 ## Declared sets `^name`
 
@@ -358,30 +358,30 @@ A file declares a set with `^name pattern`: the set of every object the pattern 
 
 ## `many(…)` with `get` and `set`
 
-`get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?/x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?/n ?/n)` binds how many times `q` occurred. On a set, `many({p})` takes one element at a time: every element matches `p`.
+`get many(…)` gives each object the repetition describes, like `get in(^(many(…)))`; each copy chooses for itself. `set many(q n m)` cuts a string or list into non-empty pieces, each matching `q`. Variables bind once, so every piece matches the same value: `set many([?'x])` means all elements are equal. A count that is not yet known is matched against the number of pieces, so `many(q ?'n ?'n)` binds how many times `q` occurred. On a set, `many({p})` takes one element at a time: every element matches `p`.
 
 | Program | Answers |
 |---|---|
 | `get many("ab" 1 3)` | `"ab"`<br>`"abab"`<br>`"ababab"` |
 | `get many(in({"a" "b"}) 2 2)` | `"aa"`<br>`"ab"`<br>`"ba"`<br>`"bb"` |
-| `get "ababab" set many("ab" ?/n ?/n) get ?/n` | `3` |
-| `get "ababab" set many(?/x ?/n ?/n) get [?/x ?/n]` | `["ab" 3]`<br>`["ababab" 1]` |
-| `get [7 7 7] set many([?/x] ?/n ?/n) get [?/x ?/n]` | `[7 3]` |
-| `get [7 8 7] set many([?/x])` | none |
-| `get {1 2 3} set many({in(^u8)} ?/n ?/n) get ?/n` | `3` |
+| `get "ababab" set many("ab" ?'n ?'n) get ?'n` | `3` |
+| `get "ababab" set many(?'x ?'n ?'n) get [?'x ?'n]` | `["ab" 3]`<br>`["ababab" 1]` |
+| `get [7 7 7] set many([?'x] ?'n ?'n) get [?'x ?'n]` | `[7 3]` |
+| `get [7 8 7] set many([?'x])` | none |
+| `get {1 2 3} set many({in(^u8)} ?'n ?'n) get ?'n` | `3` |
 | `get {1 2 300} set many({in(^u8)})` | none |
 
 ## Testing elements with `max(…)`
 
-As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?/d . 2`, which matches exactly the elements of 2 or more, once each.
+As a test on an element, `max(?'x 2)` keeps elements of 2 or more, but at the boundary it has several answers: 2 = max(x, 2) for x = 0, 1 and 2. To bind an element and test it, match it with a variable and then test with `get max(…)`; or use `?'d . 2`, which matches exactly the elements of 2 or more, once each.
 
 | Program | Answers |
 |---|---|
-| `get [5] set [max(?/x 2)] get ?/x` | `5` |
-| `get [2] set [max(?/x 2)] get ?/x` | `0`<br>`1`<br>`2` |
-| `get [1] set [max(?/x 2)] get ?/x` | none |
-| `get [5] set [?/d . 2] get ?/d` | `3` |
-| `get [3 1 2 0 5] set ?/before . [?/x] . ?/after get max(?/x 2) set ?/x get ?/x` | `2`<br>`3`<br>`5` |
+| `get [5] set [max(?'x 2)] get ?'x` | `5` |
+| `get [2] set [max(?'x 2)] get ?'x` | `0`<br>`1`<br>`2` |
+| `get [1] set [max(?'x 2)] get ?'x` | none |
+| `get [5] set [?'d . 2] get ?'d` | `3` |
+| `get [3 1 2 0 5] set ?'before . [?'x] . ?'after get max(?'x 2) set ?'x get ?'x` | `2`<br>`3`<br>`5` |
 
 ## Quantifiers `all`, `any`, `one`
 
@@ -391,20 +391,20 @@ As a test on an element, `max(?/x 2)` keeps elements of 2 or more, but at the bo
 |---|---|
 | `all ( get 1 \| get 2 )` | `1`<br>`2` |
 | `one ( get 1 \| get 2 \| get 3 )` | `2` |
-| `get {1 2 3} one ( set {?/x} \. ?/rest ) get [?/x ?/rest]` | `[2 {1 3}]` |
-| `any ( ( get [1 2] set ?/a . ?/b get ?/a ) \| get :other )` | `patterns:other` |
+| `get {1 2 3} one ( set {?'x} \. ?'rest ) get [?'x ?'rest]` | `[2 {1 3}]` |
+| `any ( ( get [1 2] set ?'a . ?'b get ?'a ) \| get :other )` | `patterns:other` |
 | `any ( get 1 set 2 \| get 3 )` | `3` |
 | `get {1 2 3 4} exe .sum-once` | `10` |
 
 ## Membership `in(…)`
 
-`in(S)` is any element of the set S. Its argument is an input: with `set` it tests membership, and with `get` it gives each element as a separate answer. If S is not yet known when the match reaches it (as in `[in(?/s) ?/s]`), the check waits until the rest of the match is done; if S is still unknown then, that is an error, not a failure. Types are sets, so `in(^u8)` means "any byte".
+`in(S)` is any element of the set S. Its argument is an input: with `set` it tests membership, and with `get` it gives each element as a separate answer. If S is not yet known when the match reaches it (as in `[in(?'s) ?'s]`), the check waits until the rest of the match is done; if S is still unknown then, that is an error, not a failure. Types are sets, so `in(^u8)` means "any byte".
 
 | Program | Answers |
 |---|---|
-| `get {1 2 3} set ?/s get 2 set in(?/s)` | `2` |
-| `get [2 {1 2 3}] set [in(?/s) ?/s] get ?/s` | `{1 2 3}` |
-| `get [5 {1 2 3}] set [in(?/s) ?/s] get ?/s` | none |
+| `get {1 2 3} set ?'s get 2 set in(?'s)` | `2` |
+| `get [2 {1 2 3}] set [in(?'s) ?'s] get ?'s` | `{1 2 3}` |
+| `get [5 {1 2 3}] set [in(?'s) ?'s] get ?'s` | none |
 | `get in({1 2 3})` | `1`<br>`2`<br>`3` |
 | `get [in({1 2}) in({:a :b})]` | `[1 patterns:a]`<br>`[1 patterns:b]`<br>`[2 patterns:a]`<br>`[2 patterns:b]` |
 | `get [1 2 3] set [in(^u8) in(^u8) in(^u8)] get :bytes` | `patterns:bytes` |
@@ -416,4 +416,4 @@ A repeated variable joins two parts of a structure.
 
 | Program | Answers |
 |---|---|
-| `get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]  set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]  get [?/name ?/dept]` | `[patterns:ada patterns:math]` |
+| `get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]  set [{[?'id ?'name]} \. ?'people  {[?'id ?'dept]} \. ?'depts]  get [?'name ?'dept]` | `[patterns:ada patterns:math]` |

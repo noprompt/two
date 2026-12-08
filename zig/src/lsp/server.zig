@@ -485,7 +485,7 @@ test "full-text LSP edits and hovers release parsed values on every request" {
     try publish(&session.writer, hover);
     for (0..256) |i| {
         const edit = if (i % 2 == 0)
-            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { set [?/a ?/b] get [18446744073709551615 ?/b] }\n"}]}}
+            \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { set [?'a ?'b] get [18446744073709551615 ?'b] }\n"}]}}
         else
             \\{"method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///virtual/main.two"},"contentChanges":[{"text":".main { get [18446744073709551615\n"}]}}
         ;

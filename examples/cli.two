@@ -9,28 +9,28 @@ req std/proc
 /// anything else                              usage on stderr, exit status 2
 !main
 {  exe std/os!args
-   (  (  set ["greet" ?/name]
-         get "hello, " . ?/name . "\n"
+   (  (  set ["greet" ?'name]
+         get "hello, " . ?'name . "\n"
          exe !out
       |  set ["home"]
          get "HOME"
          exe std/os!env
-         (  set [std/os:ok ?/dir]
-            get ?/dir . "\n"
+         (  set [std/os:ok ?'dir]
+            get ?'dir . "\n"
             exe !out
          |  set [std/os:none]
             get "HOME is not set\n"
             exe !err
             get 1
             exe std/os!exit )
-      |  set ["upper" ?/text]
-         get ["tr" ["a-z" "A-Z"] (?/text . "\n")]
+      |  set ["upper" ?'text]
+         get ["tr" ["a-z" "A-Z"] (?'text . "\n")]
          exe std/proc!run
-         (  set [std/proc:ok 0 ?/result ?/errors]
-            get ?/result
+         (  set [std/proc:ok 0 ?'result ?'errors]
+            get ?'result
             exe !out
-         |  set [std/proc:error ?/why]
-            get ?/why . "\n"
+         |  set [std/proc:error ?'why]
+            get ?'why . "\n"
             exe !err
             get 1
             exe std/os!exit ) )
@@ -41,18 +41,18 @@ req std/proc
 
 /// text → written to stdout
 !out
-{  set ?/text
+{  set ?'text
    exe std/io!stdout
-   set [std/io:ok ?/h]
-   get [?/h ?/text]
+   set [std/io:ok ?'h]
+   get [?'h ?'text]
    exe std/io!write
    set [std/io:ok] }
 
 /// text → written to stderr
 !err
-{  set ?/text
+{  set ?'text
    exe std/io!stderr
-   set [std/io:ok ?/h]
-   get [?/h ?/text]
+   set [std/io:ok ?'h]
+   get [?'h ?'text]
    exe std/io!write
    set [std/io:ok] }

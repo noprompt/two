@@ -1,0 +1,6 @@
+req mod/a
+
+.main
+{  get [3 7]
+   set [mod/a@k'v mod/a@!k'v]
+   get [mod/a@!k'v mod/a@k'v] }

@@ -3,18 +3,18 @@ req sets
 /// first answer: a uniformly random u32; all answers: every u32 once
 .any-u32
 {  get ^u32
-   set {?/x} \. ?/rest
-   get ?/x }
+   set {?'x} \. ?'rest
+   get ?'x }
 
 /// first answer: a uniformly random ordering of the set
 .shuffle
 { exe sets.permutations }
 
 .subset-sum
-{  set [?/s ?/target]
-   get ?/s
-   set ?/pick \. ?/rest
-   get ?/pick
+{  set [?'s ?'target]
+   get ?'s
+   set ?'pick \. ?'rest
+   get ?'pick
    exe sets.sum-once
-   set ?/target
-   get ?/pick }
+   set ?'target
+   get ?'pick }

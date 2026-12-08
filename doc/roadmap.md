@@ -98,7 +98,7 @@ on purpose.
   all any one job` (and `req`, `end` in declarations), so code aligns.
 - A file is a module named by its path from the project root; `std/…` is
   built in. Names from other modules are always written in full
-  (`mod/a.word`, `mod/a!word`, `mod/a:sym`, `mod/a^set`, `mod/a@kind`).
+  (`mod/a.word`, `mod/a!word`, `mod/a:sym`, `mod/a^set`, `mod/a@kind'var`).
 - No aliases, no private words, no imports of words, no modules inside a
   file.
 - Repetition is `many(p n m)` (counts are patterns); no postfix `p{n,m}`,
@@ -137,14 +137,11 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The naming decision above lists `mod/a@kind` as a fully qualified
-  name. The reference lexer and parser reject `get mod/a@k/v` with
-  `expected a pattern`.
 - The spec (§5.7) lists a warning for matching only `std/io:ok` after
   `std/io.read` (the read word is `std/io!read`). The reference analyzer
   in `interp/src/analyze.ml` never emits this warning.
 - The singleton-pick rule (§4.3) leaves the set difference. Matching
-  `{1.0} \. ?/rest` against `^f64` returns the whole of `^f64` as the
+  `{1.0} \. ?'rest` against `^f64` returns the whole of `^f64` as the
   remainder.
 - The OCaml reference reproduces the reported `SIGFPE` when
   `std/float.parse` receives `"1e4611686018427387903"`. The process

@@ -25,7 +25,7 @@ not inside any module.
   modules is still open).
 - **Strings** are their own kind of object (Unicode code points).
 - **Number widths** follow option A (the width belongs to the pattern), but
-  only `lists.two` writes them out (`0^u32`, `(?/n . 1)^u32`), to show what
+  only `lists.two` writes them out (`0^u32`, `(?'n . 1)^u32`), to show what
   that looks like.
 
 ## What each file shows
@@ -142,7 +142,7 @@ precedence, reused variables, `?` variables in `( )` loops, floundering,
 
 **What works well**
 
-- **`set` as `let`.** `exe .f  set ?/r` reads as "call f, name the
+- **`set` as `let`.** `exe .f  set ?'r` reads as "call f, name the
   result", and destructuring, binding and testing are the same thing.
 - **Case analysis with `|`.** Every arm runs, the ones whose patterns don't
   match fail, and nothing is hidden (`json.encode`).
@@ -152,11 +152,11 @@ precedence, reused variables, `?` variables in `( )` loops, floundering,
 - **Parsing by matching.** `json.decode` splits the string at every `", "`
   and lets the wrong splits fail. It mirrors `json.encode` almost line for
   line.
-- **`\.` as an enumerator.** `set ?/sub \. ?/rest` is the power set and
-  `set {?/x} \. ?/rest` is a lazy Fisher–Yates shuffle, so seeded random
+- **`\.` as an enumerator.** `set ?'sub \. ?'rest` is the power set and
+  `set {?'x} \. ?'rest` is a lazy Fisher–Yates shuffle, so seeded random
   sampling needs no special code (`rand.two`).
 - **Loops through custom variables.** `stats.walk` is a `( )` word that
-  keeps all its loop state in `@tally/h` and `@mut/rest`, which answers the
+  keeps all its loop state in `@tally'h` and `@mut'rest`, which answers the
   open question about loop state in practice.
 
 **Deliberate choices**
@@ -174,9 +174,9 @@ These looked like friction at first, and turned out to be the design:
   want; when each call should rebind, a custom variable (`@mut`) does it.
 - **A word decides its own defaults.** A custom variable that was never
   written can't be read, so `stats.histogram` says what an empty input
-  gives: `( get @tally/h ; get {} )`.
+  gives: `( get @tally'h ; get {} )`.
 - **Every rest is named.** There are no anonymous variables, so a pattern
-  names the parts it doesn't use (`?/before`, `?/other-people`).
+  names the parts it doesn't use (`?'before`, `?'other-people`).
 
 Everything else first listed here has since been fixed: `one` folds over a
 set once, numbers default to 64 bits, `///` comments work at every level,

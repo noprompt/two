@@ -2,8 +2,8 @@
 /// at the top level too.
 /// Adds one.
 .inc
-{  set ?/x
-   get ?/x + 1 }
+{  set ?'x
+   get ?'x + 1 }
 
 .pick
 {  /// between controls

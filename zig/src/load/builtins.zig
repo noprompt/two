@@ -83,7 +83,7 @@ pub const modules = [_]Module{
 pub const prelude =
     \\@mut {
     \\  new { nop "the state is the value" }
-    \\  set { set [?/in ?/cur]  get ?/in }
-    \\  get { set ?/v  get [?/v ?/v] }
+    \\  set { set [?'in ?'cur]  get ?'in }
+    \\  get { set ?'v  get [?'v ?'v] }
     \\}
 ;

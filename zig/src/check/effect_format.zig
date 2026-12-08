@@ -308,7 +308,7 @@ test "symbolic entries use the reference spelling for lists.member" {
         .output = item,
     }, &out.writer);
     // interp/_build/default/bin/main.exe --effects examples/lists.two
-    try std.testing.expectEqualStrings("([?/a (?/b . [])] ?/a)", out.written());
+    try std.testing.expectEqualStrings("([?'a (?'b . [])] ?'a)", out.written());
     try std.testing.expectEqual(@as(usize, 0), heap.live);
 }
 
@@ -329,7 +329,7 @@ test "symbolic entries use the reference spelling for json.digits" {
     try write(gpa, &heap, .{ .bindings = h, .input = n, .output = s }, &out.writer);
     // interp/_build/default/bin/main.exe --effects examples/json.two
     try std.testing.expectEqualStrings(
-        "(min(?/a 10) in(^(\"\" . many(in({\"0\" \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\" \"9\"})))))",
+        "(min(?'a 10) in(^(\"\" . many(in({\"0\" \"1\" \"2\" \"3\" \"4\" \"5\" \"6\" \"7\" \"8\" \"9\"})))))",
         out.written(),
     );
     try std.testing.expectEqual(@as(usize, 0), heap.live);

@@ -5,47 +5,47 @@ req std/io
 
 /// a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest
 .header
-{  set x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest
-   get [?/count ?/offset ?/rest] }
+{  set x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest
+   get [?'count ?'offset ?'rest] }
 
 /// the same pattern, the other way: [count offset rest] → bytes
 .write-header
-{  set [?/count ?/offset ?/rest]
-   get x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest }
+{  set [?'count ?'offset ?'rest]
+   get x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest }
 
 /// length-prefixed strings, one after another: bytes → a list of texts
 .strings
 {  set x""
    get []
-|  set u16be(?/n) . sized(?/n utf8(?/text)) . ?/rest
-   get ?/rest
+|  set u16be(?'n) . sized(?'n utf8(?'text)) . ?'rest
+   get ?'rest
    exe .strings
-   set ?/more
-   get [?/text] . ?/more }
+   set ?'more
+   get [?'text] . ?'more }
 
 /// a byte → its two halves
 .nibbles
-{  set u8(16 * ?/hi^u4 + ?/lo^u4)
-   get [?/hi ?/lo] }
+{  set u8(16 * ?'hi^u4 + ?'lo^u4)
+   get [?'hi ?'lo] }
 
 .cuts
-{  set ?/a . ?/b
-   get [?/a ?/b] }
+{  set ?'a . ?'b
+   get [?'a ?'b] }
 
 .same-bytes
-{  set many(byte(?/b) ?/n ?/n)
-   get [?/b ?/n] }
+{  set many(byte(?'b) ?'n ?'n)
+   get [?'b ?'n] }
 
 .is-byte
 { set in(std/bytes^byte) }
 
 .float
-{  set f32le(?/x)
-   get [?/x f64be(?/x)] }
+{  set f32le(?'x)
+   get [?'x f64be(?'x)] }
 
 .text
-{  set utf8(?/t)
-   get [?/t latin1(?/t) utf16le(?/t)] }
+{  set utf8(?'t)
+   get [?'t latin1(?'t) utf16le(?'t)] }
 
 .length
 { exe std/bytes.length }
@@ -92,50 +92,50 @@ req std/io
 /// writes bytes to a file, reads them back whole, then in chunks through a handle
 !tour
 {  exe std/fs!temp-dir
-   set [std/fs:ok ?/dir]
-   get ?/dir . "/data.bin"
-   set ?/f
-   get [?/f (x"00ff10" . u32le(123456) . utf8("λ"))]
+   set [std/fs:ok ?'dir]
+   get ?'dir . "/data.bin"
+   set ?'f
+   get [?'f (x"00ff10" . u32le(123456) . utf8("λ"))]
    exe std/fs!write-bytes
    exe std/io!print
-   get ?/f
+   get ?'f
    exe std/fs!read-bytes
    exe std/io!print
-   get [std/io:read ?/f std/io:bytes]
+   get [std/io:read ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?/h]
-   get ?/h
+   set [std/io:ok ?'h]
+   get ?'h
    exe std/io!read
    exe std/io!print
-   get [?/h 2]
+   get [?'h 2]
    exe std/io!read-bytes
    exe std/io!print
-   get [?/h 100]
+   get [?'h 100]
    exe std/io!read-bytes
    exe std/io!print
-   get [?/h 100]
+   get [?'h 100]
    exe std/io!read-bytes
    exe std/io!print
-   get ?/h
+   get ?'h
    exe std/io!close
-   get [std/io:append ?/f std/io:bytes]
+   get [std/io:append ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?/out]
-   get [?/out x"0a"]
+   set [std/io:ok ?'out]
+   get [?'out x"0a"]
    exe std/io!write
    exe std/io!print
-   get [?/out "text"]
+   get [?'out "text"]
    exe std/io!write
    exe std/io!print
-   get ?/out
+   get ?'out
    exe std/io!close
-   get ?/f
+   get ?'f
    exe std/fs!info
-   set [std/fs:ok [?/kind ?/size ?/when]]
-   get ?/size
+   set [std/fs:ok [?'kind ?'size ?'when]]
+   get ?'size
    exe std/io!print
-   get ?/f
+   get ?'f
    exe std/fs!remove
-   get ?/dir
+   get ?'dir
    exe std/fs!remove
    exe std/io!print }

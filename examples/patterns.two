@@ -7,9 +7,9 @@ req std/unicode
 ^tree ^([] . many([in(^u8 . ^tree)]))
 
   @fifo {
-    new { set ?/v  get [?/v] }
-    set { set [?/in ?/q]  get ?/q . [?/in] }
-    get { set [?/v] . ?/q  get [?/v ?/q] }
+    new { set ?'v  get [?'v] }
+    set { set [?'in ?'q]  get ?'q . [?'in] }
+    get { set [?'v] . ?'q  get [?'v ?'q] }
   }
 
   .num-get        { get 5 }
@@ -20,88 +20,88 @@ req std/unicode
   .sym-set        { get :red  set :red }
   .sym-set-fail   { get :red  set :blue }
 
-  .var-get        { get 7  set ?/x  get [?/x ?/x] }
-  .var-get-fail   { get ?/x }
-  .var-set        { get 7  set ?/x  get ?/x }
-  .var-set-twice  { get 7  set ?/x  get 8  set ?/x }
+  .var-get        { get 7  set ?'x  get [?'x ?'x] }
+  .var-get-fail   { get ?'x }
+  .var-set        { get 7  set ?'x  get ?'x }
+  .var-set-twice  { get 7  set ?'x  get 8  set ?'x }
 
   .list-get       { get [1 :red "hi"] }
-  .list-set       { get [1 2 3]  set [?/a ?/b ?/c]  get [?/c ?/b ?/a] }
-  .list-set-fail  { get [1 2]  set [?/a ?/b ?/c] }
+  .list-set       { get [1 2 3]  set [?'a ?'b ?'c]  get [?'c ?'b ?'a] }
+  .list-set-fail  { get [1 2]  set [?'a ?'b ?'c] }
   .nil-get        { get [] }
   .nil-set        { get []  set [] }
 
   .cat-get        { get [1 2] . [3] . [] }
-  .cat-set        { get [1 2 3]  set ?/a . ?/b  get [?/a ?/b] }
-  .head-tail      { get [1 2 3]  set [?/h] . ?/t  get [?/h ?/t] }
-  .find           { get [1 2 1]  set ?/before . [1] . ?/after  get [?/before ?/after] }
+  .cat-set        { get [1 2 3]  set ?'a . ?'b  get [?'a ?'b] }
+  .head-tail      { get [1 2 3]  set [?'h] . ?'t  get [?'h ?'t] }
+  .find           { get [1 2 1]  set ?'before . [1] . ?'after  get [?'before ?'after] }
   .disj-list      { get [1 2] \. [3] }
 
   .str-get        { get "ab" . "cd" }
-  .str-set        { get "[1 2]"  set "[" . ?/body . "]"  get ?/body }
+  .str-set        { get "[1 2]"  set "[" . ?'body . "]"  get ?'body }
   .str-not-list   { get "ab"  set [97 98] }
   .char-get       { get char(955) . "x" }
-  .char-set       { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }
-  .char-split     { get "abc"  set ?/before . char(98) . ?/after  get [?/before ?/after] }
+  .char-set       { get "hi"  set char(?'c) . ?'rest  get [?'c ?'rest] }
+  .char-split     { get "abc"  set ?'before . char(98) . ?'after  get [?'before ?'after] }
 
   .add-get        { get 2 + 3 }
-  .add-set        { get 3  set ?/a + ?/b  get [?/a ?/b] }
-  .dec            { get 5  set ?/x + 1  get ?/x }
+  .add-set        { get 3  set ?'a + ?'b  get [?'a ?'b] }
+  .dec            { get 5  set ?'x + 1  get ?'x }
   .dot-numbers    { get 2 . 3 }
   .plus-lists     { get [1] + [2] }
-  .dec-zero       { get 0  set ?/x + 1  get ?/x }
-  .le             { get 5  set 2 + ?/d  get ?/d }
-  .not-le         { get 1  set 2 + ?/d  get ?/d }
+  .dec-zero       { get 0  set ?'x + 1  get ?'x }
+  .le             { get 5  set 2 + ?'d  get ?'d }
+  .not-le         { get 1  set 2 + ?'d  get ?'d }
   .mul-get        { get 6 * 7 }
-  .mul-set        { get 12  set ?/a * ?/b  get [?/a ?/b] }
-  .mul-prime      { get 13  set ?/a * ?/b  get [?/a ?/b] }
+  .mul-set        { get 12  set ?'a * ?'b  get [?'a ?'b] }
+  .mul-prime      { get 13  set ?'a * ?'b  get [?'a ?'b] }
   .precedence     { get 2 * 3 + 4 }
-  .divmod         { get 47  set 5 * ?/q + ?/d^u3  get max(?/d 4)  set 4  get [?/q ?/d] }
-  .zero-product   { get 0  set 3 * ?/x^u2  get ?/x }
+  .divmod         { get 47  set 5 * ?'q + ?'d^u3  get max(?'d 4)  set 4  get [?'q ?'d] }
+  .zero-product   { get 0  set 3 * ?'x^u2  get ?'x }
 
   .width-get      { get (250 + 5)^u8 }
   .width-get-fail { get (250 + 10)^u8 }
-  .width-set      { get 200  set ?/n^u8  get ?/n }
-  .width-set-fail { get 300  set ?/n^u8  get ?/n }
+  .width-set      { get 200  set ?'n^u8  get ?'n }
+  .width-set-fail { get 300  set ?'n^u8  get ?'n }
 
   .type-get       { get ^u2 }
   .type-set       { get {0 1 2 3}  set ^u2 }
 
   .set-get        { get {3 1 2 1} }
-  .set-set        { get {1 2}  set {?/x ?/y}  get [?/x ?/y] }
-  .set-same       { get {1}  set {?/x ?/y}  get [?/x ?/y] }
+  .set-set        { get {1 2}  set {?'x ?'y}  get [?'x ?'y] }
+  .set-same       { get {1}  set {?'x ?'y}  get [?'x ?'y] }
   .empty-set      { get {}  set {} }
 
   .union-get      { get {1 2} . {2 3} }
-  .union-set      { get {1 2}  set ?/a . ?/b  get [?/a ?/b] }
-  .member         { get 2  set ?/w  get {?/w} . {1 2 3}  set {1 2 3}  get :member }
+  .union-set      { get {1 2}  set ?'a . ?'b  get [?'a ?'b] }
+  .member         { get 2  set ?'w  get {?'w} . {1 2 3}  set {1 2 3}  get :member }
 
   .disj-get       { get {1} \. {2} }
   .disj-get-fail  { get {1} \. {1} }
-  .disj-set       { get {1 2}  set ?/a \. ?/b  get [?/a ?/b] }
-  .pick           { get {1 2 3}  set {?/x} \. ?/rest  get [?/x ?/rest] }
-  .pick-union     { get {1 2}  set {?/x} . ?/rest  get [?/x ?/rest] }
-  .neq            { get [1 2]  set [?/x ?/y]  get {?/x} \. {?/y}  get :different }
-  .neq-fail       { get [1 1]  set [?/x ?/y]  get {?/x} \. {?/y}  get :different }
-  .not-in         { get 4  set ?/x  get {?/x} \. {1 2 3}  get :absent }
-  .not-in-fail    { get 2  set ?/x  get {?/x} \. {1 2 3}  get :absent }
+  .disj-set       { get {1 2}  set ?'a \. ?'b  get [?'a ?'b] }
+  .pick           { get {1 2 3}  set {?'x} \. ?'rest  get [?'x ?'rest] }
+  .pick-union     { get {1 2}  set {?'x} . ?'rest  get [?'x ?'rest] }
+  .neq            { get [1 2]  set [?'x ?'y]  get {?'x} \. {?'y}  get :different }
+  .neq-fail       { get [1 1]  set [?'x ?'y]  get {?'x} \. {?'y}  get :different }
+  .not-in         { get 4  set ?'x  get {?'x} \. {1 2 3}  get :absent }
+  .not-in-fail    { get 2  set ?'x  get {?'x} \. {1 2 3}  get :absent }
 
   .entry-get      { get ("a" 1) }
-  .entry-set      { get ("a" 1)  set (?/k ?/v)  get [?/k ?/v] }
+  .entry-set      { get ("a" 1)  set (?'k ?'v)  get [?'k ?'v] }
   .map-get        { get {("a" 1)} . {("b" 2)} }
   .map-get-fail   { get {("a" 1)} . {("a" 2)} }
-  .map-set        { get {("a" 1) ("b" 2) 3}  set {("a" ?/v)} \. ?/rest  get [?/v ?/rest] }
-  .map-each       { get {("a" 1) ("b" 2)}  set {(?/k ?/v)} \. ?/rest  get [?/k ?/v] }
+  .map-set        { get {("a" 1) ("b" 2) 3}  set {("a" ?'v)} \. ?'rest  get [?'v ?'rest] }
+  .map-each       { get {("a" 1) ("b" 2)}  set {(?'k ?'v)} \. ?'rest  get [?'k ?'v] }
 
   .vec-get        { get <1 2 3> }
   .vec-add        { get <1 2 3> + <4 5 6> }
   .vec-scale      { get 2 * <1 2 3> }
   .vec-sizes      { get <1 2> + <1 2 3> }
-  .vec-parts      { get <3 4>  set <?/x ?/y>  get [?/x ?/y] }
-  .vec-not-list   { get <3 4>  set [?/x ?/y] }
-  .vec-split      { get <1 1>  set ?/a + ?/b  get [?/a ?/b] }
-  .vec-divide     { get <6 9>  set 3 * ?/v  get ?/v }
-  .vec-factor     { get <6 9>  set ?/k * <2 3>  get ?/k }
+  .vec-parts      { get <3 4>  set <?'x ?'y>  get [?'x ?'y] }
+  .vec-not-list   { get <3 4>  set [?'x ?'y] }
+  .vec-split      { get <1 1>  set ?'a + ?'b  get [?'a ?'b] }
+  .vec-divide     { get <6 9>  set 3 * ?'v  get ?'v }
+  .vec-factor     { get <6 9>  set ?'k * <2 3>  get ?'k }
   .vec-matrix     { get <<1 2> <3 4>> + <<10 20> <30 40>> }
   .vec-points     { get {<1 2> <1 3>} }
 
@@ -113,11 +113,11 @@ req std/unicode
   .flt-mixed      { get 1 + 1.5 }
   .flt-nan        { get nan  set nan }
   .flt-zeros      { get 0.0  set -0.0 }
-  .flt-check      { get 0.1  set ?/x^f32 }
+  .flt-check      { get 0.1  set ?'x^f32 }
   .flt-order      { get {2.5 -1.0 nan -0.0 0.0 inf} }
-  .flt-minus      { get 3.0  set ?/a + 1.0  get ?/a }
-  .flt-divide     { get 1.0  set 3.0 * ?/a  get ?/a }
-  .flt-linear     { get 7.0  set 2.0 * ?/a + 1.0  get ?/a }
+  .flt-minus      { get 3.0  set ?'a + 1.0  get ?'a }
+  .flt-divide     { get 1.0  set 3.0 * ?'a  get ?'a }
+  .flt-linear     { get 7.0  set 2.0 * ?'a + 1.0  get ?'a }
   .flt-saturate   { get (448.0 + 448.0)^f8 }
   .flt-type       { get 1.5  set in(^f32) }
   .flt-vec        { get 2.0 * <1.5 2.5> + <0.5 0.25> }
@@ -125,39 +125,39 @@ req std/unicode
   .by-hex         { get x"89504e47" }
   .by-ascii       { get b"PNG\r\n" }
   .by-cat         { get x"8950" . x"4e47" }
-  .by-prefix      { get x"89504e47"  set x"8950" . ?/rest  get ?/rest }
-  .by-byte        { get x"a7"  set byte(?/n)  get ?/n }
+  .by-prefix      { get x"89504e47"  set x"8950" . ?'rest  get ?'rest }
+  .by-byte        { get x"a7"  set byte(?'n)  get ?'n }
   .by-set         { get x"41"  set in(std/bytes^byte) }
   .by-not-text    { get x"6162"  set "ab" }
   .pk-get         { get [u32be(1) u32le(1) i16le(-2)] }
-  .pk-set         { get x"00000001"  set u32be(?/n)  get ?/n }
+  .pk-set         { get x"00000001"  set u32be(?'n)  get ?'n }
   .pk-range       { get u8(300) }
-  .pk-record      { get x"444154410300aabb"  set b"DATA" . u16le(?/count) . ?/rest  get [?/count ?/rest] }
-  .pk-nibbles     { get x"a7"  set u8(16 * ?/hi^u4 + ?/lo^u4)  get [?/hi ?/lo] }
+  .pk-record      { get x"444154410300aabb"  set b"DATA" . u16le(?'count) . ?'rest  get [?'count ?'rest] }
+  .pk-nibbles     { get x"a7"  set u8(16 * ?'hi^u4 + ?'lo^u4)  get [?'hi ?'lo] }
   .pk-utf8        { get utf8("héllo") }
-  .pk-utf8-set    { get x"68c3a96c6c6f"  set utf8(?/t)  get ?/t }
-  .pk-utf8-bad    { get x"ff"  set utf8(?/t) }
-  .pk-float       { get x"0000c03f"  set f32le(?/x)  get ?/x }
-  .sz-prefix      { get x"0003616263ffff"  set u16be(?/n) . sized(?/n ?/body) . ?/rest  get [?/body ?/rest] }
-  .sz-count       { get "hello"  set sized(?/n ?/s)  get ?/n }
-  .sz-check       { get [1 2 3]  set sized(2 ?/l) }
+  .pk-utf8-set    { get x"68c3a96c6c6f"  set utf8(?'t)  get ?'t }
+  .pk-utf8-bad    { get x"ff"  set utf8(?'t) }
+  .pk-float       { get x"0000c03f"  set f32le(?'x)  get ?'x }
+  .sz-prefix      { get x"0003616263ffff"  set u16be(?'n) . sized(?'n ?'body) . ?'rest  get [?'body ?'rest] }
+  .sz-count       { get "hello"  set sized(?'n ?'s)  get ?'n }
+  .sz-check       { get [1 2 3]  set sized(2 ?'l) }
 
-  .mut            { get [1 2]  set [@mut/x @mut/x]  get @mut/x }
-  .fifo           { get [1 2 3]  set [@fifo/q @fifo/q @fifo/q]  get [@fifo/q @fifo/q] }
-  .read-unset     { get @mut/x }
+  .mut            { get [1 2]  set [@mut'x @mut'x]  get @mut'x }
+  .fifo           { get [1 2 3]  set [@fifo'q @fifo'q @fifo'q]  get [@fifo'q @fifo'q] }
+  .read-unset     { get @mut'x }
 
   .max-get        { get max(3 5) }
-  .max-get-fail   { get max(?/x 5) }
-  .max-set        { get 2  set max(?/a ?/b)  get [?/a ?/b] }
-  .upto           { get 4  set max(?/x 4)  get ?/x }
-  .below          { get 4  set max(?/x + 1  4)  get ?/x }
-  .le-max         { get [2 5]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
-  .le-max-fail    { get [5 2]  set [?/x ?/y]  get max(?/x ?/y)  set ?/y  get :le }
+  .max-get-fail   { get max(?'x 5) }
+  .max-set        { get 2  set max(?'a ?'b)  get [?'a ?'b] }
+  .upto           { get 4  set max(?'x 4)  get ?'x }
+  .below          { get 4  set max(?'x + 1  4)  get ?'x }
+  .le-max         { get [2 5]  set [?'x ?'y]  get max(?'x ?'y)  set ?'y  get :le }
+  .le-max-fail    { get [5 2]  set [?'x ?'y]  get max(?'x ?'y)  set ?'y  get :le }
 
   .min-get        { get min(3 5) }
-  .min-set        { get 5  set min(?/a^u3 ?/b^u3)  get [?/a ?/b] }
-  .from           { get 253  set min(?/x^u8 253)  get ?/x }
-  .from-default   { get 18446744073709551613  set min(?/x 18446744073709551613)  get ?/x }
+  .min-set        { get 5  set min(?'a^u3 ?'b^u3)  get [?'a ?'b] }
+  .from           { get 253  set min(?'x^u8 253)  get ?'x }
+  .from-default   { get 18446744073709551613  set min(?'x 18446744073709551613)  get ?'x }
   .default-max    { get 18446744073709551615 }
   .default-over   { get 18446744073709551615 + 1 }
   .wider          { get (18446744073709551615 + 1)^u65 }
@@ -166,11 +166,11 @@ req std/unicode
   .neg-width      { get -128^i8 }
   .neg-width-fail { get -129^i8 }
   .neg-type       { get ^i2 }
-  .neg-dec        { get -3  set ?/x^i8 + 1  get ?/x }
-  .neg-unsigned   { get -3  set ?/x + 1  get ?/x }
-  .neg-split      { get -3  set ?/a^i2 + ?/b^i2  get [?/a ?/b] }
-  .negate         { get 0  set ?/n^i64 + 5  get ?/n }
-  .neg-half       { get -6  set 2 * ?/x^i8  get ?/x }
+  .neg-dec        { get -3  set ?'x^i8 + 1  get ?'x }
+  .neg-unsigned   { get -3  set ?'x + 1  get ?'x }
+  .neg-split      { get -3  set ?'a^i2 + ?'b^i2  get [?'a ?'b] }
+  .negate         { get 0  set ?'n^i64 + 5  get ?'n }
+  .neg-half       { get -6  set 2 * ?'x^i8  get ?'x }
 
   .lang-get       { get ^("ab" . many("c")) }
   .lang-mem       { get "abccc"  set in(^("ab" . many("c"))) }
@@ -188,7 +188,7 @@ req std/unicode
   .cs-control     { get char(7)  set in(std/ascii^control) }
   .cs-listed      { get {"0" "1" "2" "3" "4" "5" "6" "7" "8" "9"} }
   .cs-word        { get "x_1"  set in(^(in(std/ascii^alpha) . many(in(std/ascii^alnum . {"_"})))) }
-  .cs-minus       { get std/unicode^char  set {"a"} \. ?/rest  get ?/rest }
+  .cs-minus       { get std/unicode^char  set {"a"} \. ?'rest  get ?'rest }
 
   .set-list       { get in(^color) }
   .set-mem        { get patterns:red  set in(^color) }
@@ -199,44 +199,44 @@ req std/unicode
   .set-name       { get [^point ^tree] }
   .many-get       { get many("ab" 1 3) }
   .many-each      { get many(in({"a" "b"}) 2 2) }
-  .many-count     { get "ababab"  set many("ab" ?/n ?/n)  get ?/n }
-  .many-period    { get "ababab"  set many(?/x ?/n ?/n)  get [?/x ?/n] }
-  .many-equal     { get [7 7 7]  set many([?/x] ?/n ?/n)  get [?/x ?/n] }
-  .many-unequal   { get [7 8 7]  set many([?/x]) }
-  .many-set       { get {1 2 3}  set many({in(^u8)} ?/n ?/n)  get ?/n }
+  .many-count     { get "ababab"  set many("ab" ?'n ?'n)  get ?'n }
+  .many-period    { get "ababab"  set many(?'x ?'n ?'n)  get [?'x ?'n] }
+  .many-equal     { get [7 7 7]  set many([?'x] ?'n ?'n)  get [?'x ?'n] }
+  .many-unequal   { get [7 8 7]  set many([?'x]) }
+  .many-set       { get {1 2 3}  set many({in(^u8)} ?'n ?'n)  get ?'n }
   .many-set-not   { get {1 2 300}  set many({in(^u8)}) }
   .lang-mem-fail  { get "abcd"  set in(^("ab" . many("c"))) }
   .lang-finite    { get ^("a" . in({"b" "c"}) . "!") }
-  .lang-pick      { get ^("ab" . many("c"))  set {"abc"} \. ?/rest  get ?/rest }
+  .lang-pick      { get ^("ab" . many("c"))  set {"abc"} \. ?'rest  get ?'rest }
   .lang-list      { get [1 2 3 2 3]  set in(^([1] . many([2 3]))) }
   .lang-bytes     { get [7 200 3]  set in(^(many([in(^u8)]))) }
   .lang-bytes-not { get [7 300 3]  set in(^(many([in(^u8)]))) }
   .lang-string    { get "héllo"  set in(^("" . many(char(in(^u21))))) }
-  .lang-bound     { get "ab"  set ?/w  get ^(?/w . many(?/w)) }
+  .lang-bound     { get "ab"  set ?'w  get ^(?'w . many(?'w)) }
   .lang-equal     { get ^("x" . many("x"))  set ^(many("x") . "x") }
 
-  .elem-max       { get [5]  set [max(?/x 2)]  get ?/x }
-  .elem-max-edge  { get [2]  set [max(?/x 2)]  get ?/x }
-  .elem-max-fail  { get [1]  set [max(?/x 2)]  get ?/x }
-  .elem-plus      { get [5]  set [?/d . 2]  get ?/d }
-  .select         { get [3 1 2 0 5]  set ?/before . [?/x] . ?/after  get max(?/x 2)  set ?/x  get ?/x }
+  .elem-max       { get [5]  set [max(?'x 2)]  get ?'x }
+  .elem-max-edge  { get [2]  set [max(?'x 2)]  get ?'x }
+  .elem-max-fail  { get [1]  set [max(?'x 2)]  get ?'x }
+  .elem-plus      { get [5]  set [?'d . 2]  get ?'d }
+  .select         { get [3 1 2 0 5]  set ?'before . [?'x] . ?'after  get max(?'x 2)  set ?'x  get ?'x }
 
   .all            { all ( get 1 | get 2 ) }
   .one            { one ( get 1 | get 2 | get 3 ) }
-  .one-pick       { get {1 2 3}  one ( set {?/x} \. ?/rest )  get [?/x ?/rest] }
-  .any            { any ( ( get [1 2]  set ?/a . ?/b  get ?/a ) | get :other ) }
+  .one-pick       { get {1 2 3}  one ( set {?'x} \. ?'rest )  get [?'x ?'rest] }
+  .any            { any ( ( get [1 2]  set ?'a . ?'b  get ?'a ) | get :other ) }
   .any-fallback   { any ( get 1  set 2 | get 3 ) }
   .sum-once {
       set {}  get 0
-    | one ( set {?/x} \. ?/rest )
-      get ?/rest  exe .sum-once  set ?/n
-      get ?/x . ?/n
+    | one ( set {?'x} \. ?'rest )
+      get ?'rest  exe .sum-once  set ?'n
+      get ?'x . ?'n
   }
   .fold           { get {1 2 3 4}  exe .sum-once }
 
-  .in-known       { get {1 2 3}  set ?/s  get 2  set in(?/s) }
-  .in-later       { get [2 {1 2 3}]  set [in(?/s) ?/s]  get ?/s }
-  .in-not         { get [5 {1 2 3}]  set [in(?/s) ?/s]  get ?/s }
+  .in-known       { get {1 2 3}  set ?'s  get 2  set in(?'s) }
+  .in-later       { get [2 {1 2 3}]  set [in(?'s) ?'s]  get ?'s }
+  .in-not         { get [5 {1 2 3}]  set [in(?'s) ?'s]  get ?'s }
   .in-get         { get in({1 2 3}) }
   .in-get-pairs   { get [in({1 2}) in({:a :b})] }
   .in-type        { get [1 2 3]  set [in(^u8) in(^u8) in(^u8)]  get :bytes }
@@ -244,6 +244,6 @@ req std/unicode
 
   .join {
     get [{[1 :ada] [2 :alan]} {[1 :math] [3 :navy]}]
-    set [{[?/id ?/name]} \. ?/people  {[?/id ?/dept]} \. ?/depts]
-    get [?/name ?/dept]
+    set [{[?'id ?'name]} \. ?'people  {[?'id ?'dept]} \. ?'depts]
+    get [?'name ?'dept]
   }

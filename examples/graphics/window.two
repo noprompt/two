@@ -4,30 +4,30 @@ req std/time
 !main
 {  get [640 360]
    exe gfx/window!open
-   (  set [gfx/window:error ?/why]
-      die ?/why
+   (  set [gfx/window:error ?'why]
+      die ?'why
    ;  exe !frames ) }
 
 !frames
-{  set ?/win
-   get [?/win 34 105 185]
+{  set ?'win
+   get [?'win 34 105 185]
    exe gfx/window!clear
    exe .ok
-   get ?/win
+   get ?'win
    exe gfx/window!present
    exe .ok
-   get ?/win
+   get ?'win
    exe gfx/window!poll
    (  set gfx/window:close-requested
-      get ?/win
+      get ?'win
       exe gfx/window!close
    ;  set gfx/window:open
       get 16
       exe std/time!sleep
-      get ?/win
+      get ?'win
       exe !frames ) }
 
 .ok
 {  set gfx/window:ok
-;  set [gfx/window:error ?/why]
-   die ?/why }
+;  set [gfx/window:error ?'why]
+   die ?'why }

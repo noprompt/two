@@ -1073,7 +1073,7 @@ const Solver = struct {
             const first = unknown.?;
             const small = if (first.* == .float_width) Format.find(first.float_width.format).? else fmt;
             if (small != .f8 and small != .f8e5m2)
-                return self.ctx.fail("unsupported: matching float arithmetic with two unknown operands needs a small format for them, such as ?/a^f8 + ?/b^f8", .{});
+                return self.ctx.fail("unsupported: matching float arithmetic with two unknown operands needs a small format for them, such as ?'a^f8 + ?'b^f8", .{});
             const object = try heap.float(target);
             defer heap.release(object);
             const retry: Equation = .{ .pattern = &.{ .operation = op }, .object = object, .float_retry = fmt, .next = next };

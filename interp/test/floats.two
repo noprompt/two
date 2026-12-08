@@ -29,26 +29,26 @@ req std/vec
    set nan }
 
 .fits32
-{ set ?/x^f32 }
+{ set ?'x^f32 }
 
 .minus
-{  set ?/a + 1.0
-   get ?/a }
+{  set ?'a + 1.0
+   get ?'a }
 
 .third
-{  set 3.0 * ?/a
-   get ?/a }
+{  set 3.0 * ?'a
+   get ?'a }
 
 .linear
-{  set 2.0 * ?/a + 1.0
-   get ?/a }
+{  set 2.0 * ?'a + 1.0
+   get ?'a }
 
 .saturate
 { get (448.0 + 448.0)^f8 }
 
 .pairs8
-{  set (?/a + ?/b)^f8
-   get [?/a ?/b] }
+{  set (?'a + ?'b)^f8
+   get [?'a ?'b] }
 
 .all8
 { get in(^f8) }
@@ -63,8 +63,8 @@ req std/vec
 { get 2.0 * <1.5 2.5> + <0.5 0.25> }
 
 .vec-solve
-{  set ?/v + <1.0 1.0>
-   get ?/v }
+{  set ?'v + <1.0 1.0>
+   get ?'v }
 
 .div
 { exe std/float.div }
@@ -94,6 +94,6 @@ req std/vec
 { exe std/vec.dot }
 
 .rotate
-{  set ?/p
-   get [<<0.0 -1.0> <1.0 0.0>> ?/p]
+{  set ?'p
+   get [<<0.0 -1.0> <1.0 0.0>> ?'p]
    exe std/vec.matmul }

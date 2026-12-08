@@ -1,37 +1,37 @@
 req std/float
 
 .nested-pick
-{  set [({0} \. {?/x} \. ?/rest)]
+{  set [({0} \. {?'x} \. ?'rest)]
    get :picked }
 
 .fair
-{  (  set [(0 * ?/x^u128)]
+{  (  set [(0 * ?'x^u128)]
       get :large
    |  get :small ) }
 
 .float-run
-{  set [(0.0 * ?/x)]
+{  set [(0.0 * ?'x)]
    get :rounded }
 
 .wide-sum
-{  set [(?/x^u256 + ?/zero^u0)]
-   get ?/x }
+{  set [(?'x^u256 + ?'zero^u0)]
+   get ?'x }
 
 .wide-product
-{  set [(?/x^u256 * 2)]
-   get ?/x }
+{  set [(?'x^u256 * 2)]
+   get ?'x }
 
 .extrema
-{  set [max(1000000 ?/x ?/y)]
+{  set [max(1000000 ?'x ?'y)]
    get :extreme }
 
 .nested-splits
-{  set [(?/a . ?/b . ?/c . ?/d . ?/e . ?/f . ?/g . ?/h)]
+{  set [(?'a . ?'b . ?'c . ?'d . ?'e . ?'f . ?'g . ?'h)]
    get :split }
 
 .diagonal
-{  set [(0 * ?/a^u128) (0 * ?/b^u128)]
-   get [?/a ?/b] }
+{  set [(0 * ?'a^u128) (0 * ?'b^u128)]
+   get [?'a ?'b] }
 
 .float-parse-show
 {  exe std/float.parse
@@ -42,15 +42,15 @@ req std/float
    exe std/float.show }
 
 .multiplicity
-{  set [(0 * ?/a^u6) (0 * ?/b^u6)]
+{  set [(0 * ?'a^u6) (0 * ?'b^u6)]
    get :same }
 
 .scaled-sum
-{  set 10 * ?/q + ?/d^u4
-   get [?/q ?/d] }
+{  set 10 * ?'q + ?'d^u4
+   get [?'q ?'d] }
 
 .unbound-get
-{ get [in(^f64) in(?/missing)] }
+{ get [in(^f64) in(?'missing)] }
 
 .known-float-max
 {  set max(-0.0 0.0)
@@ -60,65 +60,65 @@ req std/float
 { get (1.0625^f64 + 0.0625^f64)^f8 }
 
 .free-float-max
-{ set max(1.0 ?/x)^f8 }
+{ set max(1.0 ?'x)^f8 }
 
 .set-picks
-{  set [({?/x} \. {?/y} \. ?/rest)]
+{  set [({?'x} \. {?'y} \. ?'rest)]
    get :picked }
 
 .set-union
-{  set [({?/x ?/y} . ?/rest)]
+{  set [({?'x ?'y} . ?'rest)]
    get :covered }
 
 .set-partition
-{  set [({?/x} \. ?/left \. ?/right)]
+{  set [({?'x} \. ?'left \. ?'right)]
    get :partitioned }
 
 .set-overlap
-{  set [({?/x} . ?/left . ?/right)]
+{  set [({?'x} . ?'left . ?'right)]
    get :covered }
 
 .set-bindings
-{  set [({?/x} \. {?/y} \. ?/rest)]
-   get [?/x ?/y ?/rest] }
+{  set [({?'x} \. {?'y} \. ?'rest)]
+   get [?'x ?'y ?'rest] }
 
 .overlap-bindings
-{  set [({?/x} . ?/left . ?/right)]
-   get [?/x ?/left ?/right] }
+{  set [({?'x} . ?'left . ?'right)]
+   get [?'x ?'left ?'right] }
 
 .set-with-empty
-{  set [({} \. {?/x} \. ?/rest)]
+{  set [({} \. {?'x} \. ?'rest)]
    get :picked }
 
 .range-with-hole
-{  set [?/x ({?/x} \. ?/rest)]
-   get [?/rest]
+{  set [?'x ({?'x} \. ?'rest)]
+   get [?'rest]
    exe search.set-picks }
 
 .known-set-pick
-{  set [[?/known] ({?/known} \. ?/rest)]
+{  set [[?'known] ({?'known} \. ?'rest)]
    get :picked }
 
 .single-binding
-{  set [({?/x} \. ?/rest)]
-   get ?/x }
+{  set [({?'x} \. ?'rest)]
+   get ?'x }
 
 .split-bindings
-{  set [(?/left \. ?/right)]
-   get [?/left ?/right] }
+{  set [(?'left \. ?'right)]
+   get [?'left ?'right] }
 
 .union-bindings
-{  set [({?/x ?/y} . ?/rest)]
-   get [?/x ?/y ?/rest] }
+{  set [({?'x ?'y} . ?'rest)]
+   get [?'x ?'y ?'rest] }
 
 .known-picks
-{  set [({0} \. {1} \. ?/rest)]
+{  set [({0} \. {1} \. ?'rest)]
    get :picked }
 
 .known-partition
-{  set [({0} \. ?/left \. ?/right)]
+{  set [({0} \. ?'left \. ?'right)]
    get :partitioned }
 
 .known-union
-{  set [[?/x ?/y] ({?/x ?/y} . ?/rest)]
-   get ?/rest }
+{  set [[?'x ?'y] ({?'x ?'y} . ?'rest)]
+   get ?'rest }

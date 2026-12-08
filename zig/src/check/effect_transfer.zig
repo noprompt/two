@@ -1122,7 +1122,7 @@ test "controls and compound patterns transfer as in OCaml" {
     defer diag.deinit(gpa);
     const source =
         \\.get { get [("ab" :tag) <1 2> 42 1.0] }
-        \\.set { set [?/x ?/x] get ?/x }
+        \\.set { set [?'x ?'x] get ?'x }
         \\.nop { nop [] }
         \\.die { die [] }
         \\.all { all (get 1 | get 2) }
@@ -1130,38 +1130,38 @@ test "controls and compound patterns transfer as in OCaml" {
         \\.one { one (get 1 | get 2) }
         \\!job { job (get 1) }
         \\.new { new [] }
-        \\.sequence { set ?/x get [?/x] }
+        \\.sequence { set ?'x get [?'x] }
         \\.soft { get 1 ; get 2 }
-        \\.local (set ?/x)
-        \\.call { exe .local get ?/x }
+        \\.local (set ?'x)
+        \\.call { exe .local get ?'x }
         \\.block { exe .sequence }
-        \\.width { set ?/n^u8 get ?/n + 1 }
-        \\.split { set "a" . ?/rest . "b" get ?/rest }
+        \\.width { set ?'n^u8 get ?'n + 1 }
+        \\.split { set "a" . ?'rest . "b" get ?'rest }
         \\.member { set in({:a :b}) get [] }
-        \\.set-split { set {?/x} \. ?/rest get [?/x ?/rest] }
-        \\.entry { set (?/x ?/y) get (?/y ?/x) }
-        \\.vector { set <?/x ?/y> get <?/y ?/x> + <1 2> }
+        \\.set-split { set {?'x} \. ?'rest get [?'x ?'rest] }
+        \\.entry { set (?'x ?'y) get (?'y ?'x) }
+        \\.vector { set <?'x ?'y> get <?'y ?'x> + <1 2> }
         \\req std/ascii
         \\req std/io
-        \\.bytes { get x"00000001" set u32be(?/n) get byte(?/n) }
+        \\.bytes { get x"00000001" set u32be(?'n) get byte(?'n) }
         \\.chars { set in(std/ascii^digit) }
-        \\.sized { get "hello" set sized(?/n ?/s) get ?/n }
-        \\.repeat { set many([?/x] ?/lo ?/hi) get [?/x ?/lo ?/hi] }
+        \\.sized { get "hello" set sized(?'n ?'s) get ?'n }
+        \\.repeat { set many([?'x] ?'lo ?'hi) get [?'x ?'lo ?'hi] }
         \\.language { get ^("ab" . many("c")) }
-        \\.float { set ?/x^f32 get ?/x + 1.0 }
+        \\.float { set ?'x^f32 get ?'x + 1.0 }
         \\.empty { set {} get [] }
         \\.vector-constant { get <1 2> + <3 4> }
         \\!native { exe std/io!print }
-        \\.recursive (set ?/saved | exe .recursive)
-        \\.recursive-call { exe .recursive get ?/saved }
-        \\.scoped { set ?/x { set 7 get [] } get ?/x }
+        \\.recursive (set ?'saved | exe .recursive)
+        \\.recursive-call { exe .recursive get ?'saved }
+        \\.scoped { set ?'x { set 7 get [] } get ?'x }
         \\.get-set-width { get [^i8 ^f32 char(65) 7^u8] }
         \\.comment { get 3 /// comment
         \\           nop [] }
-        \\.crowded { (get 0 set ?/x | get 1 set ?/x | get 2 set ?/x | get 3 set ?/x | get 4 set ?/x | get 5 set ?/x | get 6 set ?/x
-        \\                  | get 7 set ?/x | get 8 set ?/x | get 9 set ?/x | get 10 set ?/x | get 11 set ?/x | get 12 set ?/x | get 13 set ?/x
-        \\                  | get 14 set ?/x | get 15 set ?/x | get 16 set ?/x | get 17 set ?/x | get 18 set ?/x | get 19 set ?/x | get 20 set ?/x
-        \\                  | get 21 set ?/x | get 22 set ?/x | get 23 set ?/x | get 24 set ?/x | get 25 set ?/x | get 26 set ?/x | get 27 set ?/x) get [?/x] }
+        \\.crowded { (get 0 set ?'x | get 1 set ?'x | get 2 set ?'x | get 3 set ?'x | get 4 set ?'x | get 5 set ?'x | get 6 set ?'x
+        \\                  | get 7 set ?'x | get 8 set ?'x | get 9 set ?'x | get 10 set ?'x | get 11 set ?'x | get 12 set ?'x | get 13 set ?'x
+        \\                  | get 14 set ?'x | get 15 set ?'x | get 16 set ?'x | get 17 set ?'x | get 18 set ?'x | get 19 set ?'x | get 20 set ?'x
+        \\                  | get 21 set ?'x | get 22 set ?'x | get 23 set ?'x | get 24 set ?'x | get 25 set ?'x | get 26 set ?'x | get 27 set ?'x) get [?'x] }
         \\
     ;
     try program.addSource("transfer", try syntax.parseProgram(gpa, &heap, source, &diag));
@@ -1176,83 +1176,83 @@ test "controls and compound patterns transfer as in OCaml" {
     // Captured with the OCaml --effects command.
     const expected =
         \\transfer.!job
-        \\    {(?/a ?/b)}
+        \\    {(?'a ?'b)}
         \\transfer.!native
-        \\    {(?/a ?/a)}
+        \\    {(?'a ?'a)}
         \\transfer.all
-        \\    {(?/a 1)
-        \\     (?/a 2)}
+        \\    {(?'a 1)
+        \\     (?'a 2)}
         \\transfer.any
-        \\    {(?/a 1)
-        \\     (?/a 2)}
+        \\    {(?'a 1)
+        \\     (?'a 2)}
         \\transfer.block
-        \\    {(?/a [?/a])}
+        \\    {(?'a [?'a])}
         \\transfer.bytes
-        \\    {(?/a ?/b)}
+        \\    {(?'a ?'b)}
         \\transfer.call
-        \\    {(?/a ?/a)}
+        \\    {(?'a ?'a)}
         \\transfer.chars
-        \\    {((?/a . "") ?/a)}
+        \\    {((?'a . "") ?'a)}
         \\transfer.comment
-        \\    {(?/a 3)}
+        \\    {(?'a 3)}
         \\transfer.crowded
-        \\    {(?/a [?/b^u8])}
+        \\    {(?'a [?'b^u8])}
         \\transfer.die
         \\    {}
         \\transfer.empty
         \\    {({} [])}
         \\transfer.entry
-        \\    {((?/a ?/b) (?/b ?/a))}
+        \\    {((?'a ?'b) (?'b ?'a))}
         \\transfer.float
-        \\    {(?/a ?/b)
-        \\     (?/a^f64 ?/b^f64)}
+        \\    {(?'a ?'b)
+        \\     (?'a^f64 ?'b^f64)}
         \\transfer.get
-        \\    {(?/a [("ab" transfer:tag) <1 2> 42 ?/b^f64])}
+        \\    {(?'a [("ab" transfer:tag) <1 2> 42 ?'b^f64])}
         \\transfer.get-set-width
-        \\    {(?/a [(?/b . {}) (?/c . {}) "A" 7])}
+        \\    {(?'a [(?'b . {}) (?'c . {}) "A" 7])}
         \\transfer.language
-        \\    {(?/a (?/b . {}))}
+        \\    {(?'a (?'b . {}))}
         \\transfer.local
-        \\    {(?/a ?/a)}
+        \\    {(?'a ?'a)}
         \\transfer.member
         \\    {(transfer:a [])
         \\     (transfer:b [])}
         \\transfer.new
-        \\    {(?/a ?/a)}
+        \\    {(?'a ?'a)}
         \\transfer.nop
-        \\    {(?/a ?/a)}
+        \\    {(?'a ?'a)}
         \\transfer.one
-        \\    {(?/a 1)
-        \\     (?/a 2)}
+        \\    {(?'a 1)
+        \\     (?'a 2)}
         \\transfer.recursive
-        \\    {(?/a ?/b)}
+        \\    {(?'a ?'b)}
         \\transfer.recursive-call
-        \\    {(?/a ?/b)}
+        \\    {(?'a ?'b)}
         \\transfer.repeat
-        \\    {(?/a [?/b (?/c + 0) (?/d + 0)])}
+        \\    {(?'a [?'b (?'c + 0) (?'d + 0)])}
         \\transfer.scoped
         \\    {(7 7)}
         \\transfer.sequence
-        \\    {(?/a [?/a])}
+        \\    {(?'a [?'a])}
         \\transfer.set
-        \\    {([?/a ?/a] ?/a)}
+        \\    {([?'a ?'a] ?'a)}
         \\transfer.set-split
-        \\    {((?/a . {}) [?/b (?/c . {})])}
+        \\    {((?'a . {}) [?'b (?'c . {})])}
         \\transfer.sized
-        \\    {(?/a (?/b + 0))}
+        \\    {(?'a (?'b + 0))}
         \\transfer.soft
-        \\    {(?/a 1)
-        \\     (?/a 2)}
+        \\    {(?'a 1)
+        \\     (?'a 2)}
         \\transfer.split
-        \\    {(("a" . ?/a . "b") ?/a)}
+        \\    {(("a" . ?'a . "b") ?'a)}
         \\transfer.vector
-        \\    {(<?/a ?/b> <(?/b + 1) ?/c>)
-        \\     (<?/a ?/b> <?/c (?/a + 2)>)
-        \\     (<?/a ?/b> <?/c ?/d>)}
+        \\    {(<?'a ?'b> <(?'b + 1) ?'c>)
+        \\     (<?'a ?'b> <?'c (?'a + 2)>)
+        \\     (<?'a ?'b> <?'c ?'d>)}
         \\transfer.vector-constant
-        \\    {(?/a <4 6>)}
+        \\    {(?'a <4 6>)}
         \\transfer.width
-        \\    {(?/a^u8 (?/a + 1))}
+        \\    {(?'a^u8 (?'a + 1))}
         \\
     ;
     try std.testing.expectEqualStrings(expected, out.written());

@@ -1,44 +1,44 @@
 
 
   @fifo {
-    new { set ?/v  get [?/v] }
-    set { set [?/in ?/q]  get ?/q . [?/in] }
-    get { set [?/v] . ?/q  get [?/v ?/q] }
+    new { set ?'v  get [?'v] }
+    set { set [?'in ?'q]  get ?'q . [?'in] }
+    get { set [?'v] . ?'q  get [?'v ?'q] }
   }
 
   .alt        { get 1 | get 2 }
-  .softcut    { (get [1] set [?/x]) ; get 2 }
+  .softcut    { (get [1] set [?'x]) ; get 2 }
   .softcut2   { (get 1 set 2) ; get 3 }
-  .positions  { get [1 2 3]  set ?/x . [?/y] . ?/z  get ?/y }
-  .pick       { get ^u2  set {?/x} \. ?/r  get ?/x }
-  .pick-union { get ^u2  set {?/x} . ?/r  get [?/x ?/r] }
-  .pairs      { get ^u2  set {?/x} \. {?/y} \. ?/r  get [?/x ?/y] }
-  .fifty-six  { get ^u2  set {?/x ?/y} . ?/r  get [?/x ?/y ?/r] }
-  .member     { set ?/w  get {?/w} . ^u2  set ^u2 }
-  .le         { set [?/x ?/y]  get ?/y  set ?/x . ?/d  get ?/d }
-  .scope-fail { get 1  set ?/x  { get ?/x } }
-  .scope-ok   { get 1  set ?/x  { get 2 }  get ?/x }
-  .dups       { get [1 2]  { set ?/a . ?/b  get 1 } }
-  .inc        { set ?/x  get ?/x . 1 }
-  .fifo       { get [1 2 3]  set [@fifo/a @fifo/a @fifo/a]  get [@fifo/a @fifo/a] }
-  .overflow   { get 255^u8  set ?/x  get (?/x . 1)^u8 }
+  .positions  { get [1 2 3]  set ?'x . [?'y] . ?'z  get ?'y }
+  .pick       { get ^u2  set {?'x} \. ?'r  get ?'x }
+  .pick-union { get ^u2  set {?'x} . ?'r  get [?'x ?'r] }
+  .pairs      { get ^u2  set {?'x} \. {?'y} \. ?'r  get [?'x ?'y] }
+  .fifty-six  { get ^u2  set {?'x ?'y} . ?'r  get [?'x ?'y ?'r] }
+  .member     { set ?'w  get {?'w} . ^u2  set ^u2 }
+  .le         { set [?'x ?'y]  get ?'y  set ?'x . ?'d  get ?'d }
+  .scope-fail { get 1  set ?'x  { get ?'x } }
+  .scope-ok   { get 1  set ?'x  { get 2 }  get ?'x }
+  .dups       { get [1 2]  { set ?'a . ?'b  get 1 } }
+  .inc        { set ?'x  get ?'x . 1 }
+  .fifo       { get [1 2 3]  set [@fifo'a @fifo'a @fifo'a]  get [@fifo'a @fifo'a] }
+  .overflow   { get 255^u8  set ?'x  get (?'x . 1)^u8 }
   .widths     { get 2^u2  set 2^u3 }
-  .decrement  { get 3  set ?/x . 1  get ?/x }
-  .pick-big   { get ^u64  set {?/x} \. ?/r  get ?/x }
+  .decrement  { get 3  set ?'x . 1  get ?'x }
+  .pick-big   { get ^u64  set {?'x} \. ?'r  get ?'x }
   .loop       { exe .loop ; get 1 }
-  .mut        { get [1 2]  set [@mut/a @mut/a]  get @mut/a }
-  .lookup     { set [?/k ?/m]  get ?/m  set {[?/k ?/v]} \. ?/rest  get ?/v }
-  .pairs-only { set {[?/a ?/b]} \. ?/rest  get [?/a ?/b] }
-  .get-entry  { set [?/k ?/m]  get ?/m  set {(?/k ?/v)} \. ?/rest  get ?/v }
-  .each       { set {?/e} \. ?/rest  get ?/e }
-  .parts      { set (?/k ?/v)  get [?/k ?/v] }
+  .mut        { get [1 2]  set [@mut'a @mut'a]  get @mut'a }
+  .lookup     { set [?'k ?'m]  get ?'m  set {[?'k ?'v]} \. ?'rest  get ?'v }
+  .pairs-only { set {[?'a ?'b]} \. ?'rest  get [?'a ?'b] }
+  .get-entry  { set [?'k ?'m]  get ?'m  set {(?'k ?'v)} \. ?'rest  get ?'v }
+  .each       { set {?'e} \. ?'rest  get ?'e }
+  .parts      { set (?'k ?'v)  get [?'k ?'v] }
   .conflict   { get {("a" 1)} . {("a" 2)} }
   .agree      { get {("a" 1)} . {("a" 1)} }
   .str-list   { get "ab"  set [97 98] }
   .char-get   { get char(65) }
-  .char-set   { get "hi"  set char(?/c) . ?/rest  get [?/c ?/rest] }
-  .unicode    { get "λx"  set char(?/c) . ?/rest  get [?/c "λx"] }
-  .str-index  { get {"pear" "apple" 1 [2]}  set {"app" . ?/s} \. ?/rest  get "app" . ?/s }
-  .flounder   { get 2  set in(?/t) }
+  .char-set   { get "hi"  set char(?'c) . ?'rest  get [?'c ?'rest] }
+  .unicode    { get "λx"  set char(?'c) . ?'rest  get [?'c "λx"] }
+  .str-index  { get {"pear" "apple" 1 [2]}  set {"app" . ?'s} \. ?'rest  get "app" . ?'s }
+  .flounder   { get 2  set in(?'t) }
   .in-big     { get 5  set in(^u64) }
-  .max-big    { get 4000000000  set max(?/x 4000000000)  get ?/x }
+  .max-big    { get 4000000000  set max(?'x 4000000000)  get ?'x }

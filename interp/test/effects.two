@@ -2,21 +2,21 @@ req std/io
 
 !ambiguous
 {  get "ab"
-   set ?/a . ?/b
+   set ?'a . ?'b
    exe std/io!stdout }
 
 !fails
 {  exe std/io!stdout
-   set [std/io:ok ?/out]
-   get [?/out 42]
+   set [std/io:ok ?'out]
+   get [?'out 42]
    exe std/io!write
    set [std/io:ok] }
 
 !case
 {  exe std/io!stdout
-   set [std/io:ok ?/out]
-   get [?/out "b\n"]
-   (  set [?/h "a\n"]
+   set [std/io:ok ?'out]
+   get [?'out "b\n"]
+   (  set [?'h "a\n"]
       exe std/io!write
-   |  set [?/h "b\n"]
+   |  set [?'h "b\n"]
       exe std/io!write ) }

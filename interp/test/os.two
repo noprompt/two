@@ -20,12 +20,12 @@ req std/proc
 
 /// writes before exiting: the output must not be lost
 !leave
-{  set ?/status
+{  set ?'status
    exe std/io!stdout
-   set [std/io:ok ?/h]
-   get [?/h "bye\n"]
+   set [std/io:ok ?'h]
+   get [?'h "bye\n"]
    exe std/io!write
-   get ?/status
+   get ?'status
    exe std/os!exit
    get "not reached"
    exe std/io!print }

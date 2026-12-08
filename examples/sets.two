@@ -1,46 +1,46 @@
 /// [a b] succeeds when a is a subset of b: a ∪ b = b
 .subset
-{  set [?/a ?/b]
-   get ?/a . ?/b
-   set ?/b
-   get [?/a ?/b] }
+{  set [?'a ?'b]
+   get ?'a . ?'b
+   set ?'b
+   get [?'a ?'b] }
 
 /// [a b] gives a ∩ b: a common part i whose leftovers are disjoint
 .intersection
-{  set [(?/i \. ?/x) (?/i \. ?/y)]
-   get ?/x \. ?/y
-   get ?/i }
+{  set [(?'i \. ?'x) (?'i \. ?'y)]
+   get ?'x \. ?'y
+   get ?'i }
 
 /// every subset exactly once; with . instead of \. it would be 3^n answers
 .powerset
-{  set ?/sub \. ?/rest
-   get ?/sub }
+{  set ?'sub \. ?'rest
+   get ?'sub }
 
 .permutations
 {  set {}
    get []
-|  set {?/x} \. ?/rest
-   get ?/rest
+|  set {?'x} \. ?'rest
+   get ?'rest
    exe .permutations
-   set ?/p
-   get [?/x] . ?/p }
+   set ?'p
+   get [?'x] . ?'p }
 
 /// one: take the set apart once, so {1 2 3} gives 6 once
 .sum-once
 {  set {}
    get 0
-|  one ( set {?/x} \. ?/rest )
-   get ?/rest
+|  one ( set {?'x} \. ?'rest )
+   get ?'rest
    exe .sum-once
-   set ?/n
-   get ?/x + ?/n }
+   set ?'n
+   get ?'x + ?'n }
 
 /// honest, so {1 2 3} gives 6 six times: once per order of picking
 .sum
 {  set {}
    get 0
-|  set {?/x} \. ?/rest
-   get ?/rest
+|  set {?'x} \. ?'rest
+   get ?'rest
    exe .sum
-   set ?/n
-   get ?/x + ?/n }
+   set ?'n
+   get ?'x + ?'n }

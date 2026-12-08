@@ -1,39 +1,39 @@
 .reverse
 {  set []
    get []
-|  set [?/x] . ?/xs
-   get ?/xs
+|  set [?'x] . ?'xs
+   get ?'xs
    exe .reverse
-   set ?/r
-   get ?/r . [?/x] }
+   set ?'r
+   get ?'r . [?'x] }
 
 .length
 {  set []
    get 0^u32
-|  set [?/x] . ?/xs
-   get ?/xs
+|  set [?'x] . ?'xs
+   get ?'xs
    exe .length
-   set ?/n
-   get (?/n + 1)^u32 }
+   set ?'n
+   get (?'n + 1)^u32 }
 
 /// keep the numbers that are 2 or more, in order
 .at-least-2
 {  set []
    get []
-|  set [?/x] . ?/xs
-   get ?/xs
+|  set [?'x] . ?'xs
+   get ?'xs
    exe .at-least-2
-   set ?/kept
-   (  get max(?/x 2)
-      set ?/x
-      get [?/x] . ?/kept
-   |  get max((?/x + 1) 2)
+   set ?'kept
+   (  get max(?'x 2)
+      set ?'x
+      get [?'x] . ?'kept
+   |  get max((?'x + 1) 2)
       set 2
-      get ?/kept ) }
+      get ?'kept ) }
 
 /// [x xs] succeeds once for every occurrence of x in xs
 .member
-{  set [?/x ?/xs]
-   get ?/xs
-   set ?/before . [?/x] . ?/after
-   get ?/x }
+{  set [?'x ?'xs]
+   get ?'xs
+   set ?'before . [?'x] . ?'after
+   get ?'x }

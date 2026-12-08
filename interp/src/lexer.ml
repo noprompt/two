@@ -5,8 +5,8 @@ open Syntax
 type tok =
   | LBRACK | RBRACK | LBRACE | RBRACE | LPAREN | RPAREN | LANGLE | RANGLE
   | BAR | SEMI | CAT | DISJ | STAR | PLUS
-  | QVAR of string                 (* ?/x *)
-  | CVAR of name_ref * string      (* @kind/x *)
+  | QVAR of string                 (* ?'x *)
+  | CVAR of name_ref * string      (* @kind'x *)
   | KIND of string                 (* @kind   (declaration) *)
   | TYPE of bool * int             (* ^uN, ^iN: signed?, bits *)
   | SETREF of name_ref             (* ^name, mod^name: a declared set *)
@@ -86,6 +86,26 @@ let tokenize src =
     if s = "" then err ("expected a name after " ^ what);
     s
   in
+  let variable kind =
+    let sep = peek 0 in
+    incr i;
+    if sep = '/' then (
+      let x = read_while is_ident in
+      err ("write " ^ kind ^ "'" ^ x ^ ", not " ^ kind ^ "/" ^ x));
+    name (kind ^ "'")
+  in
+  let custom path =
+    incr i;
+    let bang = if peek 0 = '!' then (incr i; "!") else "" in
+    let k = bang ^ name "@" in
+    let kind = path ^ "@" ^ k in
+    match peek 0 with
+    | '\'' | '/' ->
+        let x = variable kind in
+        CVAR ({ absolute = false; path = split_path path; name = k }, x)
+    | _ when path = "" -> KIND k
+    | _ -> err ("expected an apostrophe after " ^ kind)
+  in
   (* digits, then for a float a fraction (.digits) and/or an exponent (e±digits) *)
   let number () =
     let d = read_while is_digit in
@@ -130,16 +150,8 @@ let tokenize src =
           match number () with `Int d -> push (NUM (Z.neg (Z.of_string d))) | `Flt t -> push (FLT ("-" ^ t)))
       | '-' when peek 1 = 'i' && peek 2 = 'n' && peek 3 = 'f' && not (is_ident (peek 4)) -> i := !i + 4; push (FLT "-inf")
       | '.' -> incr i; push CAT
-      | '?' when peek 1 = '/' -> i := !i + 2; push (QVAR (name "?/"))
-      | '@' ->
-          incr i;
-          let bang = if peek 0 = '!' then (incr i; "!") else "" in
-          let k = bang ^ name "@" in
-          if peek 0 = '/' then (
-            incr i;
-            let x = name ("@" ^ k ^ "/") in
-            push (CVAR ({ absolute = false; path = []; name = k }, x)))
-          else push (KIND k)
+      | '?' when peek 1 = '\'' || peek 1 = '/' -> incr i; push (QVAR (variable "?"))
+      | '@' -> push (custom "")
       | '^' when peek 1 = '(' -> i := !i + 2; push (FUNC "^")
       | '^' when peek 1 >= 'a' && peek 1 <= 'z' && not ((peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2)) ->
           incr i;
@@ -229,7 +241,9 @@ let tokenize src =
           let s =
             read_while (fun c -> is_ident c || c = '/' || c = ':' || c = '.' || c = '!' || c = '^')
           in
-          (match classify_run !line s with
+          if peek 0 = '@' && s.[0] <> '/' && String.for_all (fun c -> is_ident c || c = '/') s then
+            push (custom s)
+          else (match classify_run !line s with
            | IDENT f when peek 0 = '(' -> incr i; push (FUNC f)
            | t -> push t)
       | c -> err (Printf.sprintf "unexpected character %C" c)

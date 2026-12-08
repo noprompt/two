@@ -6,8 +6,8 @@ syn region  twoString    start=+"+ skip=+\\.+ end=+"+
 syn region  twoBytes     start=+\<[xb]"+ skip=+\\.+ end=+"+
 syn match   twoNumber    "\(^\|[^A-Za-z0-9_/?:^@.!-]\)\zs-\=\d\+\(\.\d\+\)\=\([eE][-+]\=\d\+\)\="
 syn match   twoNumber    "\<\(inf\|nan\)\>"
-syn match   twoVariable  "?/[A-Za-z0-9_-]\+"
-syn match   twoCustom    "@!\=[A-Za-z0-9_/-]*[A-Za-z0-9_-]\+/[A-Za-z0-9_-]\+"
+syn match   twoVariable  "?'[A-Za-z0-9_-]\+"
+syn match   twoCustom    "[A-Za-z0-9_/-]*@!\=[A-Za-z0-9_-]\+'[A-Za-z0-9_-]\+"
 syn match   twoSymbol    "\([A-Za-z0-9_/-]\+\)\=:[A-Za-z][A-Za-z0-9_-]*"
 syn match   twoSet       "\([A-Za-z0-9_/-]\+\)\=\^[A-Za-z][A-Za-z0-9_-]*"
 syn match   twoCall      "\(\<exe\s\+\)\@<=[A-Za-z0-9_/-]*[.!][A-Za-z0-9_-]\+"

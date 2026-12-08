@@ -2,8 +2,8 @@ req b/c
 req root
 
 .twice
-{  set ?/x
-   get ?/x * 2 }
+{  set ?'x
+   get ?'x * 2 }
 
 /// a cycle: root requires a, and a requires root
 .from-root

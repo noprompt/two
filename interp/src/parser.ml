@@ -10,7 +10,7 @@
    pat      ::= term ( . term )*   or   term ( \. term )*   or   term ( + term )*
    term     ::= prim ( * prim )*
    prim     ::= base [ ^uN ]        (no space before ^uN: a width)
-   base     ::= num | "str" | ?/x | @k/x | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
+   base     ::= num | "str" | ?'x | kind'var | :sym | ^uN | [ pat* ] | { pat* } | < pat pat > | ( pat )
               | max( pat+ ) | min( pat+ ) | char( pat )   (no space before the parenthesis) *)
 open Syntax
 open Lexer

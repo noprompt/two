@@ -66,6 +66,9 @@ Run `zig-out/bin/two FILE --main .word` to evaluate a pure word, or use
 answer per line. An effect entry such as `--main hello!main` writes its
 own output. Arguments after `--` are available through `std/os!args`.
 
+Variables use `kind'var`, for example `?'x` and `@mut'x`. A custom kind
+from a required module keeps its full path, as in `mod/a@k'v`.
+
 Run `zig-out/bin/two --check FILE…` to report analyzer warnings.
 `zig-out/bin/two --effects FILE…` prints inferred input/output patterns.
 Add `--cover RUNS` to check that each answer falls within its inferred

@@ -7,18 +7,18 @@ req std/os
 
 /// an amount → [a b c], three coins that add up to it
 .three-coins
-{  set ?/a + ?/b + ?/c
-   get [?/a ?/b ?/c]
+{  set ?'a + ?'b + ?'c
+   get [?'a ?'b ?'c]
    set [in(^coin) in(^coin) in(^coin)] }
 
 /// two change.two --main !main -- 31
 !main
 {  exe std/os!args
-   (  (  set [?/arg]
-         get ?/arg
+   (  (  set [?'arg]
+         get ?'arg
          exe std/int.parse
-         set ?/amount
-         (  all (  get ?/amount
+         set ?'amount
+         (  all (  get ?'amount
                    exe .three-coins )
             exe .show
             exe !say
@@ -31,22 +31,22 @@ req std/os
 
 /// [a b c] → "a + b + c\n"
 .show
-{  set [?/a ?/b ?/c]
-   get ?/a
+{  set [?'a ?'b ?'c]
+   get ?'a
    exe std/int.show
-   set ?/x
-   get ?/b
+   set ?'x
+   get ?'b
    exe std/int.show
-   set ?/y
-   get ?/c
+   set ?'y
+   get ?'c
    exe std/int.show
-   set ?/z
-   get ?/x . " + " . ?/y . " + " . ?/z . "\n" }
+   set ?'z
+   get ?'x . " + " . ?'y . " + " . ?'z . "\n" }
 
 !say
-{  set ?/text
+{  set ?'text
    exe std/io!stdout
-   set [std/io:ok ?/out]
-   get [?/out ?/text]
+   set [std/io:ok ?'out]
+   get [?'out ?'text]
    exe std/io!write
    set [std/io:ok] }

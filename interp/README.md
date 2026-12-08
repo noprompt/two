@@ -103,7 +103,7 @@ exact order differs.
 `set` has at most 2000 answers, they are collected and shuffled with the
 seed: an exact, fair plan. Larger matches are passed on in the order the
 matcher produces them. For large ranges such as `^u64`, the matcher walks
-elements in seeded swap-or-not order, so `get ^u64 set {?/x} \. ?/r` still
+elements in seeded swap-or-not order, so `get ^u64 set {?'x} \. ?'r` still
 starts with a uniformly random element.
 
 **Indexing.** Listed sets are sorted arrays. When a singleton `{q}` picks
@@ -115,6 +115,9 @@ sets, or numbers) fails at once against an object of another kind.
 
 **Custom variables** are replaced by fresh `?` variables before matching or
 building, and their rules then run left to right as blocks (§5.3).
+
+Variables use `kind'var`, for example `?'x` and `@mut'x`. A custom kind
+from a required module keeps its full path, as in `mod/a@k'v`.
 
 ## Effect words
 
@@ -134,7 +137,7 @@ call none.
 
 `*` multiplies; matching enumerates ordered factorizations (divisors found
 by trial division), and a constant times a variable counts as a coefficient
-for the linear solver, so `10 * ?/q . ?/d^u4` is solved by division.
+for the linear solver, so `10 * ?'q . ?'d^u4` is solved by division.
 
 
 `one o` keeps the first answer of `o`'s stream. `any ( a | b | c )` orders
@@ -148,7 +151,7 @@ function, so `max (` with a space is not the same thing.
 ## Decisions taken where the doc is open
 
 - **Number widths** follow option A: the width belongs to the pattern
-  (`0^u32`, `(?/n . 1)^u32`). A number is checked against its innermost
+  (`0^u32`, `(?'n . 1)^u32`). A number is checked against its innermost
   enclosing width, or 64 bits when none is written; `min(…)` uses each
   free operand's width as its upper bound.
 - **Strings** are their own kind: Unicode code points, stored as a view

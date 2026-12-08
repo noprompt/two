@@ -622,7 +622,7 @@ let site_key st =
   st.n <- st.n + 1;
   pf "(Key.child %s %d 0)" st.key (1000 + st.n)
 
-(* {p} \. ?/rest (either way round), with rest still unknown: the pattern
+(* {p} \. ?'rest (either way round), with rest still unknown: the pattern
    of one element, and the variable for the others. *)
 let take_apart env p =
   match p with

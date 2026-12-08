@@ -80,13 +80,13 @@ module.exports = grammar({
     )),
     string: _ => token(/"([^"\\]|\\[\s\S])*"/),
     bytes: _ => token(choice(/x"([ ]*[0-9a-fA-F][ ]*[0-9a-fA-F])*[ ]*"/, /b"([\x00-\x21\x23-\x5b\x5d-\x7f]|\\[\s\S])*"/)),
-    variable: _ => token(seq('?/', name)),
+    variable: _ => token(seq("?'", name)),
     custom_variable: $ => seq(
       field('kind', choice($.kind_name, $.qualified_kind)),
       field('name', $.custom_variable_name),
     ),
     qualified_kind: _ => token(seq(path, /@!?/, name)),
-    custom_variable_name: _ => token.immediate(seq('/', name)),
+    custom_variable_name: _ => token.immediate(seq("'", name)),
     symbol: _ => token(seq(optional(path), ':', name)),
 
     list: $ => seq('[', repeat($._pattern), ']'),

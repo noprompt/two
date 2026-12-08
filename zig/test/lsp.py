@@ -52,7 +52,7 @@ for file in sorted(root.rglob("*.two")):
             where = f"{label}:{line + 1}:{token.start() + 1} {token.group()}"
             send(prefix + "definition", location, request=True, label=where)
             send(prefix + "hover", location, request=True, label=where)
-    for edit in (".broken { get [\n", ".edited   {get   1}\n", text):
+    for edit in (".broken { get [\n", ".edited   {get   1}\n", ".kind { get mod/a@!k'v }\n", text):
         send(prefix + "didChange", {**params, "contentChanges": [{"text": edit}]}, diagnostics=True, label=label)
         send(prefix + "formatting", params, request=True, label=label)
     send(prefix + "didClose", params)

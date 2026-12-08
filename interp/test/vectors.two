@@ -15,35 +15,35 @@
 {  get <1 2> + 3 }
 
 .splits
-{  set ?/a + ?/b
-   get [?/a ?/b] }
+{  set ?'a + ?'b
+   get [?'a ?'b] }
 
 .divide
-{  set 3 * ?/v
-   get ?/v }
+{  set 3 * ?'v
+   get ?'v }
 
 .factor
-{  set ?/k * <2 3>
-   get ?/k }
+{  set ?'k * <2 3>
+   get ?'k }
 
 .solve
-{  set ?/a + <1 2>
-   get ?/a }
+{  set ?'a + <1 2>
+   get ?'a }
 
 .widths
-{  set ?/v^u1 + <0 0>
-   get ?/v }
+{  set ?'v^u1 + <0 0>
+   get ?'v }
 
 .matrix
 {  get <<1 2> <3 4>> + <<10 20> <30 40>> }
 
 .unscale
-{  set 3 * ?/m
-   get ?/m }
+{  set 3 * ?'m
+   get ?'m }
 
 .points
 {  get {<1 2> <1 3>} }
 
 .parts
-{  set <?/x ?/y ?/z>
-   get [?/x ?/y ?/z] }
+{  set <?'x ?'y ?'z>
+   get [?'x ?'y ?'z] }

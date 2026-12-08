@@ -143,8 +143,8 @@ compare("search.free-float-max", "1.0", status=1)
 
 with tempfile.TemporaryDirectory() as temporary:
     project = Path(temporary)
-    pattern = " \\. ".join(["{}"] * 64 + ["?/rest"])
-    (project / "wide.two").write_text(f".partition {{ set ({pattern}) get ?/rest }}\n")
+    pattern = " \\. ".join(["{}"] * 64 + ["?'rest"])
+    (project / "wide.two").write_text(f".partition {{ set ({pattern}) get ?'rest }}\n")
     compare("wide.partition", "{1 2}", project=project, bounded=True)
 
 rng = random.Random(4721)

@@ -61,11 +61,16 @@ fixture() {
 fixture 0 'empty program' ''
 fixture 0 'literal normalization' $'.a { get <-00042 001.2E+003 b"A\\x00" x"AB cd" -000 7^u008 (1 * 2 + 3) ["\300\200"]> }'
 fixture 0 'comment at each closing position' $'.a { all (/// x\n) | /// y\n}\n@k {end { /// z\n}}\n/// trailing'
-fixture 0 'multiple kinds of names' $'req std//io\n.a { get <a/b:x a/b^set @!k/x> exe a/b!read }'
+fixture 0 'multiple kinds of names' $'req std//io\n.a { get <a/b:x a/b^set @!k\'x a/b@k\'v a/b@!k\'v> exe a/b!read }'
 fixture 1 'unexpected character' $'\n.a { get $ }'
 fixture 1 'leading slash' '.a { exe /std/io!read }'
 fixture 1 'malformed name' '.a { exe std/io! }'
-fixture 1 'missing custom variable name' '.a { get @!k/ }'
+fixture 1 'missing custom variable name' ".a { get @!k' }"
+fixture 1 'legacy pattern variable' '.a { get ?/x }'
+fixture 1 'legacy custom variable' '.a { get @k/x }'
+fixture 1 'legacy qualified effectful custom variable' '.a { get mod/a@!k/x }'
+fixture 1 'standalone apostrophe' ".a { get ' }"
+fixture 0 'apostrophes and slashes in literal text' $'/// don\'t rewrite ?/x or @k/x\n.a { get "don\'t rewrite ?/x or @k/x" }'
 fixture 1 'malformed number' $'\n.a { get -12E+03oops }'
 fixture 1 'unterminated multiline string' $'.a { get "x\ny'
 fixture 1 'invalid UTF-8' $'.a { get "x\xff"\n}'

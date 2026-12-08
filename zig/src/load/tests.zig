@@ -48,7 +48,7 @@ test "resolved words, kinds, symbols and set patterns stay alive with the progra
             \\req std/ascii
             \\^tree ^([] . [in(^tree)])
             \\^digits std/ascii^digit
-            \\.word { get [?/x :ok @mut/v 18446744073709551616] }
+            \\.word { get [?'x :ok @mut'v 18446744073709551616] }
         );
         try source(&program, "app",
             \\req mod/a

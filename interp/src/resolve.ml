@@ -52,6 +52,7 @@ let show_ref r =
   (if r.path = [] then "" else path_key r.path) ^ sep ^ r.name
 
 let find_in t m r ~exists ~what =
+  let show_ref = if what = "kind" then kind_key else show_ref in
   let own = { absolute = true; path = (if r.path = [] then m else r.path); name = r.name } in
   if r.path = [] then
     if exists own then own
@@ -201,8 +202,7 @@ let resolve_sets t =
   Hashtbl.reset Build.set_cache;
   let resolved = SMap.mapi (fun _ (m, p) -> res_pat t m p) t.raw_sets in
   let rec vars = function
-    | PVar x -> [ "?/" ^ x ]
-    | PCustom (_, x) -> [ x ]
+    | (PVar _ | PCustom _) as p -> [ Format.pat p ]
     | PList1 q | PSet1 q | PChar q | PIn q | PLang q | PWidth (q, _) | PFWidth (q, _) | PByte q | PPack (_, q) -> vars q
     | PSized (a, b) -> vars a @ vars b
     | PEntry (a, b) -> vars a @ vars b

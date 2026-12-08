@@ -35,12 +35,12 @@ req std/vec
 
 /// rotate a 2D point a quarter turn
 .rotate
-{  set ?/p
-   get [<<0 -1> <1 0>> ?/p]
+{  set ?'p
+   get [<<0 -1> <1 0>> ?'p]
    exe std/vec.matmul }
 
 /// squared length
 .norm2
-{  set ?/v
-   get [?/v ?/v]
+{  set ?'v
+   get [?'v ?'v]
    exe std/vec.dot }

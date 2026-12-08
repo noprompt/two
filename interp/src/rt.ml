@@ -157,7 +157,7 @@ let without (xs : Obj.t array) i =
   Array.blit xs (i + 1) r i (n - 1 - i);
   Obj.Set r
 
-(* one ( set {p} \. ?/rest ): the first element, in the key's order, that
+(* one ( set {p} \. ?'rest ): the first element, in the key's order, that
    f accepts, with what f made of it and the rest of the set. *)
 let pick key (xs : Obj.t array) f =
   let n = Array.length xs in
@@ -170,7 +170,7 @@ let pick key (xs : Obj.t array) f =
     in
     go 0
 
-(* set {p} \. ?/rest: every element f accepts, in the key's order. *)
+(* set {p} \. ?'rest: every element f accepts, in the key's order. *)
 let elements key (xs : Obj.t array) f =
   let n = Array.length xs in
   let ord = order key n in

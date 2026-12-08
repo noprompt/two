@@ -59,7 +59,7 @@ check_captures(example, {
   ['function.call'] = 'std/io!stdout',
   string = [["hello, world\n"]],
   constant = 'std/io:ok',
-  variable = '?/out',
+  variable = '?\'out',
 })
 local comments = edit(repo .. '/interp/test/comments.two')
 check_captures(comments, { comment = '/// Adds one.' })

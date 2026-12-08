@@ -13,7 +13,7 @@ let found = ref []
 
 (* First line of a control, as the formatter prints it. *)
 let show c = match Format.ctl c with l :: _ -> l | [] -> ""
-let vars s = String.concat ", " (List.map (fun x -> "?/" ^ x) (S.elements s))
+let vars s = String.concat ", " (List.map (fun x -> "?'" ^ x) (S.elements s))
 let is s = if S.cardinal s = 1 then " is" else " are"
 
 (* Variables a pattern binds when matched, and those its in(…) arguments need. *)

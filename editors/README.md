@@ -5,6 +5,9 @@ inferred effects. Follow the [build and PATH instructions](../README.md)
 to make either executable available as `two`. Neovim can also launch
 either executable by absolute path through the `cmd` option below.
 
+Variables use `kind'var`, for example `?'x` and `@mut'x`. A custom kind
+from a required module keeps its full path, as in `mod/a@k'v`.
+
 ## The language server
 
 `two --lsp` speaks LSP on standard input and output.

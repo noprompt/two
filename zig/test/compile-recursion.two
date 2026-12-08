@@ -1,6 +1,6 @@
 .walk
-{  (  set [?/head] . ?/rest
-      get ?/rest
+{  (  set [?'head] . ?'rest
+      get ?'rest
       exe .walk )
 ;  (  set [7 0]
       get :rescued ) }
@@ -10,19 +10,19 @@
 |  exe .walk }
 
 .pick
-{  set [?/x ?/x]
-   get ?/x }
+{  set [?'x ?'x]
+   get ?'x }
 
 .fused
-{  (  set ?/arg
-      get [?/arg 7]
+{  (  set ?'arg
+      get [?'arg 7]
       exe .pick
-      set ?/picked
-      get ?/picked )
+      set ?'picked
+      get ?'picked )
 ;  get :fallback }
 
 .scope
-{  set ?/x
+{  set ?'x
    get [7 7]
    exe .pick
-   get ?/x }
+   get ?'x }

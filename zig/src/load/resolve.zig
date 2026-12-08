@@ -267,8 +267,7 @@ pub const Resolver = struct {
 
         if (!self.visible(module, ref.path))
             return self.fail("module {s} uses {s} without requiring it: add req {s}", .{ own, ref.path, ref.path });
-        // Resolve.show_ref uses a dot even for qualified kinds and sets.
-        const sep = if (isEffect(ref.name)) "" else ".";
+        const sep = if (space == .kind) "@" else if (isEffect(ref.name)) "" else ".";
         if (!self.program.modules.contains(ref.path))
             return self.fail("unknown module {s} (in {s}{s}{s})", .{ ref.path, ref.path, sep, ref.name });
         if (!try self.exists(space, ref.path, ref.name))
@@ -417,8 +416,14 @@ pub const Resolver = struct {
             set.pattern = try self.pattern(set.module, set.pattern, false);
         }
         for (keys) |k| {
-            if (firstVariable(sets.get(k).?.pattern)) |v|
-                return self.fail("the set {s} has the variable {s}{s}; a set's pattern has none", .{ k, v.prefix, v.name });
+            if (firstVariable(sets.get(k).?.pattern)) |p| {
+                const name = switch (p.*) {
+                    .variable => |v| try std.fmt.allocPrint(self.arena(), "?'{s}", .{v}),
+                    .custom => |v| try std.fmt.allocPrint(self.arena(), "{s}@{s}'{s}", .{ v.kind.path, v.kind.name, v.variable }),
+                    else => unreachable,
+                };
+                return self.fail("the set {s} has the variable {s}; a set's pattern has none", .{ k, name });
+            }
         }
         for (keys) |k| {
             const set = sets.getPtr(k).?;
@@ -480,12 +485,9 @@ pub const Resolver = struct {
     }
 };
 
-const Variable = struct { prefix: []const u8, name: []const u8 };
-
-fn firstVariable(p: *const Pattern) ?Variable {
+fn firstVariable(p: *const Pattern) ?*const Pattern {
     return switch (p.*) {
-        .variable => |v| .{ .prefix = "?/", .name = v },
-        .custom => |v| .{ .prefix = "", .name = v.variable },
+        .variable, .custom => p,
         .list_item, .set_item, .char, .in, .language, .byte => |q| firstVariable(q),
         .int_width => |r| firstVariable(r.pattern),
         .float_width => |r| firstVariable(r.pattern),

@@ -157,7 +157,7 @@ const Analyzer = struct {
         var out: std.Io.Writer.Allocating = .init(self.allocator);
         for (sorted, 0..) |name, i| {
             if (i != 0) try out.writer.writeAll(", ");
-            try out.writer.print("?/{s}", .{name});
+            try out.writer.print("?'{s}", .{name});
         }
         return out.toOwnedSlice();
     }

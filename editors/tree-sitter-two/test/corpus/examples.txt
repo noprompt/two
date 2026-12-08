@@ -47,8 +47,8 @@ Comments in declarations and control branches
 /// at the top level too.
 /// Adds one.
 .inc
-{  set ?/x
-   get ?/x + 1 }
+{  set ?'x
+   get ?'x + 1 }
 
 .pick
 {  /// between controls
@@ -120,38 +120,38 @@ Vectors and widths
 {  get <1 2> + 3 }
 
 .splits
-{  set ?/a + ?/b
-   get [?/a ?/b] }
+{  set ?'a + ?'b
+   get [?'a ?'b] }
 
 .divide
-{  set 3 * ?/v
-   get ?/v }
+{  set 3 * ?'v
+   get ?'v }
 
 .factor
-{  set ?/k * <2 3>
-   get ?/k }
+{  set ?'k * <2 3>
+   get ?'k }
 
 .solve
-{  set ?/a + <1 2>
-   get ?/a }
+{  set ?'a + <1 2>
+   get ?'a }
 
 .widths
-{  set ?/v^u1 + <0 0>
-   get ?/v }
+{  set ?'v^u1 + <0 0>
+   get ?'v }
 
 .matrix
 {  get <<1 2> <3 4>> + <<10 20> <30 40>> }
 
 .unscale
-{  set 3 * ?/m
-   get ?/m }
+{  set 3 * ?'m
+   get ?'m }
 
 .points
 {  get {<1 2> <1 3>} }
 
 .parts
-{  set <?/x ?/y ?/z>
-   get [?/x ?/y ?/z] }
+{  set <?'x ?'y ?'z>
+   get [?'x ?'y ?'z] }
 
 ---
 
@@ -345,47 +345,47 @@ req std/io
 
 /// a record: the tag DATA, a 16-bit count, a 32-bit offset, then the rest
 .header
-{  set x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest
-   get [?/count ?/offset ?/rest] }
+{  set x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest
+   get [?'count ?'offset ?'rest] }
 
 /// the same pattern, the other way: [count offset rest] → bytes
 .write-header
-{  set [?/count ?/offset ?/rest]
-   get x"44415441" . u16le(?/count) . u32le(?/offset) . ?/rest }
+{  set [?'count ?'offset ?'rest]
+   get x"44415441" . u16le(?'count) . u32le(?'offset) . ?'rest }
 
 /// length-prefixed strings, one after another: bytes → a list of texts
 .strings
 {  set x""
    get []
-|  set u16be(?/n) . sized(?/n utf8(?/text)) . ?/rest
-   get ?/rest
+|  set u16be(?'n) . sized(?'n utf8(?'text)) . ?'rest
+   get ?'rest
    exe .strings
-   set ?/more
-   get [?/text] . ?/more }
+   set ?'more
+   get [?'text] . ?'more }
 
 /// a byte → its two halves
 .nibbles
-{  set u8(16 * ?/hi^u4 + ?/lo^u4)
-   get [?/hi ?/lo] }
+{  set u8(16 * ?'hi^u4 + ?'lo^u4)
+   get [?'hi ?'lo] }
 
 .cuts
-{  set ?/a . ?/b
-   get [?/a ?/b] }
+{  set ?'a . ?'b
+   get [?'a ?'b] }
 
 .same-bytes
-{  set many(byte(?/b) ?/n ?/n)
-   get [?/b ?/n] }
+{  set many(byte(?'b) ?'n ?'n)
+   get [?'b ?'n] }
 
 .is-byte
 { set in(std/bytes^byte) }
 
 .float
-{  set f32le(?/x)
-   get [?/x f64be(?/x)] }
+{  set f32le(?'x)
+   get [?'x f64be(?'x)] }
 
 .text
-{  set utf8(?/t)
-   get [?/t latin1(?/t) utf16le(?/t)] }
+{  set utf8(?'t)
+   get [?'t latin1(?'t) utf16le(?'t)] }
 
 .length
 { exe std/bytes.length }
@@ -432,51 +432,51 @@ req std/io
 /// writes bytes to a file, reads them back whole, then in chunks through a handle
 !tour
 {  exe std/fs!temp-dir
-   set [std/fs:ok ?/dir]
-   get ?/dir . "/data.bin"
-   set ?/f
-   get [?/f (x"00ff10" . u32le(123456) . utf8("λ"))]
+   set [std/fs:ok ?'dir]
+   get ?'dir . "/data.bin"
+   set ?'f
+   get [?'f (x"00ff10" . u32le(123456) . utf8("λ"))]
    exe std/fs!write-bytes
    exe std/io!print
-   get ?/f
+   get ?'f
    exe std/fs!read-bytes
    exe std/io!print
-   get [std/io:read ?/f std/io:bytes]
+   get [std/io:read ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?/h]
-   get ?/h
+   set [std/io:ok ?'h]
+   get ?'h
    exe std/io!read
    exe std/io!print
-   get [?/h 2]
+   get [?'h 2]
    exe std/io!read-bytes
    exe std/io!print
-   get [?/h 100]
+   get [?'h 100]
    exe std/io!read-bytes
    exe std/io!print
-   get [?/h 100]
+   get [?'h 100]
    exe std/io!read-bytes
    exe std/io!print
-   get ?/h
+   get ?'h
    exe std/io!close
-   get [std/io:append ?/f std/io:bytes]
+   get [std/io:append ?'f std/io:bytes]
    exe std/io!open
-   set [std/io:ok ?/out]
-   get [?/out x"0a"]
+   set [std/io:ok ?'out]
+   get [?'out x"0a"]
    exe std/io!write
    exe std/io!print
-   get [?/out "text"]
+   get [?'out "text"]
    exe std/io!write
    exe std/io!print
-   get ?/out
+   get ?'out
    exe std/io!close
-   get ?/f
+   get ?'f
    exe std/fs!info
-   set [std/fs:ok [?/kind ?/size ?/when]]
-   get ?/size
+   set [std/fs:ok [?'kind ?'size ?'when]]
+   get ?'size
    exe std/io!print
-   get ?/f
+   get ?'f
    exe std/fs!remove
-   get ?/dir
+   get ?'dir
    exe std/fs!remove
    exe std/io!print }
 
@@ -1001,8 +1001,8 @@ Float widths and standalone types
 { get (448.0 + 448.0)^f8 }
 
 .pairs8
-{  set (?/a + ?/b)^f8
-   get [?/a ?/b] }
+{  set (?'a + ?'b)^f8
+   get [?'a ?'b] }
 
 .all8
 { get in(^f8) }
@@ -1077,30 +1077,30 @@ Kind rules and custom variables
 
 @tally
 {  new
-   {  set ?/k
-      get {[?/k 1]} }
+   {  set ?'k
+      get {[?'k 1]} }
 
    set
-   {  set [?/k ?/t]
-      (  (  get ?/t
-            set {[?/k ?/n]} \. ?/rest
-            get {[?/k (?/n + 1)]} \. ?/rest )
-      ;  ( get {[?/k 1]} \. ?/t ) ) }
+   {  set [?'k ?'t]
+      (  (  get ?'t
+            set {[?'k ?'n]} \. ?'rest
+            get {[?'k (?'n + 1)]} \. ?'rest )
+      ;  ( get {[?'k 1]} \. ?'t ) ) }
 
    get
-   {  set ?/t
-      get [?/t ?/t] } }
+   {  set ?'t
+      get [?'t ?'t] } }
 
 .walk
 (  set []
-|  set [@tally/h] . @mut/rest
-   get @mut/rest
+|  set [@tally'h] . @mut'rest
+   get @mut'rest
    exe .walk )
 
 /// [:a :b :a] gives {[:a 2] [:b 1]}
 .histogram
 {  exe .walk
-   (  get @tally/h
+   (  get @tally'h
    ;  get {} ) }
 
 ---
@@ -1208,3 +1208,25 @@ Kind rules and custom variables
             (sequence
               (pattern_control
                 (set)))))))))
+
+==================
+Qualified custom variables
+==================
+req mod/a
+
+.x
+{ get [?'x mod/a@k'v mod/a@!k'v] }
+
+---
+
+(source_file
+  (require_declaration (module_path))
+  (word_declaration
+    (local_word)
+    (block
+      (sequence
+        (pattern_control
+          (list
+            (variable)
+            (custom_variable (qualified_kind) (custom_variable_name))
+            (custom_variable (qualified_kind) (custom_variable_name))))))))

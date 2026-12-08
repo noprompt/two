@@ -1,37 +1,37 @@
 
 .softcut
 {  nop "the first stats.two: ; swallowed the sequence on its left"
-   set [?/k ?/t]
-   (  get ?/t
-      set {[?/k ?/n]} \. ?/rest )
-;  ( get {[?/k 1]} \. ?/t ) }
+   set [?'k ?'t]
+   (  get ?'t
+      set {[?'k ?'n]} \. ?'rest )
+;  ( get {[?'k 1]} \. ?'t ) }
 
 .reuse
 {  nop "the first json.members: the second set compared ?/l and ?/c"
-   set [?/l ?/c ?/r]
-   get [?/l 5 "x"]
-   set [?/l ?/c ?/r] }
+   set [?'l ?'c ?'r]
+   get [?'l 5 "x"]
+   set [?'l ?'c ?'r] }
 
 .loop
 (  set []
-|  set [?/x] . ?/xs
-   get ?/xs
+|  set [?'x] . ?'xs
+   get ?'xs
    exe .loop )
 
 .flounder
 {  get 2
-   set in(?/s) }
+   set in(?'s) }
 
 .unbound
-{ get ?/typo }
+{ get ?'typo }
 
 .twice
-{ set {?/x} . ?/rest }
+{ set {?'x} . ?'rest }
 
 .kinds
 { get [1] + [2] }
 
 .fine
-{  set [?/a ?/b]
-   get max(?/a ?/b)
-   set ?/b }
+{  set [?'a ?'b]
+   get max(?'a ?'b)
+   set ?'b }

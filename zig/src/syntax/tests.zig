@@ -87,7 +87,7 @@ test "parser diagnostics and literal cleanup after parse failure" {
     const cases = [_][2][]const u8{
         .{ ".a { get char()\n}\n", "line 2: char( takes exactly one pattern\n" },
         .{ ".a { get \"bad\xff\"\n}\n", "line 2: a string literal is not valid UTF-8\n" },
-        .{ ".a { get many(1 -1 ?/max)\n}\n", "line 2: many(p n m) needs 0 ≤ n\n" },
+        .{ ".a { get many(1 -1 ?'max)\n}\n", "line 2: many(p n m) needs 0 ≤ n\n" },
         .{ ".a { get <99999999999999999999999 x\"aa\"> }\n.b {get char()\n}", "line 3: char( takes exactly one pattern\n" },
     };
     for (cases) |case| {

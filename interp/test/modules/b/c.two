@@ -1,6 +1,6 @@
 .inc
-{  set ?/x
-   get ?/x + 1 }
+{  set ?'x
+   get ?'x + 1 }
 
 .tag
 {  get :done }
