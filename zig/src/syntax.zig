@@ -1,5 +1,28 @@
-//! Text to syntax and back (doc/two.md §3, §5.5): the lexer, the parser,
-//! the syntax tree, and the formatter (two --fmt).
-//!
-//! Uses: value (literals become objects). Port of lexer.ml, parser.ml,
-//! syntax.ml and format.ml. Status: not started.
+//! Text to syntax and back (§3, §5.5). Uses value for integer and byte
+//! literals; float spelling and unresolved names remain in the syntax tree.
+
+pub const lexer = @import("syntax/lexer.zig");
+pub const Name = tree.Name;
+pub const Width = tree.Width;
+pub const Operator = tree.Operator;
+pub const Pattern = tree.Pattern;
+pub const Control = tree.Control;
+pub const Body = tree.Body;
+pub const Rule = tree.Rule;
+pub const Declaration = tree.Declaration;
+pub const Document = tree.Document;
+/// On InvalidSyntax, the caller owns the diagnostic message.
+pub const Diagnostic = tree.Diagnostic;
+pub const Error = tree.Error;
+/// Copies the borrowed source into a document that owns its tree and literals.
+pub const parseProgram = parser.parseProgram;
+pub const parsePattern = parser.parsePattern;
+pub const parseWord = parser.parseWord;
+pub const formatProgram = @import("syntax/format.zig").program;
+
+const tree = @import("syntax/tree.zig");
+const parser = @import("syntax/parser.zig");
+
+test {
+    _ = @import("syntax/tests.zig");
+}

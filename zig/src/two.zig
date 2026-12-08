@@ -21,4 +21,5 @@ test {
     _ = value;
     _ = ext;
     _ = seed;
+    _ = syntax;
 }

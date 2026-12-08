@@ -11,6 +11,7 @@ Needs Zig 0.17.1 (`build.zig.zon`).
 zig build            # zig-out/bin/two
 zig build test       # unit tests, and a C program that uses only two.h
 zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
+./test/fmt.sh         # build both runtimes and compare their formatters
 ```
 
 ## Layers
@@ -24,7 +25,7 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `value` | objects, reference counting, canonical order, printing | `obj.ml`, `fl.ml` | value kinds, exact arithmetic, order and printing implemented |
 | `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
-| `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | |
+| `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
@@ -32,7 +33,10 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `lsp` | `--lsp` | `lsp.ml` | |
 | `compile` | pure words to native code | `compile.ml`, `rt.ml` | |
 
-`main.zig` is the command line.
+`main.zig` is the command line. Run `zig-out/bin/two --fmt FILE` to
+format a file. The formatter comparison checks stdout, stderr and exit
+status on the shared corpus and on additional inputs. Pass `--no-build`
+to `test/fmt.sh` to compare existing binaries.
 
 ## Values and memory
 
