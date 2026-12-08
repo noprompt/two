@@ -273,9 +273,23 @@ pub fn combine(ctx: *Context, op: syntax.Operator, parts: []const Value, width: 
             return if (c.fits(heap, acc, width)) heap.retain(acc) else null;
         },
         .float => {
-            if (op != .cat and op != .add and op != .mul) return null;
-            var acc = heap.floatValue(parts[0]);
-            for (parts[1..]) |v| acc = if (op == .mul) value.fl.mul(fw, acc, heap.floatValue(v)) else value.fl.add(fw, acc, heap.floatValue(v));
+            if (op == .disj) return null;
+            const start = heap.floatValue(parts[0]);
+            var acc = if (op == .min or op == .max) start else value.fl.fit(fw, start);
+            for (parts[1..]) |v| {
+                const x = heap.floatValue(v);
+                switch (op) {
+                    .cat, .add => acc = value.fl.add(fw, acc, x),
+                    .mul => acc = value.fl.mul(fw, acc, x),
+                    .min => if (value.fl.key(x) < value.fl.key(acc)) {
+                        acc = x;
+                    },
+                    .max => if (value.fl.key(x) > value.fl.key(acc)) {
+                        acc = x;
+                    },
+                    .disj => unreachable,
+                }
+            }
             return try heap.float(acc);
         },
         else => {},

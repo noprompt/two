@@ -14,6 +14,7 @@ zig build lib        # zig-out/lib/libtwo.a and zig-out/include/two.h
 ./test/fmt.sh         # build both runtimes and compare their formatters
 ./test/load.sh        # compare load diagnostics with OCaml
 ./test/eval.sh        # compare pure answers with OCaml, including duplicates
+./test/edge.sh        # compare cut-off searches, wide arithmetic, and float edges
 ```
 
 ## Layers
@@ -29,7 +30,7 @@ A layer uses only the layers above it here; nothing reaches back up.
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
 | `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | implemented and checked against OCaml |
-| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, committed effect controls, and cooperative jobs implemented; some large and nested matches still use eager search |
+| `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, bounded shuffling and lazy nested search, committed effect controls, and cooperative jobs implemented |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | |
 | `lib` | the standard library, written on `two.h` | `builtins.ml` | all reference words registered through the C interface |
 | `lsp` | `--lsp` | `lsp.ml` | |

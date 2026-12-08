@@ -65,6 +65,9 @@ pub const Source = struct {
                 }
             }
             if (all_free and tag == .int and op.items.len == 2) {
+                const left = if (op.items[0].* == .int_width) op.items[0].int_width.pattern else op.items[0];
+                const right = if (op.items[1].* == .int_width) op.items[1].int_width.pattern else op.items[1];
+                if (std.mem.eql(u8, left.variable, right.variable)) return null;
                 const a = operandBounds(op.items[0]) orelse return null;
                 const b = operandBounds(op.items[1]) orelse return null;
                 const target = c.asInt(heap, input) orelse return null;
@@ -146,6 +149,8 @@ pub const Source = struct {
         }
         const item = free orelse return null;
         if (!reached) return null;
+        const binding = if (item.* == .int_width) item.int_width.pattern else item;
+        if (binding.* != .variable) return null;
         var lo: i128 = 0;
         var hi: i128 = std.math.maxInt(u64);
         if (item.* == .int_width) {

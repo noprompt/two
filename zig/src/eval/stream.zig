@@ -66,6 +66,7 @@ pub const Stream = struct {
         custom: struct { plan: *custom.Plan, source: *Stream },
         matches: struct { input: Value, matches: matcher.Matches, pos: usize = 0 },
         ranked: struct { source: ranked.Source, input: Answer, current: matcher.Matches = .{}, pos: usize = 0 },
+        search: struct { source: matcher.Search, input: Answer },
         elements: struct { plan: enumerate.Plan, env: c.Env },
     };
 
@@ -144,6 +145,10 @@ pub const Stream = struct {
                 r.source.deinit(heap);
                 r.input.deinit(heap);
                 r.current.deinit(heap);
+            },
+            .search => |*search| {
+                search.source.deinit(heap);
+                search.input.deinit(heap);
             },
             .elements => |*e| {
                 e.plan.deinit(heap);
@@ -304,6 +309,14 @@ pub const Stream = struct {
                 r.pos = 0;
                 return if (matches.items.items.len == 0) .delayed else null;
             },
+            .search => |*search| switch (try search.source.next(ctx, search.input.object, search.input.env)) {
+                .exhausted => {
+                    s.clear(ctx);
+                    return .exhausted;
+                },
+                .rejected => return .delayed,
+                .answer => |env| return .{ .answer = .{ .object = heap.retain(search.input.object), .env = env } },
+            },
             .elements => |*e| {
                 if (e.plan.finished(heap)) {
                     s.clear(ctx);
@@ -316,6 +329,17 @@ pub const Stream = struct {
         }
     }
 };
+
+fn matchNode(ctx: *Context, p: *const syntax.Pattern, input: Answer, key: Key) c.Error!Stream.Node {
+    const heap = ctx.heap();
+    if (try ranked.Source.init(ctx, p, input.object, input.env, key)) |source|
+        return .{ .ranked = .{ .source = source, .input = input.clone(heap) } };
+    if (try matcher.smallMatch(ctx, p, input.object, input.env, key)) |matches| {
+        shuffle(key, matches.items.items) catch unreachable;
+        return .{ .matches = .{ .input = heap.retain(input.object), .matches = matches } };
+    }
+    return .{ .search = .{ .source = .{ .pattern = p, .key = key }, .input = input.clone(heap) } };
+}
 
 fn nativeAnswers(ctx: *Context, answers: []const Value, env: c.Env) c.Error!*Stream {
     var source = try Stream.create(ctx, .empty);
@@ -417,17 +441,11 @@ fn expand(ctx: *Context, code: Code, input: Answer, key: Key) c.Error!Stream.Nod
             .set => |p| {
                 if (try custom.Plan.init(heap.gpa, p)) |plan| {
                     errdefer plan.destroy(heap.gpa);
-                    const matches = try matcher.match(ctx, plan.root, input.object, input.env);
-                    if (matches.items.items.len <= 2000) shuffle(key, matches.items.items) catch unreachable;
-                    const source = try Stream.create(ctx, .{ .matches = .{ .input = heap.retain(input.object), .matches = matches } });
+                    const source = try Stream.create(ctx, try matchNode(ctx, plan.root, input, key));
                     const writer = try Stream.create(ctx, .{ .bind = .{ .source = source, .action = .{ .write = plan }, .key = key } });
                     return .{ .custom = .{ .plan = plan, .source = writer } };
                 }
-                if (try ranked.Source.init(ctx, p, input.object, input.env, key)) |source|
-                    return .{ .ranked = .{ .source = source, .input = input.clone(heap) } };
-                const matches = try matcher.match(ctx, p, input.object, input.env);
-                if (matches.items.items.len <= 2000) shuffle(key, matches.items.items) catch unreachable;
-                return .{ .matches = .{ .input = heap.retain(input.object), .matches = matches } };
+                return matchNode(ctx, p, input, key);
             },
             .die => |p| {
                 var buffer: std.Io.Writer.Allocating = .init(heap.gpa);

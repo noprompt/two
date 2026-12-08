@@ -207,10 +207,7 @@ const Machine = struct {
                 if (h.tag(input) != .set) return;
                 const job = m.jobs.items[m.current];
                 for (job.mailbox.items, 0..) |message, i| {
-                    if (value.sets.mem(h, input, message) catch |err| switch (err) {
-                        error.OutOfMemory => return error.OutOfMemory,
-                        else => return m.ctx.fail("unsupported: cannot test membership in this set", .{}),
-                    }) {
+                    if (try @import("match.zig").setMember(m.ctx, input, message)) {
                         ext.two_answer(out, job.mailbox.orderedRemove(i).bits);
                         return;
                     }

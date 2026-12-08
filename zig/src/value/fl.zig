@@ -165,7 +165,7 @@ pub fn ofLiteral(gpa: Allocator, fmt: Format, text: []const u8) !?f64 {
         return fit(fmt, std.fmt.parseFloat(f64, text) catch return null);
 
     const e_at = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
-    const exp = if (e_at == body.len) 0 else std.fmt.parseInt(i64, body[e_at + 1 ..], 10) catch return null;
+    const exp = if (e_at == body.len) 0 else std.fmt.parseInt(i63, body[e_at + 1 ..], 10) catch return null;
     const mant = body[0..e_at];
     const point = std.mem.indexOfScalar(u8, mant, '.') orelse mant.len;
     const digits = try gpa.alloc(u8, mant.len);
@@ -190,9 +190,14 @@ pub fn ofLiteral(gpa: Allocator, fmt: Format, text: []const u8) !?f64 {
     }
     const sign = negative != mantissa_negative;
     const significant = std.mem.trimStart(u8, digits[0..len], "0");
-    if (significant.len == 0) return signed(0, negative);
     const fractional = mant.len -| (point + 1);
     const exponent = exp -| @as(i64, @intCast(fractional));
+    // The reference constructs 10^abs(exponent) before rounding, even
+    // for a zero mantissa. GMP's mpz representation uses an int limb count.
+    const max_power: i64 = @intFromFloat(@as(f128, std.math.maxInt(c_int)) *
+        @bitSizeOf(std.math.big.Limb) / 3.32192809488736234787031942948939018);
+    if (@abs(exponent) > max_power) return null;
+    if (significant.len == 0) return signed(0, negative);
     const magnitude = exponent +| @as(i64, @intCast(significant.len));
     if (magnitude > 310) return signed(fmt.overflow(), sign);
     if (magnitude < -324) return signed(0, sign);

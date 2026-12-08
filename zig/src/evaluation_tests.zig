@@ -132,3 +132,48 @@ test "effect jobs release captured values and pending mail after die" {
     }
     try testing.expectEqual(0, heap.live);
 }
+
+test "nested search interleaves and releases suspended branches on cutoff" {
+    const root = "test/edge";
+    try run(root, "search.unbound-get", "[]", 1, &.{}, null);
+    try run(root, "search.nested-pick", "[^u256]", 1, &.{"search:picked"}, null);
+    try run(root, "search.nested-splits", "[\"abcdefghijklmnop\"]", 1, &.{"search:split"}, null);
+    try run(root, "search.fair", "[0]", 3, &.{ "search:small", "search:large", "search:large" }, null);
+    try run(root, "search.diagonal", "[0 0]", 3, &.{ "[0 0]", "[0 1]", "[1 0]" }, null);
+}
+
+test "arithmetic matches large integer domains and rounded float runs" {
+    const root = "test/edge";
+    const wide = "[680564733841876926926749214863536422912^u256]";
+    try run(root, "search.wide-sum", wide, 2, &.{"680564733841876926926749214863536422912"}, null);
+    try run(root, "search.wide-product", wide, 2, &.{"340282366920938463463374607431768211456"}, null);
+    try run(root, "search.extrema", "[1000000]", 1, &.{"search:extreme"}, null);
+    try run(root, "search.known-float-max", "0.0", 2, &.{"search:matched"}, null);
+    try run(root, "search.known-float-max", "-0.0", 1, &.{}, null);
+    try run(root, "search.free-float-max", "1.0", 1, &.{}, "unsupported: matching max( or min( of floats with an unknown operand is not supported yet");
+    try run(root, "search.fit-first", "[]", 2, &.{"1.0"}, null);
+    try run(root, "search.float-run", "[0.0]", 1, &.{"search:rounded"}, null);
+    try run(root, "search.scaled-sum", "18446744073709551615", 3, &.{
+        "[1844674407370955161 5]", "[1844674407370955160 15]",
+    }, null);
+}
+
+test "float parsing and showing preserve the reference edge cases" {
+    const root = "test/edge";
+    for ([_][]const u8{
+        "\"1e1000000000000000000\"", "\"-1e-1000000000000000000\"",
+        "\"0e4611686018427387904\"", "\"1e-4611686018427387904\"",
+        "\"0x1p0\"",                 "\"-nan\"",
+        "\" 1\"",                    "\"1.0junk\"",
+    }) |input| try run(root, "search.float-parse-show", input, 1, &.{}, null);
+    for ([_][2][]const u8{
+        .{ "\"1e10000\"", "\"inf\"" },
+        .{ "\"-1e-10000\"", "\"-0.0\"" },
+        .{ "\"-0\"", "\"-0.0\"" },
+        .{ "\"nan\"", "\"nan\"" },
+        .{ "\"--1\"", "\"1.0\"" },
+        .{ "\"--+1\"", "\"1.0\"" },
+        .{ "\"22508590318004926877886146288706978124795163538571209121460273328855340322214162e-79\"", "\"2.2508590318004926\"" },
+    }) |case| try run(root, "search.float-parse-show", case[0], 2, &.{case[1]}, null);
+    try run(root, "std/float.show", "5e-324", 2, &.{"\"5e-324\""}, null);
+}

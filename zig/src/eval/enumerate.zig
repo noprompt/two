@@ -27,7 +27,8 @@ pub const Plan = struct {
         if (!try plan.collect(ctx, p, env) or plan.digits.items.len == 0) return null;
         var total: Value = .small(1);
         defer heap.release(total);
-        for (plan.digits.items) |digit| {
+        for (plan.digits.items) |*digit| {
+            digit.size = try cardinal(ctx, digit.set);
             const product = try value.integer.calculate(heap, .mul, total, digit.size);
             heap.release(total);
             total = product;
@@ -63,9 +64,7 @@ pub const Plan = struct {
                 var stored = false;
                 defer if (!stored) heap.release(set);
                 if (heap.tag(set) != .set) return false;
-                const count = try cardinal(ctx, set);
-                errdefer heap.release(count);
-                try plan.digits.append(heap.gpa, .{ .pattern = p, .set = set, .size = count });
+                try plan.digits.append(heap.gpa, .{ .pattern = p, .set = set, .size = .small(0) });
                 stored = true;
                 return true;
             },
