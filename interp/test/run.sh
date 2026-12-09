@@ -581,6 +581,26 @@ check flt-floor-nan  ''                                       --main floats.floo
 check flt-sqrt       '1.4142135623730951'                     --main floats.sqrt --input 2.0
 check flt-parse      '325.0'                                  --main floats.parse --input '"3.25e2"'
 check flt-parse-bad  ''                                       --main floats.parse --input '"abc"'
+# check runs each case under the shared 20-second timeout.
+check flt-parse-overflow inf --main floats.parse --input '"1e400"'
+check flt-parse-underflow 0.0 --main floats.parse --input '"1e-400"'
+check flt-parse-large inf --main floats.parse --input '"1e100000000"'
+check flt-parse-max-int inf --main floats.parse --input '"1e4611686018427387903"'
+check flt-parse-zero-max-int 0.0 --main floats.parse --input '"0e4611686018427387903"'
+check flt-parse-beyond-int inf --main floats.parse --input '"1e99999999999999999999"'
+check flt-parse-negative-overflow -inf --main floats.parse --input '"-1e99999999999999999999"'
+check flt-parse-negative-underflow -0.0 --main floats.parse --input '"-1e-99999999999999999999"'
+check flt-parse-zero-beyond-int 0.0 --main floats.parse --input '"0e99999999999999999999"'
+check flt-parse-negative-zero -0.0 --main floats.parse --input '"-0e-99999999999999999999"'
+check flt-parse-invalid-huge '' --main floats.parse --input '"1e99999999999999999999+"'
+check flt-parse-leading-zeros 1.0 --main floats.parse --input '"0.001e+00000000000000000003"'
+check flt-parse-max-finite 1.7976931348623157e+308 --main floats.parse --input '"1.7976931348623157e308"'
+check flt-parse-above-max inf --main floats.parse --input '"1.8e308"'
+check flt-parse-min-subnormal 5e-324 --main floats.parse --input '"5e-324"'
+check flt-parse-below-half 0.0 --main floats.parse --input '"2e-324"'
+check flt-parse-above-half 5e-324 --main floats.parse --input '"2.4703282292062328e-324"'
+check flt-huge-literals '[inf -0.0 0.0]' --main floats.huge-literals
+check flt-huge-widths '[inf -0.0 inf -448.0 -0.0]' --main floats.huge-widths
 check flt-show       '"0.1"'                                  --main floats.show --input 0.1
 check flt-bits       '4607182418800017408'                    --main floats.bits --input 1.0
 check flt-from-int   '3.0'                                    --main floats.from-int --input 3

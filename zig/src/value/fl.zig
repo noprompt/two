@@ -155,6 +155,30 @@ pub fn round(gpa: Allocator, fmt: Format, numerator: Int, denominator: Int) !f64
     return signed(finish(fmt, whole + @intFromBool(cmp == .gt or (cmp == .eq and whole & 1 != 0)), quantum), negative);
 }
 
+// For a leading digit at 10^d, match the conservative cutoffs in fl.ml.
+fn decimalCutoffs(fmt: Format) struct { lower: i32, upper: i32 } {
+    return switch (fmt) {
+        .f8 => .{ .lower = -4, .upper = 3 },
+        .f8e5m2 => .{ .lower = -6, .upper = 5 },
+        .f16 => .{ .lower = -8, .upper = 5 },
+        .f32 => .{ .lower = -46, .upper = 39 },
+        .f64 => .{ .lower = -324, .upper = 309 },
+    };
+}
+
+fn decimalExponent(text: []const u8) ?i128 {
+    if (text.len == 0) return null;
+    const negative = text[0] == '-';
+    const digits = text[@intFromBool(negative or text[0] == '+')..];
+    if (digits.len == 0) return null;
+    var magnitude: i128 = 0;
+    for (digits) |c| {
+        if (!std.ascii.isDigit(c)) return null;
+        magnitude = magnitude *| 10 +| (c - '0');
+    }
+    return if (negative) -magnitude else magnitude;
+}
+
 pub fn ofLiteral(gpa: Allocator, fmt: Format, text: []const u8) !?f64 {
     if (std.mem.eql(u8, text, "nan")) return nan;
     if (std.mem.eql(u8, text, "inf")) return if (fmt.hasInf()) std.math.inf(f64) else null;
@@ -165,7 +189,7 @@ pub fn ofLiteral(gpa: Allocator, fmt: Format, text: []const u8) !?f64 {
         return fit(fmt, std.fmt.parseFloat(f64, text) catch return null);
 
     const e_at = std.mem.indexOfAny(u8, body, "eE") orelse body.len;
-    const exp = if (e_at == body.len) 0 else std.fmt.parseInt(i63, body[e_at + 1 ..], 10) catch return null;
+    const exp = if (e_at == body.len) 0 else decimalExponent(body[e_at + 1 ..]) orelse return null;
     const mant = body[0..e_at];
     const point = std.mem.indexOfScalar(u8, mant, '.') orelse mant.len;
     const digits = try gpa.alloc(u8, mant.len);
@@ -190,17 +214,15 @@ pub fn ofLiteral(gpa: Allocator, fmt: Format, text: []const u8) !?f64 {
     }
     const sign = negative != mantissa_negative;
     const significant = std.mem.trimStart(u8, digits[0..len], "0");
-    const fractional = mant.len -| (point + 1);
-    const exponent = exp -| @as(i64, @intCast(fractional));
-    // The reference constructs 10^abs(exponent) before rounding, even
-    // for a zero mantissa. GMP's mpz representation uses an int limb count.
-    const max_power: i64 = @intFromFloat(@as(f128, std.math.maxInt(c_int)) *
-        @bitSizeOf(std.math.big.Limb) / 3.32192809488736234787031942948939018);
-    if (@abs(exponent) > max_power) return null;
     if (significant.len == 0) return signed(0, negative);
-    const magnitude = exponent +| @as(i64, @intCast(significant.len));
-    if (magnitude > 310) return signed(fmt.overflow(), sign);
-    if (magnitude < -324) return signed(0, sign);
+    const fractional = mant.len -| (point + 1);
+    // A slice length cannot cancel a saturated i128 exponent back into range.
+    const offset = @as(i128, significant.len) - @as(i128, fractional) - 1;
+    const d10 = exp +| offset;
+    const cutoffs = decimalCutoffs(fmt);
+    if (d10 >= cutoffs.upper) return signed(fmt.overflow(), sign);
+    if (d10 < cutoffs.lower) return signed(0, sign);
+    const exponent = d10 - (@as(i128, significant.len) - 1);
 
     var n = try Int.init(gpa);
     defer n.deinit();

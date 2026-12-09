@@ -140,10 +140,6 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The OCaml reference reproduces the reported `SIGFPE` when
-  `std/float.parse` receives `"1e4611686018427387903"`. The process
-  terminates with signal 8. Zig exits successfully with no answers for
-  the same input.
 - The reference omits the leading minus sign from malformed-number
   diagnostics. A width such as `^u4611686018427387904` that overflows the lexer’s
   integer conversion produces a fatal error with exit status 2.

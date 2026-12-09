@@ -144,6 +144,10 @@ w ∈ Obj  ::=  a
   object is the value and the width is a check: `1.5^f32` and `1.5` are
   the same object, `0.1^f32` is the float32 nearest to 0.1, and
   `set ?'x^f32` fails on 0.1, which float32 cannot hold.
+  Decimal literals round to nearest, ties to even, in their format for
+  any exponent. Overflow gives signed infinity, or the signed largest
+  finite magnitude in E4M3. Underflow below half the smallest subnormal
+  gives signed zero. A zero mantissa keeps its sign for any exponent.
   - **Equality is by bits, and the order is totalOrder:**
     `-inf < … < -0.0 < 0.0 < … < inf < nan`. So `nan` equals `nan` (there
     is one NaN) and `-0.0` is not `0.0`. Matching needs equality to be
@@ -181,7 +185,11 @@ w ∈ Obj  ::=  a
   `[a b]`); the comparisons `lt`, `le`, `eq`, `ne`, which pass `[a b]`
   through when it holds; `floor`, `ceil`, `trunc`, `round` to an integer;
   `from-int`; `is-nan`, `is-finite`; `parse` and `show` for text; `bits`
-  and `from-bits`; and the constants `pi` and `e`.
+  and `from-bits`; and the constants `pi` and `e`. `std/float.parse`
+  rounds decimal text to the nearest `f64`, ties to even, for any
+  exponent. Overflow gives `inf` or `-inf`, and underflow below half the
+  smallest subnormal gives `0.0` or `-0.0`. A zero mantissa keeps its sign
+  for any exponent.
 
   Not yet: matching `max(…)`/`min(…)` of floats with an unknown operand,
   matching against known operands that are `inf` or `nan` (outside `^f8`),

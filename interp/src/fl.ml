@@ -87,6 +87,31 @@ let mul fmt a b =
     let s = Q.mul (Q.of_float a) (Q.of_float b) in
     if Q.sign s = 0 then a *. b else round fmt s
 
+(* If the leading digit is at 10^d, the magnitude is in [10^d, 10^(d+1)).
+   The upper cutoff is beyond the overflow midpoint (or saturation limit).
+   Below the lower cutoff, even 10^(d+1) is below half a subnormal unit. *)
+let decimal_cutoffs fmt =
+  if fmt == f64 then (-324, 309)
+  else if fmt == f32 then (-46, 39)
+  else if fmt == f16 then (-8, 5)
+  else if fmt == e5m2 then (-6, 5)
+  else (-4, 3)
+
+let decimal_exponent text =
+  let len = String.length text in
+  let start = if len > 0 && (text.[0] = '+' || text.[0] = '-') then 1 else 0 in
+  if start = len then raise (Invalid_argument "decimal exponent");
+  let magnitude = ref 0L in
+  for i = start to len - 1 do
+    let digit = Char.code text.[i] - Char.code '0' in
+    if digit < 0 || digit > 9 then raise (Invalid_argument "decimal exponent");
+    let digit = Int64.of_int digit in
+    magnitude :=
+      if !magnitude > Int64.div (Int64.sub Int64.max_int digit) 10L then Int64.max_int
+      else Int64.add (Int64.mul !magnitude 10L) digit
+  done;
+  if text.[0] = '-' then Int64.neg !magnitude else !magnitude
+
 (* A literal: decimal digits (rounded exactly), a hexadecimal float, inf, -inf or nan. *)
 let of_literal fmt text =
   match text with
@@ -101,8 +126,8 @@ let of_literal fmt text =
       else
         let mant, exp =
           match String.index_opt (String.lowercase_ascii body) 'e' with
-          | Some i -> (String.sub body 0 i, int_of_string (String.sub body (i + 1) (String.length body - i - 1)))
-          | None -> (body, 0)
+          | Some i -> (String.sub body 0 i, decimal_exponent (String.sub body (i + 1) (String.length body - i - 1)))
+          | None -> (body, 0L)
         in
         let whole, frac =
           match String.index_opt mant '.' with
@@ -110,10 +135,25 @@ let of_literal fmt text =
           | None -> (mant, "")
         in
         let digits = Z.of_string (if whole ^ frac = "" then "0" else whole ^ frac) in
-        let e10 = exp - String.length frac in
-        let ten k = Q.of_bigint (Z.pow (Z.of_int 10) k) in
-        let q = if e10 >= 0 then Q.mul (Q.of_bigint digits) (ten e10) else Q.div (Q.of_bigint digits) (ten (-e10)) in
-        let r = round fmt q in
+        let r =
+          if Z.equal digits Z.zero then 0.0
+          else
+            let significant_length = String.length (Z.to_string (Z.abs digits)) in
+            (* The exponent may have saturated at Int64.max_int. The
+               mantissa offset fits in an OCaml int, so add in Z. *)
+            let d = Z.add (Z.of_int64 exp) (Z.of_int (significant_length - String.length frac - 1)) in
+            let lower, upper = decimal_cutoffs fmt in
+            if Z.geq d (Z.of_int upper) then
+              let overflow = if fmt.has_inf then infinity else fmt.max in
+              if Z.sign digits < 0 then -.overflow else overflow
+            else if Z.lt d (Z.of_int lower) then
+              if Z.sign digits < 0 then -0.0 else 0.0
+            else
+              let e10 = Z.to_int d - (significant_length - 1) in
+              let ten k = Q.of_bigint (Z.pow (Z.of_int 10) k) in
+              let q = if e10 >= 0 then Q.mul (Q.of_bigint digits) (ten e10) else Q.div (Q.of_bigint digits) (ten (-e10)) in
+              round fmt q
+        in
         Some (if neg then -.r else r))
 
 (* The shortest decimal text that reads back as the same double. *)
