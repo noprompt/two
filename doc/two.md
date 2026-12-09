@@ -185,8 +185,7 @@ w ∈ Obj  ::=  a
 
   Not yet: matching `max(…)`/`min(…)` of floats with an unknown operand,
   matching against known operands that are `inf` or `nan` (outside `^f8`),
-  listing a format larger than 8 bits (`get in(^f16)`), and rounding modes
-  other than nearest-even.
+  and rounding modes other than nearest-even.
 - **Maps are sets of entries.** There is no separate map kind. An entry
   `(u v)` binds a key to a value, and the one rule is that **no set contains
   two entries with the same key**. A "map" is a set whose elements are
@@ -257,6 +256,11 @@ w ∈ Obj  ::=  a
 
   Example: `^uₙ = {0, 1, …, 2ⁿ − 1}`. The object `^u64` is never listed;
   `^u64 ∖ {w}` is represented as "the range minus finitely many exceptions".
+  Float widths support the same operation. For example, removing 1.0 from
+  `^f64` prints as `^f64 minus {1.0}`. Exceptions print in canonical order
+  and use the equality of `set`: `nan` removes the single NaN, and `0.0`
+  and `-0.0` can be removed independently. A singleton that picks a
+  constant outside the width has no match.
 
   **Character sets** are sets declared by the built-in modules `std/ascii`,
   `std/latin1` and `std/unicode` (§5.4), so a file says `req std/ascii` and

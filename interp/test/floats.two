@@ -97,3 +97,39 @@ req std/vec
 {  set ?'p
    get [<<0.0 -1.0> <1.0 0.0>> ?'p]
    exe std/vec.matmul }
+
+.pick
+{  set [?'value ({?'value} \. ?'rest)]
+   get ?'rest }
+
+.pick-member
+{  set [?'value ({?'value} \. ?'rest) ?'probe]
+   get ?'probe
+   set in(?'rest) }
+
+.pick-twice
+{  get ^f64
+   set {2.0} \. ?'rest
+   get ?'rest
+   set {1.0} \. ?'rest2
+   get ?'rest2 }
+
+.pick-variable
+{  set {?'x} \. ?'rest
+   get [?'x ?'rest] }
+
+.pick-union
+{  get ^f64
+   set {1.0} . ?'rest
+   get ?'rest }
+
+.pick-rejoin
+{  get ^f64
+   set {1.0} \. ?'rest
+   get ?'rest \. {1.0}
+   set ^f64 }
+
+.pick-union-holes
+{  get [^f64 ^f64]
+   set [({1.0} \. {2.0} \. ?'a) ({2.0} \. {3.0} \. ?'b)]
+   get ?'a . ?'b }

@@ -139,7 +139,10 @@ pub fn cardinal(ctx: *c.Context, set: Value) c.Error!Value {
         },
         .named => return ctx.fail("unsupported: listing the members of {s}, which is described, not listed", .{heap.namedName(set)}),
         .union_set => return ctx.fail("unsupported: listing the members of a union of described sets", .{}),
-        .floats => return ctx.fail("unsupported: counting every value of ^{s} is not supported yet", .{@tagName(heap.floatFormat(set))}),
+        .floats => {
+            const f = heap.floatView(set);
+            return c.integer(heap, value.sets.floatSize(f.format, f.excluded.len));
+        },
         .language => return ctx.fail("unsupported: listing the members of an infinite set, which never finishes", .{}),
         else => unreachable,
     }
@@ -149,6 +152,7 @@ pub fn unrank(ctx: *c.Context, set: Value, index: Value) c.Error!Value {
     const heap = ctx.heap();
     switch (set.header().kind) {
         .set => return heap.retain(heap.arrayItems(set)[@intCast(c.asInt(heap, index).?)]),
+        .floats => return value.sets.floatUnrank(heap, heap.floatView(set), c.asInt(heap, index).?),
         .chars => {
             var rank: usize = @intCast(c.asInt(heap, index).?);
             for (heap.charIntervals(set)) |interval| {

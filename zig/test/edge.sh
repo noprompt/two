@@ -29,7 +29,7 @@ def limit_memory():
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
 
-def compare(main, arg, first=None, project=fixtures, bounded=False, status=0):
+def compare(main, arg, first=None, project=fixtures, bounded=False, status=0, ordered=False):
     global total
     args = ["--root", project, "--main", main, "--input", arg]
     if first is not None:
@@ -47,7 +47,8 @@ def compare(main, arg, first=None, project=fixtures, bounded=False, status=0):
             )
         except subprocess.TimeoutExpired as exc:
             raise AssertionError(f"{binary.name} {main} {arg[:100]!r} first={first}: timed out after {timeout}s") from exc
-        results.append((run.returncode, sorted(run.stdout.splitlines()), run.stderr))
+        output = run.stdout if ordered else sorted(run.stdout.splitlines())
+        results.append((run.returncode, output, run.stderr))
     if results[0] != results[1] or results[0][0] != status:
         raise AssertionError(f"{main} {arg!r}: OCaml {results[0]!r}, Zig {results[1]!r}")
     total += 1
@@ -103,8 +104,8 @@ for sign, widths in (("u", range(257)), ("i", range(1, 257))):
 for fmt in ("f8", "f8e4m3", "f8e5m2", "f16", "f32", "f64"):
     domain = "^" + fmt
     described = int(fmt in ("f16", "f32", "f64"))
-    set_search("set-picks", domain, status=described)
-    set_search("set-union", domain, status=described)
+    set_search("set-picks", domain)
+    set_search("set-union", domain)
     if described:
         set_search("set-partition", domain, status=1)
         set_search("split-bindings", domain, status=1)
@@ -129,6 +130,13 @@ for size in (0, 1, 2, 4, 16, 128, 256):
         set_search("set-overlap", domain)
         for word in ("set-bindings", "union-bindings", "set-partition", "overlap-bindings", "split-bindings"):
             set_search(word, domain, first=None)
+
+# Float widths and their remainders use the same permuted compact ranks.
+for domain in ("^f16", "^f32", "^f64"):
+    compare("search.float-pick-bindings", domain, first=3, bounded=True, ordered=True)
+    compare("search.set-bindings", f"[{domain}]", first=3, bounded=True, ordered=True)
+    compare("search.float-pick-after-hole", f"[0.0 {domain}]", first=3, bounded=True, ordered=True)
+    compare("search.float-enumerate-after-hole", f"[nan {domain}]", first=3, bounded=True, ordered=True)
 
 # Removing an interior element exercises range unranking with an exclusion.
 for domain in ("^u12", "^u13", "^u256"):

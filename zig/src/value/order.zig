@@ -93,7 +93,13 @@ fn compareSets(heap: *const Heap, a: Value, b: Value) Order {
             break :blk .eq;
         },
         .named => std.mem.order(u8, heap.namedName(a), heap.namedName(b)),
-        .floats => std.mem.order(u8, @tagName(heap.floatFormat(a)), @tagName(heap.floatFormat(b))),
+        .floats => blk: {
+            const x = heap.floatView(a);
+            const y = heap.floatView(b);
+            const format = std.mem.order(u8, @tagName(x.format), @tagName(y.format));
+            if (format != .eq) break :blk format;
+            break :blk compareSlices(heap, x.excluded, y.excluded);
+        },
         .language => blk: {
             const x = heap.languageView(a);
             const y = heap.languageView(b);

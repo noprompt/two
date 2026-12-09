@@ -141,6 +141,46 @@ test "large float sets and the FP8 aliases match the recorded reference output" 
     try expectPrint(&heap, list, "[^f8 ^f8 ^f8e5m2 ^f16 ^f32 ^f64]");
 }
 
+test "float width exceptions use compact ranks and canonical equality" {
+    var heap = Heap.init(testing.allocator);
+    defer heap.deinit();
+    defer testing.expectEqual(@as(usize, 0), heap.live) catch @panic("leaked value");
+
+    const negative_zero = try heap.float(-0.0);
+    defer heap.release(negative_zero);
+    const positive_zero = try heap.float(0.0);
+    defer heap.release(positive_zero);
+    const nan = try heap.float(fl.nan);
+    defer heap.release(nan);
+    const negative_inf = try heap.float(-std.math.inf(f64));
+    defer heap.release(negative_inf);
+    const cuts = [_]Value{ nan, positive_zero, negative_inf };
+    for (cuts) |cut| _ = heap.retain(cut);
+    const remainder = try sets.floatRemainder(&heap, .f64, &cuts);
+    defer heap.release(remainder);
+
+    try expectPrint(&heap, remainder, "^f64 minus {-inf 0.0 nan}");
+    const f = heap.floatView(remainder);
+    try testing.expectEqual(@as(i128, (1 << 64) - (1 << 53)), sets.floatSize(f.format, f.excluded.len));
+    for (cuts) |cut| try testing.expectEqual(null, sets.floatRank(&heap, f, cut));
+    const rank = sets.floatRank(&heap, f, negative_zero).?;
+    const after_zero = try sets.floatUnrank(&heap, f, rank + 1);
+    defer heap.release(after_zero);
+    try testing.expectEqual(@as(u64, 1), @as(u64, @bitCast(heap.floatValue(after_zero))));
+
+    const size = sets.floatSize(f.format, f.excluded.len);
+    for ([_]i128{ 0, rank, rank + 1, size - 1 }) |i| {
+        const element = try sets.floatUnrank(&heap, f, i);
+        defer heap.release(element);
+        try testing.expectEqual(i, sets.floatRank(&heap, f, element).?);
+    }
+    const sorted = try sets.floatRemainder(&heap, .f64, &.{
+        heap.retain(negative_inf), heap.retain(positive_zero), heap.retain(nan),
+    });
+    defer heap.release(sorted);
+    try testing.expect(order.equal(&heap, sorted, remainder));
+}
+
 test "integer operations cross the immediate boundary and keep exact boxed results" {
     var heap = Heap.init(testing.allocator);
     defer heap.deinit();

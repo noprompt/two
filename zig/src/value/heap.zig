@@ -61,7 +61,7 @@ pub const Interval = struct { lo: u21, hi: u21 };
 pub const Chars = struct { h: Header, intervals: []const Interval };
 pub const Range = struct { h: Header, lo: Value, hi: Value, excluded: []const Value };
 pub const Named = struct { h: Header, name: Value };
-pub const Floats = struct { h: Header, format: fl.Format };
+pub const Floats = struct { h: Header, format: fl.Format, excluded: []const Value };
 pub const LanguageKind = enum { str, list };
 pub const Language = struct { h: Header, kind: LanguageKind, rx: Rx, excluded: []const Value, name: ?Value };
 
@@ -209,7 +209,12 @@ pub const Heap = struct {
                 gpa.destroy(c);
             },
             .named => gpa.destroy(block(Named, h)),
-            .floats => gpa.destroy(block(Floats, h)),
+            .floats => {
+                const f = block(Floats, h);
+                for (f.excluded) |v| heap.dropValue(v);
+                gpa.free(f.excluded);
+                gpa.destroy(f);
+            },
             .language => {
                 const l = block(Language, h);
                 heap.dropValue(l.rx.value);
@@ -579,14 +584,21 @@ pub const Heap = struct {
         return heap.array(.union_set, parts);
     }
 
-    pub fn storeFloats(heap: *Heap, format: fl.Format) Error!Value {
+    pub fn storeFloats(heap: *Heap, format: fl.Format, excluded: []const Value) Error!Value {
+        const owned = try heap.sortedValues(excluded);
+        errdefer heap.gpa.free(owned);
+        errdefer heap.releaseAll(owned);
         const f = try heap.new(Floats, .floats);
-        f.format = format;
+        f.* = .{ .h = f.h, .format = format, .excluded = owned };
         return Value.fromHeader(&f.h);
     }
 
-    pub fn floatFormat(_: *const Heap, v: Value) fl.Format {
-        return block(Floats, v.header()).format;
+    pub fn floatView(_: *const Heap, v: Value) *const Floats {
+        return block(Floats, v.header());
+    }
+
+    pub fn floatFormat(heap: *const Heap, v: Value) fl.Format {
+        return heap.floatView(v).format;
     }
 
     pub fn regex(heap: *Heap, node: Regex.Node) Error!Rx {

@@ -122,3 +122,17 @@ req std/float
 .known-union
 {  set [[?'x ?'y] ({?'x ?'y} . ?'rest)]
    get ?'rest }
+
+.float-pick-bindings
+{  set {?'x} \. ?'rest
+   get [?'x ?'rest] }
+
+.float-pick-after-hole
+{  set [?'x ({?'x} \. ?'rest)]
+   get ?'rest
+   set {?'y} \. ?'rest2
+   get [?'y ?'rest2] }
+
+.float-enumerate-after-hole
+{  set [?'x ({?'x} \. ?'rest)]
+   get in(?'rest) }

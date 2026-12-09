@@ -235,6 +235,28 @@ pub fn top(fmt: Format) i64 {
     return index(fmt, fmt.info().max);
 }
 
+pub fn domainLo(fmt: Format) i64 {
+    return -top(fmt) - (if (fmt.hasInf()) @as(i64, 2) else 1);
+}
+
+pub fn domainHi(fmt: Format) i64 {
+    return top(fmt) + (if (fmt.hasInf()) @as(i64, 2) else 1);
+}
+
+pub fn domainIndex(fmt: Format, x: f64) i64 {
+    if (std.math.isNan(x)) return domainHi(fmt);
+    if (x == -std.math.inf(f64)) return domainLo(fmt);
+    if (x == std.math.inf(f64)) return domainHi(fmt) - 1;
+    return index(fmt, x);
+}
+
+pub fn domainValue(fmt: Format, i: i64) f64 {
+    if (i == domainHi(fmt)) return nan;
+    if (fmt.hasInf() and i == domainLo(fmt)) return -std.math.inf(f64);
+    if (fmt.hasInf() and i == domainHi(fmt) - 1) return std.math.inf(f64);
+    return atIndex(fmt, i);
+}
+
 pub fn atIndex(fmt: Format, i: i64) f64 {
     const f = fmt.info();
     const k = if (i < 0) -1 - i else i;

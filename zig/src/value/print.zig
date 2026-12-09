@@ -150,7 +150,7 @@ fn set(heap: *const Heap, w: *Writer, v: Value) Writer.Error!void {
     switch (v.header().kind) {
         .set => {
             const xs = heap.arrayItems(v);
-            if (listedFloatFormat(heap, xs)) |fmt| return w.print("^{s}", .{@tagName(fmt)});
+            if (sets.smallFloatFormat(heap, xs)) |fmt| return w.print("^{s}", .{@tagName(fmt)});
             if (xs.len >= 6 and sets.codeOf(heap, xs[0]) != null) {
                 for (builtins) |b| {
                     if (sets.charSize(b.intervals) != xs.len) continue;
@@ -162,7 +162,11 @@ fn set(heap: *const Heap, w: *Writer, v: Value) Writer.Error!void {
         .range => try range(heap, w, heap.rangeView(v)),
         .chars => try chars(w, heap.charIntervals(v)),
         .named => try w.writeAll(heap.namedName(v)),
-        .floats => try w.print("^{s}", .{@tagName(heap.floatFormat(v))}),
+        .floats => {
+            const f = heap.floatView(v);
+            try w.print("^{s}", .{@tagName(f.format)});
+            try suffix(heap, w, f.excluded);
+        },
         .union_set => {
             try w.writeByte('(');
             for (heap.arrayItems(v), 0..) |p, i| {
@@ -184,21 +188,6 @@ fn set(heap: *const Heap, w: *Writer, v: Value) Writer.Error!void {
         },
         else => unreachable,
     }
-}
-
-fn listedFloatFormat(heap: *const Heap, xs: []const Value) ?fl.Format {
-    if (xs.len <= 200 or heap.tag(xs[0]) != .float) return null;
-    for ([_]fl.Format{ .f8, .f8e5m2 }) |fmt| {
-        const top = fl.top(fmt);
-        const inf: usize = @intFromBool(fmt.hasInf());
-        if (xs.len != @as(usize, @intCast(2 * (top + 1))) + 2 * inf + 1) continue;
-        for (xs, 0..) |x, i| {
-            if (heap.tag(x) != .float) break;
-            const expected = if (i == xs.len - 1) std.math.nan(f64) else if (inf != 0 and i == 0) -std.math.inf(f64) else if (inf != 0 and i == xs.len - 2) std.math.inf(f64) else fl.atIndex(fmt, @as(i64, @intCast(i - inf)) - top - 1);
-            if (fl.key(heap.floatValue(x)) != fl.key(expected)) break;
-        } else return fmt;
-    }
-    return null;
 }
 
 fn listedCharsEqual(heap: *const Heap, xs: []const Value, intervals: []const blocks.Interval) bool {

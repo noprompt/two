@@ -533,6 +533,43 @@ check_count flt-pairs8 331                                    --main floats.pair
 check_count flt-all8 255                                      --main floats.all8
 check_count flt-e5m2 251                                      --main floats.all8e5m2
 check flt-types      '[^f8 ^f8 ^f8e5m2 ^f16 ^f32 ^f64]'       --main floats.type8
+check flt-pick       '^f64 minus {1.0}'                       --main floats.pick --input '[1.0 ^f64]'
+check flt-pick-f32   '^f32 minus {1.0}'                       --main floats.pick --input '[1.0 ^f32]'
+check flt-pick-f16   '^f16 minus {1.0}'                       --main floats.pick --input '[1.0 ^f16]'
+check flt-pick-f8    '^f8 minus {1.0}'                        --main floats.pick --input '[1.0 ^f8e4m3]'
+check flt-pick-e5m2  '^f8e5m2 minus {nan}'                    --main floats.pick --input '[nan ^f8e5m2]'
+check flt-pick-removed ''                                    --main floats.pick-member --input '[1.0 ^f64 1.0]'
+check flt-pick-other '2.0'                                   --main floats.pick-member --input '[1.0 ^f64 2.0]'
+check flt-pick-removed32 ''                                  --main floats.pick-member --input '[1.0 ^f32 1.0]'
+check flt-pick-other32 '2.0'                                 --main floats.pick-member --input '[1.0 ^f32 2.0]'
+check flt-pick-outside ''                                    --main floats.pick --input '[1e300 ^f32]'
+check flt-pick-inexact ''                                    --main floats.pick --input '[0.1 ^f32]'
+check flt-pick-zero  '^f64 minus {0.0}'                       --main floats.pick --input '[0.0 ^f64]'
+check flt-pick-negzero '^f64 minus {-0.0}'                    --main floats.pick --input '[-0.0 ^f64]'
+check flt-pick-zero-removed ''                               --main floats.pick-member --input '[0.0 ^f64 0.0]'
+check flt-pick-negzero-kept '-0.0'                            --main floats.pick-member --input '[0.0 ^f64 -0.0]'
+check flt-pick-zero-kept '0.0'                                --main floats.pick-member --input '[-0.0 ^f64 0.0]'
+check flt-pick-nan   '^f64 minus {nan}'                       --main floats.pick --input '[nan ^f64]'
+check flt-pick-nan-removed ''                                --main floats.pick-member --input '[nan ^f64 nan]'
+check flt-pick-twice '^f64 minus {1.0 2.0}'                   --main floats.pick-twice
+check flt-pick-union $'^f64\n^f64 minus {1.0}'                --main floats.pick-union
+check flt-pick-rejoin '^f64'                                  --main floats.pick-rejoin
+check flt-pick-union-holes '^f64 minus {2.0}'                  --main floats.pick-union-holes
+
+# Check the value and its exact exclusion together, without fixing the seed's
+# answer order. The edge suite also compares the ordered output to OCaml.
+record_pure flt-pick-variable --main floats.pick-variable --input '^f64' --first 3
+if [[ ${TWO_RECORD_ONLY:-} != 1 ]]; then
+  got=$($TWOP --timeout 20 --main floats.pick-variable --input '^f64' --first 3)
+  if [[ $(printf '%s\n' "$got" | wc -l) == 3 ]] && printf '%s\n' "$got" |
+    awk '$2 != "^f64" || $3 != "minus" || $4 != "{" substr($1, 2) "}]" {exit 1}
+         seen[$1]++ {exit 1}'; then
+    pass=$((pass+1))
+  else
+    fail=$((fail+1)); echo "FAIL flt-pick-variable: $got"
+  fi
+fi
+
 check flt-vec        '<3.5 5.25>'                             --main floats.vec
 check_count flt-vec-solve 4                                   --main floats.vec-solve --input '<3.0 5.0>'
 check flt-div        '0.3333333333333333'                     --main floats.div --input '[1.0 3.0]'

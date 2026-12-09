@@ -157,7 +157,7 @@ pub fn builtinCharIntervals(name: []const u8) ?[]const Interval {
 }
 
 pub fn floatSet(heap: *Heap, fmt: fl.Format) Error!Value {
-    if (fmt != .f8 and fmt != .f8e5m2) return heap.storeFloats(fmt);
+    if (fmt != .f8 and fmt != .f8e5m2) return heap.storeFloats(fmt, &.{});
     var xs: [256]Value = undefined;
     var n: usize = 0;
     errdefer heap.releaseAll(xs[0..n]);
@@ -179,6 +179,55 @@ pub fn floatSet(heap: *Heap, fmt: fl.Format) Error!Value {
     const values = xs[0 .. n + 1];
     n = 0;
     return heap.set(values);
+}
+
+pub fn smallFloatFormat(heap: *const Heap, xs: []const Value) ?fl.Format {
+    if (xs.len <= 200 or heap.tag(xs[0]) != .float) return null;
+    for ([_]fl.Format{ .f8, .f8e5m2 }) |fmt| {
+        const lo = fl.domainLo(fmt);
+        if (xs.len != floatSize(fmt, 0)) continue;
+        for (xs, 0..) |x, i| {
+            if (heap.tag(x) != .float) break;
+            const expected = fl.domainValue(fmt, lo + @as(i64, @intCast(i)));
+            if (fl.key(heap.floatValue(x)) != fl.key(expected)) break;
+        } else return fmt;
+    }
+    return null;
+}
+
+pub fn floatSize(fmt: fl.Format, excluded: usize) i128 {
+    return @as(i128, fl.domainHi(fmt)) - fl.domainLo(fmt) + 1 - excluded;
+}
+
+pub fn floatRemainder(heap: *Heap, fmt: fl.Format, excluded: []const Value) Error!Value {
+    if (excluded.len == 0) return floatSet(heap, fmt);
+    if (floatSize(fmt, excluded.len) == 0) {
+        heap.releaseAll(excluded);
+        return heap.set(&.{});
+    }
+    return heap.storeFloats(fmt, excluded);
+}
+
+pub fn floatRank(heap: *const Heap, set: *const blocks.Floats, x: Value) ?i128 {
+    if (heap.tag(x) != .float) return null;
+    const v = heap.floatValue(x);
+    if (!fl.representable(set.format, v)) return null;
+    var rank = @as(i128, fl.domainIndex(set.format, v)) - fl.domainLo(set.format);
+    for (set.excluded) |e| switch (order.compare(heap, e, x)) {
+        .lt => rank -= 1,
+        .eq => return null,
+        .gt => break,
+    };
+    return rank;
+}
+
+pub fn floatUnrank(heap: *Heap, set: *const blocks.Floats, rank: i128) error{OutOfMemory}!Value {
+    var i = fl.domainLo(set.format) + rank;
+    for (set.excluded) |e| {
+        if (fl.domainIndex(set.format, heap.floatValue(e)) > i) break;
+        i += 1;
+    }
+    return heap.float(fl.domainValue(set.format, @intCast(i)));
 }
 
 pub fn codeOf(heap: *const Heap, v: Value) ?u21 {
@@ -216,6 +265,20 @@ pub fn unionOf(heap: *Heap, a: Value, b: Value) Error!Value {
         const y = heap.rangeView(b);
         if (order.equal(heap, x.lo, y.lo) and order.equal(heap, x.hi, y.hi))
             return rangeUnion(heap, x, y.excluded, true);
+    }
+    if ((ak == .floats and bk == .set) or (ak == .set and bk == .floats)) {
+        const f = heap.floatView(if (ak == .floats) a else b);
+        const xs = heap.arrayItems(if (ak == .set) a else b);
+        for (xs) |x| {
+            if (heap.tag(x) != .float or !fl.representable(f.format, heap.floatValue(x)))
+                return heap.unionParts(&.{ heap.retain(a), heap.retain(b) });
+        }
+        return floatUnion(heap, f, xs, false);
+    }
+    if (ak == .floats and bk == .floats) {
+        const x = heap.floatView(a);
+        const y = heap.floatView(b);
+        if (x.format == y.format) return floatUnion(heap, x, y.excluded, true);
     }
     if ((ak == .chars and bk == .set) or (ak == .set and bk == .chars) or (ak == .chars and bk == .chars)) {
         const ivs = heap.charIntervals(if (ak == .chars) a else b);
@@ -260,6 +323,12 @@ fn rangeUnion(heap: *Heap, r: *const blocks.Range, xs: []const Value, intersecti
     const cuts = try selectCuts(heap, r.excluded, xs, intersection);
     defer heap.gpa.free(cuts);
     return range(heap, heap.retain(r.lo), heap.retain(r.hi), retainAll(heap, cuts));
+}
+
+fn floatUnion(heap: *Heap, f: *const blocks.Floats, xs: []const Value, intersection: bool) Error!Value {
+    const cuts = try selectCuts(heap, f.excluded, xs, intersection);
+    defer heap.gpa.free(cuts);
+    return floatRemainder(heap, f.format, retainAll(heap, cuts));
 }
 
 fn languageUnion(heap: *Heap, l: *const blocks.Language, xs: []const Value, intersection: bool) Error!Value {
@@ -342,7 +411,7 @@ pub fn mem(heap: *Heap, set: Value, value: Value) Error!bool {
             return heap.tag(value) == .int and !less(heap, value, r.lo) and !less(heap, r.hi, value) and !contains(heap, r.excluded, value);
         },
         .chars => return charMem(heap.charIntervals(set), codeOf(heap, value) orelse return false),
-        .floats => return heap.tag(value) == .float and fl.representable(heap.floatFormat(set), heap.floatValue(value)),
+        .floats => return floatRank(heap, heap.floatView(set), value) != null,
         .named => return std.mem.eql(u8, heap.namedName(set), "std/job^job") and value.isJob(),
         .union_set => {
             for (heap.arrayItems(set)) |part| if (try mem(heap, part, value)) return true;

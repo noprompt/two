@@ -140,9 +140,6 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The singleton-pick rule (§4.3) leaves the set difference. Matching
-  `{1.0} \. ?'rest` against `^f64` returns the whole of `^f64` as the
-  remainder.
 - The OCaml reference reproduces the reported `SIGFPE` when
   `std/float.parse` receives `"1e4611686018427387903"`. The process
   terminates with signal 8. Zig exits successfully with no answers for

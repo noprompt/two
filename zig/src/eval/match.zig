@@ -30,6 +30,7 @@ const SetPick = struct {
     covered: []const Value = &.{},
     disjoint: bool,
     index: i64 = 0,
+    key: ?Key = null,
 };
 
 const Repeat = struct { count: usize, offset: usize, lo: ?i128, hi: ?i128 };
@@ -288,7 +289,15 @@ const Solver = struct {
             },
             .set_item => |q| {
                 if (c.isListed(w) and heap.arrayItems(w).len == 1)
-                    try self.solve(&.{ .pattern = q, .object = heap.arrayItems(w)[0], .next = eq.next }, env, pending);
+                    try self.solve(&.{ .pattern = q, .object = heap.arrayItems(w)[0], .next = eq.next }, env, pending)
+                else if (tag == .set and w.header().kind == .floats) {
+                    const f = heap.floatView(w);
+                    if (value.sets.floatSize(f.format, f.excluded.len) == 1) {
+                        const item = try value.sets.floatUnrank(heap, f, 0);
+                        defer heap.release(item);
+                        try self.solve(&.{ .pattern = q, .object = item, .next = eq.next }, env, pending);
+                    }
+                }
             },
             .char, .byte => |q| {
                 const n = if (p.* == .char) value.sets.codeOf(heap, w) orelse return else blk: {
@@ -535,6 +544,10 @@ const Solver = struct {
             },
         };
         std.mem.reverse(*const Pattern, patterns[rests..]);
+        if (rests == ps.len and set.header().kind == .floats) {
+            const f = heap.floatView(set);
+            if (value.sets.floatSize(f.format, f.excluded.len) > singles) return;
+        }
         return self.pickSet(.{
             .singles = patterns[0..singles],
             .rests = patterns[rests..],
@@ -594,8 +607,6 @@ const Solver = struct {
             }
             return;
         }
-        if (set.header().kind == .floats)
-            return self.ctx.fail("unsupported: listing every value of ^{s} is not supported yet", .{@tagName(heap.floatFormat(set))});
         const count = try enumerate.cardinal(self.ctx, set);
         defer heap.release(count);
         if (value.equal(heap, count, .small(0))) return;
@@ -604,13 +615,14 @@ const Solver = struct {
             if (n > budget.*) return error.SearchBudget;
             budget.* -= @intCast(n);
         }
-        const key = self.key orelse Key.ofSeed("0");
-        var perm = try seed.Permutation.init(heap, key.child(0, state.index), heap.retain(count));
-        defer perm.deinit(heap);
+        const key = state.key orelse self.key orelse Key.ofSeed("0");
+        const format = if (set.header().kind == .floats) heap.floatFormat(set) else null;
+        var perm = if (format == .f8 or format == .f8e5m2) null else try seed.Permutation.init(heap, key.child(0, state.index), heap.retain(count));
+        defer if (perm) |*p| p.deinit(heap);
         var index: Value = if (self.cursor) |cursor| try cursor.chooseValue(heap, count, 1) else .small(0);
         defer heap.release(index);
         while (value.compare(heap, index, count) == .lt) {
-            const rank = try perm.at(heap, index);
+            const rank = if (perm) |*p| try p.at(heap, index) else heap.retain(index);
             defer heap.release(rank);
             const candidate = try enumerate.unrank(self.ctx, set, rank);
             defer heap.release(candidate);
@@ -642,6 +654,13 @@ const Solver = struct {
         var successor = state;
         successor.singles = state.singles[1..];
         successor.index += 1;
+        if (state.original.header().kind == .floats) {
+            const fmt = heap.floatFormat(state.original);
+            if (fmt != .f8 and fmt != .f8e5m2) {
+                const key = state.key orelse self.key orelse Key.ofSeed("0");
+                successor.key = key.child(1, @bitCast(heap.floatValue(item)));
+            }
+        }
         const fresh = state.disjoint or !self.memberCovered(state.covered, item);
         const remainder = if (fresh and (state.disjoint or state.rests.len == 1))
             try remove(self.ctx, remaining, item)
@@ -872,7 +891,19 @@ const Solver = struct {
             .set => {},
             .range => return self.ctx.fail("unsupported: listing every element of a large range", .{}),
             .chars => return self.ctx.fail("unsupported: listing every element of a large set of characters", .{}),
-            .floats => return self.ctx.fail("unsupported: listing every value of ^{s} is not supported yet", .{@tagName(heap.floatFormat(target))}),
+            .floats => {
+                const f = heap.floatView(target);
+                if (f.format != .f8 and f.format != .f8e5m2)
+                    return self.ctx.fail("unsupported: listing every value of ^{s} is not supported yet", .{@tagName(f.format)});
+                var items: [256]Value = undefined;
+                var len: usize = 0;
+                defer heap.releaseAll(items[0..len]);
+                while (len < value.sets.floatSize(f.format, f.excluded.len)) : (len += 1)
+                    items[len] = try value.sets.floatUnrank(heap, f, len);
+                const assigned = try heap.gpa.alloc(bool, std.math.mul(usize, len, ps.len) catch return error.OutOfMemory);
+                defer heap.gpa.free(assigned);
+                return self.assignSet(ps, items[0..len], covered, assigned, 0, disjoint, next, env, pending);
+            },
             else => {
                 const count = try enumerate.cardinal(self.ctx, target);
                 heap.release(count);
@@ -1588,11 +1619,24 @@ pub fn remove(ctx: *c.Context, set: Value, item: Value) c.Error!Value {
     defer remaining.deinit(heap.gpa);
     switch (set.header().kind) {
         .set => {
+            if (value.sets.smallFloatFormat(heap, heap.arrayItems(set))) |format| {
+                if (heap.tag(item) != .float or !value.fl.representable(format, heap.floatValue(item)))
+                    return heap.retain(set);
+                return value.sets.floatRemainder(heap, format, &.{heap.retain(item)}) catch |err| return setError(err);
+            }
             for (heap.arrayItems(set)) |existing| {
                 if (!value.equal(heap, existing, item)) try remaining.append(heap.gpa, existing);
             }
             for (remaining.items) |existing| _ = heap.retain(existing);
             return heap.set(remaining.items) catch |err| return setError(err);
+        },
+        .floats => {
+            const f = heap.floatView(set);
+            if (value.sets.floatRank(heap, f, item) == null) return heap.retain(set);
+            try remaining.appendSlice(heap.gpa, f.excluded);
+            try remaining.append(heap.gpa, item);
+            for (remaining.items) |existing| _ = heap.retain(existing);
+            return value.sets.floatRemainder(heap, f.format, remaining.items) catch |err| return setError(err);
         },
         .range => {
             const r = heap.rangeView(set);

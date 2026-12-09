@@ -209,10 +209,15 @@ let candidates key set q s =
       let v = Option.get (Build.build q s) in
       incr examined;
       if Obj.mem v set then Seq.return v else Seq.empty
-  | Obj.Floats n -> (
+  | Obj.Floats (n, _) -> (
       match Build.build q s with
       | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
-      | None -> raise (Obj.Unsupported ("listing every value of ^" ^ n ^ " is not supported yet")))
+      | None when n = "f8" || n = "f8e5m2" -> List.to_seq (Obj.elements set)
+      | None ->
+          let count = Obj.size set in
+          Seq.map
+            (fun i -> incr examined; Obj.unrank set (Prp.permute key count i))
+            (Seq.unfold (fun i -> if Z.geq i count then None else Some (i, Z.succ i)) Z.zero))
   | Obj.Named k -> (
       match Build.build q s with
       | Some v -> incr examined; if Obj.mem v set then Seq.return v else Seq.empty
@@ -366,6 +371,8 @@ let rec m key p w s : sub Seq.t =
   | PList1 q, Obj.List [ x ] -> m key q x s
   | PEmpty, (Obj.Set _ | Obj.Range _ | Obj.Chars _ | Obj.Named _ | Obj.Union _ | Obj.Lang _ | Obj.Floats _) -> guard (Obj.is_empty w) s
   | PSet1 q, Obj.Set [| x |] -> m key q x s
+  | PSet1 q, (Obj.Floats _ as set) when Z.equal (Obj.size set) Z.one ->
+      m key q (Obj.unrank set Z.zero) s
   | PEntry (kp, vp), Obj.Entry (k, v) ->
       let* s' = m key kp k s in
       m key vp v s'
@@ -714,6 +721,17 @@ and m_mul key ps v s =
 and m_set key op ps w s =
   let singles = List.filter_map (function PSet1 q -> Some q | _ -> None) ps in
   let rests = List.filter (function PSet1 _ | PEmpty -> false | _ -> true) ps in
+  let pick_key key e =
+    match w, e with
+    | Obj.Floats (("f16" | "f32" | "f64"), _), Obj.Float x ->
+        Key.absorb (Key.absorb key 1L) (Int64.bits_of_float (Fl.canon x))
+    | _ -> Key.child key 1 (Hashtbl.hash (Obj.to_string e))
+  in
+  let too_large = match w with
+    | Obj.Floats _ -> rests = [] && Z.gt (Obj.size w) (Z.of_int (List.length singles))
+    | _ -> false
+  in
+  if too_large then Seq.empty else
   match op with
   | Disj ->
       let rec pick key i qs set s =
@@ -722,7 +740,7 @@ and m_set key op ps w s =
         | q :: qs' ->
             let* e = candidates (Key.child key 0 i) set q s in
             (* the next pick's order depends on this one's element *)
-            let key = Key.child key 1 (Hashtbl.hash (Obj.to_string e)) in
+            let key = pick_key key e in
             let* s' = m key q e s in
             pick key (i + 1) qs' (Obj.remove e set) s'
       in
@@ -733,7 +751,7 @@ and m_set key op ps w s =
         | [] -> share_union key rests w covered s
         | q :: qs' ->
             let* e = candidates (Key.child key 0 i) w q s in
-            let key = Key.child key 1 (Hashtbl.hash (Obj.to_string e)) in
+            let key = pick_key key e in
             let* s' = m key q e s in
             let covered = if List.exists (Obj.equal e) covered then covered else e :: covered in
             pick key (i + 1) qs' covered s'

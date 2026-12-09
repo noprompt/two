@@ -160,6 +160,21 @@ let top fmt = ord fmt fmt.max
 let index fmt x = if negative x then Z.pred (Z.neg (ord fmt (-.x))) else ord fmt x
 let value fmt i = if Z.sign i < 0 then -.unord fmt (Z.pred (Z.neg i)) else unord fmt i
 
+(* The ordered domain also includes infinities (where supported) and NaN. *)
+let domain_lo fmt = Z.sub (Z.neg (top fmt)) (Z.of_int (if fmt.has_inf then 2 else 1))
+let domain_hi fmt = Z.add (top fmt) (Z.of_int (if fmt.has_inf then 2 else 1))
+let domain_index fmt x =
+  if is_nan x then domain_hi fmt
+  else if x = neg_infinity then domain_lo fmt
+  else if x = infinity then Z.pred (domain_hi fmt)
+  else index fmt x
+
+let domain_value fmt i =
+  if Z.equal i (domain_hi fmt) then nan
+  else if fmt.has_inf && Z.equal i (domain_lo fmt) then neg_infinity
+  else if fmt.has_inf && Z.equal i (Z.pred (domain_hi fmt)) then infinity
+  else value fmt i
+
 (* The finite values u of the format with f u = v, for f monotone over
    them (in either direction): an inclusive range of indexes, if any. *)
 let solve fmt (f : float -> float) v =

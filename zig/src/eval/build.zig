@@ -394,9 +394,17 @@ pub fn combine(ctx: *Context, op: syntax.Operator, parts: []const Value, width: 
             defer heap.release(acc);
             for (parts[1..]) |v| {
                 if (op == .disj) {
-                    if (!c.isListed(acc) or !c.isListed(v)) return null;
-                    for (heap.arrayItems(v)) |item| {
-                        if (value.sets.mem(heap, acc, item) catch |err| switch (err) {
+                    const listed, const other = if (c.isListed(v) and
+                        (c.isListed(acc) or acc.header().kind == .floats))
+                        .{ v, acc }
+                    else if (c.isListed(acc) and v.header().kind == .floats)
+                        .{ acc, v }
+                    else if (acc.header().kind == .floats or v.header().kind == .floats)
+                        return ctx.fail("unsupported: disjointness of two large sets", .{})
+                    else
+                        return null;
+                    for (heap.arrayItems(listed)) |item| {
+                        if (value.sets.mem(heap, other, item) catch |err| switch (err) {
                             error.OutOfMemory => return error.OutOfMemory,
                             else => return null,
                         }) return null;

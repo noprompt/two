@@ -14,7 +14,7 @@ type t =
   | Float of float       (* a float: a value, with one NaN; equal by bits, ordered by totalOrder (Fl) *)
   | Bytes of bstr        (* a sequence of bytes: x"89504e47" *)
   | Job of int           (* a job's handle: made only by job ( … ) and std/job!self *)
-  | Floats of string     (* ^f16, ^f32, ^f64: every value of a format too large to list *)
+  | Floats of string * float list  (* a format minus sorted, distinct exceptions *)
   | Set of t array
   | Range of Z.t * Z.t * Z.t list
   | Chars of (int * int) array  (* one-character strings whose code points lie in these
@@ -120,7 +120,9 @@ let rec compare a b =
   | Float x, Float y -> Fl.compare x y
   | Job x, Job y -> Stdlib.compare x y
   | Bytes x, Bytes y -> String.compare (String.sub x.buf x.boff x.blen) (String.sub y.buf y.boff y.blen)
-  | Floats x, Floats y -> String.compare x y
+  | Floats (x, ex), Floats (y, ey) ->
+      let c = String.compare x y in
+      if c <> 0 then c else List.compare Fl.compare ex ey
   | Entry (k1, v1), Entry (k2, v2) ->
       let c = compare k1 k2 in
       if c <> 0 then c else compare v1 v2
@@ -241,9 +243,30 @@ let float_set name =
   match Hashtbl.find_opt float_sets f.Fl.name with
   | Some v -> v
   | None ->
-      let v = if f.Fl.bits <= 8 then Set (Array.of_list (List.map (fun x -> Float x) (Fl.all_values f))) else Floats f.Fl.name in
+      let v = if f.Fl.bits <= 8 then Set (Array.of_list (List.map (fun x -> Float x) (Fl.all_values f))) else Floats (f.Fl.name, []) in
       Hashtbl.add float_sets f.Fl.name v;
       v
+
+let small_float_width xs =
+  if Array.length xs <= 200 || (match xs.(0) with Float _ -> false | _ -> true) then None
+  else List.find_opt (fun n -> equal (float_set n) (Set xs)) [ "f8"; "f8e5m2" ]
+
+let float_size n ex =
+  let f = Option.get (Fl.find n) in
+  Z.sub (Z.succ (Z.sub (Fl.domain_hi f) (Fl.domain_lo f))) (Z.of_int (List.length ex))
+
+let float_remainder n ex =
+  if ex = [] then float_set n
+  else if Z.equal (float_size n ex) Z.zero then Set [||]
+  else Floats (n, ex)
+
+(* The compact index is the domain index less the exceptions before it. *)
+let float_rank n ex v =
+  let f = Option.get (Fl.find n) in
+  if not (Fl.representable f v) || List.exists (Fl.equal v) ex then None
+  else
+    let skipped = List.length (List.filter (fun e -> Fl.compare e v < 0) ex) in
+    Some (Z.sub (Z.sub (Fl.domain_index f v) (Fl.domain_lo f)) (Z.of_int skipped))
 
 (* Membership of a declared set is a match against its pattern, which the
    matcher installs here (Obj cannot call it directly). *)
@@ -367,6 +390,7 @@ let rec rx_empty = function
 and set_empty = function
   | Set xs -> Array.length xs = 0
   | Range _ -> false
+  | Floats (n, ex) -> Z.equal (float_size n ex) Z.zero
   | Lang l -> rx_empty l.rx && l.ex = []
   | Chars ivs -> Array.length ivs = 0
   | Named _ -> false
@@ -387,7 +411,7 @@ let size = function
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
-  | Floats n -> raise (Unsupported ("counting every value of ^" ^ n ^ " is not supported yet"))
+  | Floats (n, ex) -> float_size n ex
   | _ -> invalid_arg "Obj.size"
 
 let is_empty = function Lang l -> rx_empty l.rx | s -> Z.equal (size s) Z.zero
@@ -403,7 +427,7 @@ let rec mem x s =
   | Named "std/job^job", _ -> ( match x with Job _ -> true | _ -> false)
   | Named k, _ -> !named_mem k x
   | Union ps, _ -> List.exists (mem x) ps
-  | Floats n, Float v -> Fl.representable (Option.get (Fl.find n)) v
+  | Floats (n, ex), Float v -> Option.is_some (float_rank n ex v)
   | Lang l, (Str _ | List _) ->
       let atoms =
         match x with
@@ -440,9 +464,12 @@ let rec remove x s =
       let i = lower xs (fun e -> compare e x) in
       let n = Array.length xs in
       if i < n && equal xs.(i) x then
-        Set (Array.append (Array.sub xs 0 i) (Array.sub xs (i + 1) (n - i - 1)))
+        (match x, small_float_width xs with
+        | Float v, Some name -> float_remainder name [v]
+        | _ -> Set (Array.append (Array.sub xs 0 i) (Array.sub xs (i + 1) (n - i - 1))))
       else s
   | Range (lo, hi, ex), Num v when mem x s -> range lo hi (v :: ex)
+  | Floats (n, ex), Float v when mem x s -> float_remainder n (List.sort Fl.compare (v :: ex))
   | Lang l, _ when mem x s -> Lang { l with ex = List.sort_uniq compare (x :: l.ex) }
   | Chars ivs, _ when mem x s ->
       let c = Option.get (code_of x) in
@@ -467,17 +494,23 @@ let unrank s d =
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
-  | Floats n -> raise (Unsupported ("listing every value of ^" ^ n ^ " is not supported yet"))
+  | Floats (n, ex) ->
+      let f = Option.get (Fl.find n) in
+      let i = List.fold_left
+        (fun i e -> if Z.leq (Fl.domain_index f e) i then Z.succ i else i)
+        (Z.add (Fl.domain_lo f) d) ex in
+      Float (Fl.domain_value f i)
   | _ -> invalid_arg "Obj.unrank"
 
 let elements = function
+  | (Floats (("f8" | "f8e5m2"), _) as s) -> List.init (Z.to_int (size s)) (fun i -> unrank s (Z.of_int i))
   | Set xs -> Array.to_list xs
   | Range _ -> raise (Unsupported "listing every element of a large range")
   | Lang _ -> raise (Unsupported "listing the members of an infinite set, which never finishes")
   | Chars _ -> raise (Unsupported "listing every element of a large set of characters")
   | Named k -> raise (Unsupported ("listing the members of " ^ k ^ ", which is described, not listed"))
   | Union _ -> raise (Unsupported "listing the members of a union of described sets")
-  | Floats n -> raise (Unsupported ("listing every value of ^" ^ n ^ " is not supported yet"))
+  | Floats (n, _) -> raise (Unsupported ("listing every value of ^" ^ n ^ " is not supported yet"))
   | _ -> invalid_arg "Obj.elements"
 
 let union a b =
@@ -492,6 +525,13 @@ let union a b =
       else Union [ a; b ]
   | Range (l1, h1, e1), Range (l2, h2, e2) when Z.equal l1 l2 && Z.equal h1 h2 ->
       range l1 h1 (List.filter (fun e -> List.exists (Z.equal e) e2) e1)
+  | Floats (n, ex), Set ys | Set ys, Floats (n, ex) ->
+      let f = Option.get (Fl.find n) in
+      if Array.for_all (function Float v -> Fl.representable f v | _ -> false) ys then
+        float_remainder n (List.filter (fun e -> not (mem (Float e) (Set ys))) ex)
+      else Union [ a; b ]
+  | Floats (n, ex), Floats (m, ey) when n = m ->
+      float_remainder n (List.filter (fun e -> List.exists (Fl.equal e) ey) ex)
   | Chars ivs, Set ys | Set ys, Chars ivs ->
       let cs = Array.to_list ys |> List.map code_of in
       if List.mem None cs then Union [ a; b ]
@@ -548,10 +588,10 @@ let rec to_string = function
   | Float x -> Fl.to_string x
   | Job n -> "<job " ^ string_of_int n ^ ">"
   | Bytes b -> "x\"" ^ String.concat "" (List.init b.blen (fun i -> Printf.sprintf "%02x" (Char.code b.buf.[b.boff + i]))) ^ "\""
-  | Floats n -> "^" ^ n
-  | Set xs when Array.length xs > 200 && (match xs.(0) with Float _ -> true | _ -> false)
-                && List.exists (fun n -> compare (float_set n) (Set xs) = 0) [ "f8"; "f8e5m2" ] ->
-      "^" ^ List.find (fun n -> compare (float_set n) (Set xs) = 0) [ "f8"; "f8e5m2" ]
+  | Floats (n, ex) ->
+      let base = "^" ^ n in
+      if ex = [] then base else base ^ " minus {" ^ String.concat " " (List.map Fl.to_string ex) ^ "}"
+  | Set xs when small_float_width xs <> None -> "^" ^ Option.get (small_float_width xs)
   | Set xs when Array.length xs >= 6 && Array.for_all (fun x -> code_of x <> None) xs && builtin_name (Set xs) <> None ->
       Option.get (builtin_name (Set xs))
   | Named k -> k
