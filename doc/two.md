@@ -84,7 +84,10 @@ w ∈ Obj  ::=  a
   `get 18446744073709551615 . 1` fails but
   `get (18446744073709551615 . 1)^u65` succeeds. Floats default to `f64`
   the same way (below). Where the width lives is open (§11); the
-  interpreter puts it in the pattern.
+  interpreter puts it in the pattern. A width n is at most 2⁶² − 1
+  (`^u4611686018427387903`); a larger one is a syntax error ("width too
+  large"). A number written with letters after it (`12x`) is a syntax
+  error that quotes the whole token ("malformed number 12x").
 - **Strings are their own kind.** A string is a sequence of Unicode code
   points, written `"…"`, and is never equal to a list: `"ab"` is not
   `[97 98]`. `.` on strings is concatenation, with the same splits as

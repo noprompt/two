@@ -847,6 +847,21 @@ os_check removed-control "line 1: $removed" 1 "$TWO" --fmt "$cdir/old.two"
 os_check comment-analysis '0 warnings' 0 "$TWO" --check test/comments.two
 rm -rf "$cdir"
 
+# Number errors name the whole token; a width too large is a syntax error.
+ndir=$(mktemp -d)
+number_error() {   # number_error NAME SOURCE MESSAGE
+  printf '.x\n{  get %s }\n' "$2" > "$ndir/bad.two"
+  os_check "$1 run" "$ndir/bad.two:2: $3" 1 "$TWO" "$ndir/bad.two" --main bad.x
+  os_check "$1 check" "$ndir/bad.two:2: $3" 2 "$TWO" --check "$ndir/bad.two"
+  os_check "$1 fmt" "line 2: $3" 1 "$TWO" --fmt "$ndir/bad.two"
+}
+number_error malformed-negative '-12x' 'malformed number -12x'
+number_error malformed-positive '12x' 'malformed number 12x'
+number_error malformed-float '-1.5e-3abc' 'malformed number -1.5e-3abc'
+number_error wide-unsigned '^u4611686018427387904' 'width too large: ^u4611686018427387904 (at most ^u4611686018427387903)'
+number_error wide-signed '^i99999999999999999999' 'width too large: ^i99999999999999999999 (at most ^i4611686018427387903)'
+rm -rf "$ndir"
+
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
 # definition, symbols and formatting over a session
 got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" 2>&1)

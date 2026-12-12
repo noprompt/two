@@ -118,7 +118,9 @@ let tokenize src =
         "e" ^ sign ^ read_while is_digit)
       else ""
     in
-    if !i < n && is_ident src.[!i] then err ("malformed number " ^ d ^ frac ^ exp);
+    if !i < n && is_ident src.[!i] then (
+      ignore (read_while is_ident);
+      err ("malformed number " ^ String.sub src !start (!i - !start)));
     if frac = "" && exp = "" then `Int d else `Flt (d ^ frac ^ exp)
   in
   while !i < n do
@@ -161,7 +163,12 @@ let tokenize src =
       | '^' when (peek 1 = 'u' || peek 1 = 'i') && is_digit (peek 2) ->
           let signed = peek 1 = 'i' in
           i := !i + 2;
-          push (TYPE (signed, int_of_string (read_while is_digit)))
+          let digits = read_while is_digit in
+          (match int_of_string_opt digits with
+           | Some bits -> push (TYPE (signed, bits))
+           | None ->
+               let w = if signed then "^i" else "^u" in
+               err (Printf.sprintf "width too large: %s%s (at most %s%d)" w digits w max_int))
       | 'x' when peek 1 = '"' ->
           (* hex bytes: two digits per byte, spaces allowed *)
           i := !i + 2;

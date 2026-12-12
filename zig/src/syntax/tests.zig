@@ -25,14 +25,14 @@ test "lex numeric spellings, byte payloads and width adjacency" {
     try expectFormat(source, ".lex\n{ get <-42 001.20e003 x\"abcd\" x\"41000a\" 1^u8> }\n");
 }
 
-test "lexer error retains normalized unsigned spelling and line" {
+test "lexer error quotes the whole malformed number and its line" {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     var diag: syntax.Diagnostic = .{};
     defer diag.deinit(allocator);
     const got = syntax.lexer.tokenize(arena.allocator(), "\n.a { get -12E+03oops }\n", allocator, &diag);
     try testing.expectError(error.InvalidSyntax, got);
-    try expectDiagnostic(diag, "line 2: malformed number 12e03\n");
+    try expectDiagnostic(diag, "line 2: malformed number -12E+03oops\n");
 }
 
 test "parse and format comments, controls, repetitions and kind rules" {

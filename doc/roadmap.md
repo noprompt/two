@@ -140,9 +140,6 @@ From `doc/two.md` §11 and work so far.
 These discrepancies surfaced during the port. Each item needs a
 decision about whether to revise the documentation or the implementation.
 
-- The reference omits the leading minus sign from malformed-number
-  diagnostics. A width such as `^u4611686018427387904` that overflows the lexer’s
-  integer conversion produces a fatal error with exit status 2.
 - The Neovim plugin uses a `.two-root` marker to select the language
   server's workspace root. The marker is a plugin convention outside
   the language spec.

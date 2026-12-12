@@ -161,7 +161,8 @@ const Lexer = struct {
             break :blk try std.fmt.allocPrint(self.arena, "{s}e{s}", .{ mantissa, self.source[exp_start..self.pos] });
         } else mantissa;
         if (isIdent(self.peek(0))) {
-            return self.fail("malformed number {s}", .{if (negative) normalized[1..] else normalized});
+            _ = self.read(isIdent);
+            return self.fail("malformed number {s}", .{self.source[start..self.pos]});
         }
         if (fraction or exponent) return .{ .float = normalized };
 
@@ -335,9 +336,10 @@ const Lexer = struct {
                 }
                 if ((following == 'u' or following == 'i') and isDigit(self.peek(2))) {
                     self.pos += 2;
-                    const bits = std.fmt.parseInt(u62, self.read(isDigit), 10) catch {
-                        self.diag.fatal = true;
-                        return self.fail("Fatal error: exception Failure(\"int_of_string\")", .{});
+                    const digits = self.read(isDigit);
+                    const bits = std.fmt.parseInt(u62, digits, 10) catch {
+                        const w: []const u8 = if (following == 'i') "^i" else "^u";
+                        return self.fail("width too large: {s}{s} (at most {s}{d})", .{ w, digits, w, std.math.maxInt(u62) });
                     };
                     return .{ .int_type = .{ .signed = following == 'i', .bits = bits } };
                 }
