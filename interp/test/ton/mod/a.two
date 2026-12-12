@@ -1,0 +1,10 @@
+/// "A project whose root is marked by two.ton, one directory up."
+req mod/b
+req std/io
+
+.name
+{ exe mod/b.name }
+
+!main
+{  exe mod/b.name
+   exe std/io!print }

@@ -155,6 +155,35 @@ fn run(init: std.process.Init, out: *Io.Writer, args: []const [:0]const u8) !u8 
         try writeStderr(init.io, "error: the compiled program already contains its source files\n");
         return 2;
     }
+    // The project root: --root, or the nearest directory from the first
+    // file (or the current one) upward that holds two.ton, or the first
+    // file's directory. two.ton may name the entry word and extensions.
+    if (!lsp and !generated.enabled) {
+        const start = if (files.items.len == 0) "." else two.load.config.dirname(files.items[0]);
+        var config_heap = two.value.Heap.init(init.gpa);
+        defer {
+            std.debug.assert(config_heap.live == 0);
+            config_heap.deinit();
+        }
+        const located = two.load.config.locate(arena, &config_heap, init.io, root, start, &diag) catch |err| switch (err) {
+            error.InvalidProgram => {
+                try writeStderr(init.io, diag.message);
+                return if (check or effects or compile != .off) 2 else 1;
+            },
+            else => |e| return e,
+        };
+        root = located.root;
+        if (entry == null) entry = located.settings.main;
+        var from_config: std.ArrayList([:0]const u8) = .empty;
+        for (located.settings.ext) |library| {
+            const sep = if (located.root.len != 0 and located.root[located.root.len - 1] == '/') "" else "/";
+            try from_config.append(arena, if (std.fs.path.isAbsolutePosix(library))
+                try arena.dupeSentinel(u8, library, 0)
+            else
+                try std.fmt.allocPrintSentinel(arena, "{s}{s}{s}", .{ located.root, sep, library }, 0));
+        }
+        try libraries.insertSlice(arena, 0, from_config.items);
+    }
     if (!lsp and !check and !effects and compile == .off and entry == null) {
         try writeStderr(init.io, usage);
         return 2;

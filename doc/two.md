@@ -1205,8 +1205,32 @@ error, as for `^(…)`.
 
 **Running.** `two FILE --main .word` runs a word of the file named;
 `--main mod/a.word` names any module, which is loaded from the root on
-demand. The root is the directory of the first file named, or `--root DIR`.
-Every `req` is followed, so a program is loaded from its entry point alone.
+demand. Every `req` is followed, so a program is loaded from its entry
+point alone.
+
+**The project file.** The root is `--root DIR` if given. Otherwise it is
+the nearest directory that holds a file named `two.ton`, searching upward
+from the first file named (or from the current directory when no file is
+named). Otherwise it is the directory of the first file named. The
+language server finds each file's root the same way, so every tool and
+editor gives a file the same module name.
+
+`two.ton` holds one constant map of settings, written as a Two object
+("Two object notation"). It is not a module. `{}` only marks the root:
+
+```
+{  (:ext ["ext/window/window.so"])
+   (:main "!main")  }
+```
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `:main` | a string, the text `--main` takes | the entry word when `--main` is not given; a word without a module is in the first file's module |
+| `:ext` | a list of strings | extension libraries (§13) loaded before any `--ext`, relative to the root |
+
+An unknown setting, a setting given twice, a value of another shape, or
+anything other than a map of these entries is an error that names the
+file. The OCaml runtime has no extensions: it checks `:ext` and ignores it.
 
 Words are never data: `exe` takes only a literal word, so every call can be
 resolved before the program runs. A word and a symbol may share a name

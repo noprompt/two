@@ -83,5 +83,12 @@ print("format:", req("textDocument/formatting", {"textDocument": {"uri": uri("li
 open_("mcp.two")
 d = req("textDocument/definition", at("mcp.two", "exe json.", 6))
 print("other module:", os.path.basename(d["uri"]), d["range"]["start"]["line"] + 1 > 0)
+# A file under a two.ton takes its root from there, not from the client.
+ton = os.path.normpath(os.path.join(root, "../interp/test/ton/mod/a.two"))
+note("textDocument/didOpen", {"textDocument": {"uri": "file://" + ton, "text": open(ton).read()}})
+print("two.ton root:", diags())
+ls = open(ton).read().split("\n"); ln = [i for i, l in enumerate(ls) if "exe mod/b.name" in l][0]
+d = req("textDocument/definition", {"textDocument": {"uri": "file://" + ton}, "position": {"line": ln, "character": ls[ln].index("mod/b.name") + 6}})
+print("two.ton definition:", os.path.relpath(d["uri"][len("file://"):], os.path.dirname(os.path.dirname(ton))))
 print("shutdown:", req("shutdown", None)); note("exit", None)
 sys.exit(p.wait())

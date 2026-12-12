@@ -60,9 +60,18 @@ let main ?embedded () =
      with Lexer.Error (l, m) | Parser.Error (l, m) -> Printf.eprintf "line %d: %s\n" l m; exit 1);
     exit 0
   end;
-  (* The project root: --root, or the directory of the first file named. *)
+  (* The project root: --root, or the nearest directory from the first
+     file named (or the current one) upward that holds two.ton, or the
+     first file's directory. two.ton may also name the entry word. *)
   let root =
-    match !root with Some r -> r | None -> ( match List.rev !files with f :: _ -> Filename.dirname f | [] -> ".")
+    let start = match List.rev !files with f :: _ -> Filename.dirname f | [] -> "." in
+    if embedded <> None then (match !root with Some r -> r | None -> start)
+    else
+      match Config.locate ~root:!root ~start with
+      | r, settings -> if !main = None then main := settings.main; r
+      | exception Config.Error m ->
+          Printf.eprintf "error: %s\n" m;
+          exit (if !check || !effects || !compile then 2 else 1)
   in
   let where = ref "" in
   let load modules =

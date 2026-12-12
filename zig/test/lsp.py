@@ -77,6 +77,16 @@ send(prefix + "didOpen", {"textDocument": {**client["textDocument"], "text": (ro
      diagnostics=True, label="mcp.two with unsaved dependency")
 send(prefix + "didClose", {"textDocument": {"uri": dependency.as_uri()}})
 send(prefix + "didSave", client, diagnostics=True, label="mcp.two after closing dependency")
+# A file under a two.ton takes its root from there, not from the client.
+ton = repo / "interp/test/ton/mod/a.two"
+ton_doc = {"uri": ton.as_uri()}
+ton_text = ton.read_text()
+send(prefix + "didOpen", {"textDocument": {**ton_doc, "text": ton_text}}, diagnostics=True, label="two.ton root")
+for line, row in enumerate(ton_text.split("\n")):
+    for token in word.finditer(row):
+        location = {"textDocument": ton_doc, "position": {"line": line, "character": token.start()}}
+        send(prefix + "definition", location, request=True, label=f"two.ton {line + 1} {token.group()}")
+send(prefix + "didClose", {"textDocument": ton_doc})
 send("shutdown", None, request=True)
 send("exit", None)
 

@@ -137,7 +137,7 @@ pub const Document = struct {
 pub const Diagnostic = struct {
     line: usize = 1,
     message: []const u8 = "",
-    // Width overflow escapes Lexer.Error in OCaml.
+    // Set where OCaml reports an uncaught exception (exit status 2).
     fatal: bool = false,
 
     pub fn deinit(self: *Diagnostic, allocator: std.mem.Allocator) void {

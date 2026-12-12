@@ -10,6 +10,7 @@ pub const Options = project_impl.Options;
 pub const project = project_impl.load;
 pub const readFile = project_impl.readFile;
 pub const fileError = project_impl.fileError;
+pub const config = @import("load/config.zig");
 
 const project_impl = @import("load/project.zig");
 

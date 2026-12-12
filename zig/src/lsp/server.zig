@@ -142,7 +142,10 @@ const State = struct {
         try self.send(arena, .{ .jsonrpc = "2.0", .id = id, .result = result });
     }
 
-    fn rootOf(self: *State, file: []const u8) []const u8 {
+    /// The nearest two.ton upward from the file marks its root; otherwise
+    /// the client's root, otherwise the file's directory.
+    fn rootOf(self: *State, arena: Allocator, file: []const u8) ![]const u8 {
+        if (try load.config.find(arena, self.io, load.config.dirname(file))) |dir| return dir;
         return self.root orelse std.fs.path.dirnamePosix(file) orelse ".";
     }
 
@@ -175,7 +178,7 @@ const State = struct {
         defer diag.deinit(arena);
         var program = load.project(arena, self.heap, self.io, .{
             .files = &.{file},
-            .root = self.rootOf(file),
+            .root = try self.rootOf(arena, file),
             .registry = self.registry,
             .overlays = try self.overlays(arena),
         }, &diag) catch |err| switch (err) {
@@ -328,7 +331,7 @@ const State = struct {
         defer diag.deinit(arena);
         var program = load.project(arena, self.heap, self.io, .{
             .files = &.{file},
-            .root = self.rootOf(file),
+            .root = try self.rootOf(arena, file),
             .registry = self.registry,
             .overlays = try self.overlays(arena),
         }, &diag) catch |err| switch (err) {
@@ -385,7 +388,7 @@ const State = struct {
         defer word.deinit();
         const current = try fileOfUri(arena, uri);
         const file = if (word.root.path.len == 0) current else try std.fs.path.join(arena, &.{
-            self.rootOf(current), try std.fmt.allocPrint(arena, "{s}.two", .{word.root.path}),
+            try self.rootOf(arena, current), try std.fmt.allocPrint(arena, "{s}.two", .{word.root.path}),
         });
         const target_uri = if (word.root.path.len == 0) uri else blk: {
             const cwd = try std.process.currentPathAlloc(self.io, arena);

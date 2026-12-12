@@ -68,4 +68,19 @@ run 1 '' 'req' --ext "$native" --main bad.x
 mkdir "$tmp/test"
 printf '.echo { get [] }\n' >"$tmp/test/native.two"
 run 1 '' 'is registered by an extension and provided by' --ext "$native" --main main.echo
+rm -r "$tmp/test"
+
+# two.ton names extensions relative to the project root, before any --ext.
+mkdir "$tmp/proj"
+cp "$native" "$tmp/proj/native.so"
+cp "$tmp/main.two" "$tmp/proj/main.two"
+printf '{  (:ext ["native.so"])\n   (:main "main.echo")  }\n' >"$tmp/proj/two.ton"
+timeout 15 "$two" "$tmp/proj/main.two" --input '[2 "ton"]' --stats >"$tmp/out" 2>"$tmp/err" ||
+    { echo "FAIL two.ton extension" >&2; cat "$tmp/out" "$tmp/err" >&2; exit 1; }
+[[ $(cat "$tmp/out") == '[2 "ton"]' ]] && grep -Fxq 'heap.live 0' "$tmp/err" ||
+    { echo "FAIL two.ton extension output" >&2; cat "$tmp/out" "$tmp/err" >&2; exit 1; }
+status=0
+timeout 15 "$two" "$tmp/proj/main.two" --ext "$tmp/proj/native.so" >"$tmp/out" 2>"$tmp/err" || status=$?
+[[ $status == 2 ]] && grep -Fq 'module path already registered' "$tmp/err" ||
+    { echo "FAIL two.ton extension then --ext (status $status)" >&2; cat "$tmp/err" >&2; exit 1; }
 echo 'Extension checks passed'

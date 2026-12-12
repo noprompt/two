@@ -21,7 +21,6 @@ as "two", or pass its location in cmd. Defaults: >
     require('two').setup({
       cmd = { 'two', '--lsp' },
       lsp = true,
-      root_markers = { '.two-root' },
       format_on_save = false,
       format_timeout_ms = 2000,
       folds = true,
@@ -30,16 +29,16 @@ as "two", or pass its location in cmd. Defaults: >
 <
 cmd                 Command and arguments used to start the server.
 lsp                 Enable the built-in Neovim LSP configuration.
-root_markers        Ancestor markers passed to |vim.fs.root()|.
 format_on_save      Format through the attached server before writing.
 format_timeout_ms   Timeout in milliseconds for each formatting request.
 folds               Set 'foldmethod' and 'foldexpr' to Tree-sitter.
 parser_path         Optional absolute path to a compiled parser.
 
-The interpreter resolves modules relative to --root or the directory
-of its first input file. The plugin searches upward from each file for
-a root marker. Put an empty .two-root file where you would pass --root.
-When no marker is found, the plugin uses the file's directory.
+Module paths start at the project root: the nearest directory upward
+that holds a two.ton project file, or else the file's own directory.
+The two command and its language server find the root the same way, and
+the plugin sends that directory as the workspace root. An empty project
+file is {}.
 
 PARSER                                                      *two-parser*
 

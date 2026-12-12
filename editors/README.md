@@ -90,7 +90,6 @@ parser with `tree-sitter generate --abi 15` from
 require("two").setup({
   cmd = { "two", "--lsp" },
   lsp = true,
-  root_markers = { ".two-root" },
   format_on_save = false,
   format_timeout_ms = 2000,
   folds = true,
@@ -103,12 +102,11 @@ if it is outside your editor’s PATH. Use `:TwoFormat` to format the current bu
 Set `format_on_save = true` to format synchronously before writing. Set
 `folds = false` to keep your own fold settings.
 
-The interpreter resolves module paths from `--root DIR` or the directory
-of the first input file. The plugin uses the file's directory by default.
-For a nested project, place an empty `.two-root` in the directory that
-you would pass to `--root`. The plugin searches upward for that marker and
-sends its directory as the LSP workspace root. Set `root_markers` if your
-project uses a different marker.
+Module paths start at the project root: the nearest directory upward
+that holds a `two.ton` project file (doc/two.md §5.4), or else the file's
+own directory. The `two` command and its language server find the root
+this way for every editor; the plugin sends the same directory as the LSP
+workspace root. An empty project file is `{}`.
 
 Run `:checkhealth two` to check PATH, the parser and the server's LSP
 initialization. See `:help two` in Neovim.

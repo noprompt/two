@@ -175,7 +175,12 @@ let file_of_uri uri =
   Buffer.contents b
 
 let uri_of_file f = "file://" ^ f
-let root_of file = match !root with Some r -> r | None -> Filename.dirname file
+(* The nearest two.ton upward from the file marks its root; otherwise the
+   client's root, otherwise the file's directory. *)
+let root_of file =
+  match Config.find (Filename.dirname file) with
+  | Some d -> d
+  | None -> ( match !root with Some r -> r | None -> Filename.dirname file)
 let lines text = Array.of_list (String.split_on_char '\n' text)
 
 let range l0 c0 l1 c1 =

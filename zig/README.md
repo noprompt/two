@@ -47,7 +47,7 @@ The order follows `src/two.zig`. Each layer depends on earlier layers.
 | `ext` | the C interface (`include/two.h`): its types and value functions | new | value functions, module and set registration, native answers, and scheduler waits implemented |
 | `seed` | run keys, SipHash coins, seeded permutations | `key.ml`, `prp.ml` | implemented and checked against OCaml |
 | `syntax` | lexer, parser, syntax tree, formatter | `lexer.ml`, `parser.ml`, `syntax.ml`, `format.ml` | implemented and checked against OCaml |
-| `load` | modules, `req`, name resolution, declared sets | `load.ml`, `resolve.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
+| `load` | modules, `req`, name resolution, declared sets, the project file `two.ton` | `load.ml`, `resolve.ml`, `config.ml` | source and native modules use the same resolver; source loading is checked against OCaml |
 | `eval` | `get`, `set`, answer streams, effect words, jobs | `build.ml`, `matcher.ml`, `stream.ml`, `eval.ml` | pure evaluation, bounded shuffling and lazy nested search, committed effect controls, and cooperative jobs implemented |
 | `check` | `--check`, `--effects` | `analyze.ml`, `effects.ml` | analyzer, project-wide effect inference, and answer coverage implemented and checked against OCaml |
 | `lib` | standard-library native modules | `builtins.ml` | C and Zig implementations registered through `two.h` |
@@ -200,6 +200,8 @@ zig/zig-out/bin/two --ext "$scratch/native.so" "$scratch/app.two" \
 
 Repeat `--ext` to load multiple libraries in command-line order.
 Relative library paths are resolved from the working directory.
+Libraries named by `:ext` in the project file `two.ton` load first,
+resolved from the project root.
 
 `test/c/abi_test.c` checks the C interface through static linking.
 `test/ext.sh` runs shared-library tests, including handle cleanup and

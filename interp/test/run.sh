@@ -862,6 +862,35 @@ number_error wide-unsigned '^u4611686018427387904' 'width too large: ^u461168601
 number_error wide-signed '^i99999999999999999999' 'width too large: ^i99999999999999999999 (at most ^i4611686018427387903)'
 rm -rf "$ndir"
 
+# two.ton marks the project root and may name the entry word (§5.4).
+case $TWO in */*) two_abs=$(realpath "$TWO") ;; *) two_abs=$TWO ;; esac
+os_check ton-main '"ton"' 0 $TWO test/ton/mod/a.two
+os_check ton-word '"ton"' 0 $TWO test/ton/mod/a.two --main .name
+os_check ton-inside '"ton"' 0 bash -c 'cd test/ton/mod && exec "$0"' "$two_abs"
+os_check ton-inside-file '"ton"' 0 bash -c 'cd test/ton/mod && exec "$0" a.two --main .name' "$two_abs"
+os_check ton-check '0 warnings' 0 $TWO --check test/ton/mod/a.two
+os_check ton-root-flag 'error: no module mod/b: test/ton/mod/mod/b.two does not exist' 1 $TWO test/ton/mod/a.two --root test/ton/mod --main .name
+tdir=$(mktemp -d)
+mkdir -p "$tdir/inner"
+printf '{  (:main "nowhere.word")  }\n' > "$tdir/two.ton"
+printf '{}\n' > "$tdir/inner/two.ton"
+printf '.w\n{ get "inner" }\n' > "$tdir/inner/m.two"
+os_check ton-nearest '"inner"' 0 $TWO "$tdir/inner/m.two" --main .w
+ton_error() {   # ton_error NAME CONTENTS MESSAGE
+  printf '%s\n' "$2" > "$tdir/inner/two.ton"
+  os_check "$1 run" "error: $tdir/inner/two.ton$3" 1 $TWO "$tdir/inner/m.two" --main .w
+  os_check "$1 check" "error: $tdir/inner/two.ton$3" 2 $TWO --check "$tdir/inner/m.two"
+}
+ton_error ton-unknown '{(:mian "m.w")}' ': unknown setting :mian (the settings are :ext and :main)'
+ton_error ton-not-map '[(:main "m.w")]' ': expected a map of settings, such as {(:main "!main")}'
+ton_error ton-not-entry '{:main}' ': expected a map of settings, such as {(:main "!main")}'
+ton_error ton-qualified '{(m:main "m.w")}' ': expected a map of settings, such as {(:main "!main")}'
+ton_error ton-ext '{(:ext "a.so")}' ': :ext takes a list of library paths, such as ["ext/window/window.so"]'
+ton_error ton-main-word '{(:main 1)}' ': :main takes a word written as a string, such as "!main" or "app.main"'
+ton_error ton-twice '{(:main "m.w") (:main "m.w")}' ': :main is set twice'
+ton_error ton-syntax $'{\n(:main !w)}' ':2: expected a pattern'
+rm -rf -- "${tdir:?}"
+
 # the language server (two --lsp, editors/README.md): diagnostics, hover,
 # definition, symbols and formatting over a session
 got=$(timeout 60 python3 test/lsp.py ../examples "$TWO" 2>&1)
@@ -876,6 +905,8 @@ syntax error: [(3, 1, 'unexpected end of input')]
 unknown word: [(1, 1, 'unknown word nope in module lists')]
 format: .a|{ get 1 }|
 other module: json.two True
+two.ton root: []
+two.ton definition: mod/b.two
 shutdown: None"
 if [ "$got" == "$want" ]; then
   pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL lsp:"; echo "$got"; fi

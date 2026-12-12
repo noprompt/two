@@ -71,7 +71,7 @@ print('Passed filetype, comments, highlights, folding and example LSP attachment
 
 local project = scratch .. '/project'
 vim.fn.mkdir(project .. '/nested', 'p')
-vim.fn.writefile({}, project .. '/.two-root')
+vim.fn.writefile({ '{}' }, project .. '/two.ton')
 vim.fn.writefile({ '.value { get 1 }' }, project .. '/a.two')
 local target = project .. '/nested/main.two'
 local source = { 'req a', '.main {  exe a.value   get "é" }' }
@@ -79,7 +79,7 @@ vim.fn.writefile(source, target)
 local bufnr = edit(target)
 wait_for(function() return attached(bufnr) end, 'language server did not attach to nested file')
 local client = attached(bufnr)
-assert(client.config.root_dir == project, 'expected ancestor .two-root')
+assert(client.config.root_dir == project, 'expected ancestor two.ton')
 
 local function oracle(lines)
   local input = scratch .. '/format-input.two'

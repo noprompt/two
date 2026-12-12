@@ -100,7 +100,9 @@ on purpose.
   `///` takes one operand, which is parsed but never resolved or
   evaluated, and passes its object through; it replaced `nop`.
 - A file is a module named by its path from the project root; `std/…` is
-  built in. Names from other modules are always written in full
+  built in. The root is the nearest directory holding `two.ton`, the
+  project file: one constant map of settings (`:main`, `:ext`), not a
+  module. Names from other modules are always written in full
   (`mod/a.word`, `mod/a!word`, `mod/a:sym`, `mod/a^set`, `mod/a@kind'var`).
 - No aliases, no private words, no imports of words, no modules inside a
   file.
@@ -135,11 +137,3 @@ From `doc/two.md` §11 and work so far.
 - The explicit `new` control, effectful custom kinds, and scope-exit
   `end` rules are parsed. Execution is deferred.
 
-### Spec and reference questions
-
-These discrepancies surfaced during the port. Each item needs a
-decision about whether to revise the documentation or the implementation.
-
-- The Neovim plugin uses a `.two-root` marker to select the language
-  server's workspace root. The marker is a plugin convention outside
-  the language spec.

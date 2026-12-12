@@ -3,7 +3,6 @@ local M = {}
 local defaults = {
   cmd = { 'two', '--lsp' },
   lsp = true,
-  root_markers = { '.two-root' },
   format_on_save = false,
   format_timeout_ms = 2000,
   folds = true,
@@ -105,7 +104,8 @@ function M.setup(opts)
     root_dir = function(bufnr, on_dir)
       local filename = vim.api.nvim_buf_get_name(bufnr)
       if filename ~= '' and vim.fn.executable(M.options.cmd[1]) == 1 then
-        on_dir(vim.fs.root(filename, M.options.root_markers) or vim.fs.dirname(filename))
+        -- The project file two.ton marks the root, as for the two command.
+        on_dir(vim.fs.root(filename, 'two.ton') or vim.fs.dirname(filename))
       end
     end,
   })
