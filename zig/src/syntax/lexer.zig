@@ -337,10 +337,15 @@ const Lexer = struct {
                 if ((following == 'u' or following == 'i') and isDigit(self.peek(2))) {
                     self.pos += 2;
                     const digits = self.read(isDigit);
-                    const bits = std.fmt.parseInt(u62, digits, 10) catch {
+                    // A width's bounds are exact integers of that many bits,
+                    // so the widest is 2^24: each bound then fits in 2 MiB.
+                    const max_width = 1 << 24;
+                    const parsed = std.fmt.parseInt(u62, digits, 10) catch max_width + 1;
+                    if (parsed > max_width) {
                         const w: []const u8 = if (following == 'i') "^i" else "^u";
-                        return self.fail("width too large: {s}{s} (at most {s}{d})", .{ w, digits, w, std.math.maxInt(u62) });
-                    };
+                        return self.fail("width too large: {s}{s} (at most {s}{d})", .{ w, digits, w, max_width });
+                    }
+                    const bits = parsed;
                     return .{ .int_type = .{ .signed = following == 'i', .bits = bits } };
                 }
                 if (std.ascii.isLower(following)) {

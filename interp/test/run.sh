@@ -858,8 +858,12 @@ number_error() {   # number_error NAME SOURCE MESSAGE
 number_error malformed-negative '-12x' 'malformed number -12x'
 number_error malformed-positive '12x' 'malformed number 12x'
 number_error malformed-float '-1.5e-3abc' 'malformed number -1.5e-3abc'
-number_error wide-unsigned '^u4611686018427387904' 'width too large: ^u4611686018427387904 (at most ^u4611686018427387903)'
-number_error wide-signed '^i99999999999999999999' 'width too large: ^i99999999999999999999 (at most ^i4611686018427387903)'
+printf '.x { get ^u16777216 }\n.y { get ^i16777216 }\n' > "$ndir/widest.two"
+os_check widest-unsigned '^u16777216' 0 "$TWO" "$ndir/widest.two" --main widest.x
+os_check widest-signed '^i16777216' 0 "$TWO" "$ndir/widest.two" --main widest.y
+number_error wide-unsigned '^u16777217' 'width too large: ^u16777217 (at most ^u16777216)'
+number_error wide-unsigned-huge '^u4611686018427387904' 'width too large: ^u4611686018427387904 (at most ^u16777216)'
+number_error wide-signed '^i99999999999999999999' 'width too large: ^i99999999999999999999 (at most ^i16777216)'
 rm -rf "$ndir"
 
 # two.ton marks the project root and may name the entry word (§5.4).

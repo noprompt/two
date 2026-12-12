@@ -33,6 +33,9 @@ let is_ident c =
 
 let is_digit c = c >= '0' && c <= '9'
 
+(* The widest ^uN or ^iN (§3.3). *)
+let max_width = 1 lsl 24
+
 let split_path p = if p = "" then [] else String.split_on_char '/' p
 
 (* A run of name characters, possibly with '/', ':' or '.' inside. *)
@@ -164,11 +167,13 @@ let tokenize src =
           let signed = peek 1 = 'i' in
           i := !i + 2;
           let digits = read_while is_digit in
+          (* A width's bounds are exact integers of that many bits, so a
+             wider one than max_width would not fit in memory. *)
           (match int_of_string_opt digits with
-           | Some bits -> push (TYPE (signed, bits))
-           | None ->
+           | Some bits when bits <= max_width -> push (TYPE (signed, bits))
+           | _ ->
                let w = if signed then "^i" else "^u" in
-               err (Printf.sprintf "width too large: %s%s (at most %s%d)" w digits w max_int))
+               err (Printf.sprintf "width too large: %s%s (at most %s%d)" w digits w max_width))
       | 'x' when peek 1 = '"' ->
           (* hex bytes: two digits per byte, spaces allowed *)
           i := !i + 2;
