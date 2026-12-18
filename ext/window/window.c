@@ -73,7 +73,7 @@ static void open_word(two_vm *vm, two_value input, two_out *out) {
         free(window);
         return;
     }
-    window->surface_window = SDL_CreateWindow("Two", width, height, 0);
+    window->surface_window = SDL_CreateWindow("two", width, height, 0);
     if (!window->surface_window) {
         window_error(vm, out, SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_VIDEO);

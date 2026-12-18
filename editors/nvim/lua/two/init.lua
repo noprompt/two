@@ -26,7 +26,7 @@ local function format(bufnr, quiet)
   local client = vim.lsp.get_clients({ name = 'two', bufnr = bufnr, method = method })[1]
   if not client then
     if not quiet then
-      vim.notify('Two: no attached language server supports formatting', vim.log.levels.WARN)
+      vim.notify('two: no attached language server supports formatting', vim.log.levels.WARN)
     end
     return
   end
@@ -40,7 +40,7 @@ local function format(bufnr, quiet)
   }
   local response, err = client:request_sync(method, params, M.options.format_timeout_ms, bufnr)
   if err or (response and response.err) then
-    vim.notify('Two: formatting failed: ' .. (err or response.err.message), vim.log.levels.WARN)
+    vim.notify('two: formatting failed: ' .. (err or response.err.message), vim.log.levels.WARN)
   elseif response and response.result then
     vim.lsp.util.apply_text_edits(response.result, bufnr, client.offset_encoding)
   end
@@ -55,7 +55,7 @@ function M.attach(bufnr)
 
   vim.api.nvim_buf_create_user_command(bufnr, 'TwoFormat', function()
     format(bufnr)
-  end, { desc = 'Format this buffer with the Two language server' })
+  end, { desc = 'Format this buffer with the two language server' })
 
   local group = vim.api.nvim_create_augroup('TwoBuffer' .. bufnr, { clear = true })
   vim.api.nvim_create_autocmd('BufWritePre', {

@@ -87,7 +87,7 @@ fn float(w: *Writer, x: f64) Writer.Error!void {
         if (p == 17 or strtod(@ptrCast(&buf), null) == x) break buf[0..n];
     } else unreachable;
 
-    // A host embedding Two can change the C locale's decimal separator.
+    // A host embedding two can change the C locale's decimal separator.
     const start: usize = @intFromBool(text[0] == '-');
     const split = for (text[start..], start..) |c, i| {
         if (!std.ascii.isDigit(c)) break i;

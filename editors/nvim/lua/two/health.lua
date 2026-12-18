@@ -1,7 +1,7 @@
 local M = {}
 
 function M.check()
-  vim.health.start('Two')
+  vim.health.start('two')
   local executable = vim.fn.exepath('two')
   if executable == '' then
     vim.health.warn('two was not found on PATH')
@@ -14,7 +14,7 @@ function M.check()
   if installed then
     vim.health.ok('Tree-sitter parser installed')
   else
-    vim.health.warn('Two Tree-sitter parser unavailable: ' .. tostring(parser_error),
+    vim.health.warn('two Tree-sitter parser unavailable: ' .. tostring(parser_error),
       'See :help two-parser. Vim syntax highlighting is available.')
   end
 

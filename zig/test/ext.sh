@@ -52,7 +52,7 @@ run 1 '' 'die: native failure' --ext "$native" --main main!stop
 
 run 2 '' 'cannot open shared object file' --ext "$tmp/missing.so" --main main.echo
 run 2 '' 'missing entry point two_extension_init' --ext "$no_entry" --main main.echo
-run 2 '' 'incompatible Two extension ABI' --ext "$wrong_abi" --main main.echo
+run 2 '' 'incompatible two extension ABI' --ext "$wrong_abi" --main main.echo
 run 2 '' 'module path under std/ is reserved' --ext "$std_clash" --main main.echo
 run 2 '' 'null word function' --ext "$bad_word" --main main.echo
 cp "$native" "$tmp/second.so"

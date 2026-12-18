@@ -19,7 +19,7 @@ end
 local function edit(path)
   vim.cmd.edit(path)
   local bufnr = api.nvim_get_current_buf()
-  assert(vim.bo[bufnr].filetype == 'two', 'expected Two filetype for ' .. path)
+  assert(vim.bo[bufnr].filetype == 'two', 'expected two filetype for ' .. path)
   return bufnr
 end
 

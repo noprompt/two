@@ -1,4 +1,4 @@
-# Two runtime benchmarks
+# Runtime benchmarks
 
 From the repository root, run `zig/bench/run.sh`. It needs Linux, Python 3,
 a C compiler, Zig and the OCaml toolchain described in the

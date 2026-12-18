@@ -88,7 +88,7 @@ pub const prelude =
     \\}
 ;
 
-// Ordinary Two, matching Prelude.result_source in the reference.
+// Ordinary two, matching Prelude.result_source in the reference.
 pub const result_modules = [_][]const u8{ "std/io", "std/fs", "std/net", "std/proc" };
 pub const result_source =
     \\/// "Unwrap a success answer, or stop with the exception's reason."

@@ -1,4 +1,4 @@
-(* A big-step interpreter for Two (doc/two.md §5, §6). [eval] returns the
+(* A big-step interpreter for two (doc/two.md §5, §6). [eval] returns the
    lazy stream of answers (object, substitution) of a control. *)
 open Syntax
 

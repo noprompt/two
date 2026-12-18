@@ -8,7 +8,7 @@ let source =
 }
 |}
 
-(* These words run as ordinary Two so that die uses the evaluator's usual
+(* These words run as ordinary two so that die uses the evaluator's usual
    exception path, including when the word is called from a job. *)
 let result_source =
   {|

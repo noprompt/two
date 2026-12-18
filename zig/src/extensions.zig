@@ -37,7 +37,7 @@ pub const Libraries = struct {
         defer registry.extension_start = null;
         const status = initialize(registry, abi_version);
         if (registry.registration_error) |reason| return reason;
-        if (status == abi_mismatch) return "incompatible Two extension ABI";
+        if (status == abi_mismatch) return "incompatible two extension ABI";
         if (status != 0) return "two_extension_init failed";
         return null;
     }

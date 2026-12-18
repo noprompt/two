@@ -797,7 +797,7 @@ if [[ ${TWO_RECORD_ONLY:-} == 1 && -n ${TWO_RECORD:-} ]]; then
   exit 0
 fi
 
-# std/net: an echo server, and clients in Two and in Python
+# std/net: an echo server, and clients in two and in Python
 E=../examples/echo.two
 srv=$(mktemp)
 $TWO $E --main '!serve' -- 0 > "$srv" 2>&1 &

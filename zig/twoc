@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compile a Two project to a standalone executable.
+# Compile a two project to a standalone executable.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 if [[ ${1:-} != -o || $# -lt 3 ]]; then

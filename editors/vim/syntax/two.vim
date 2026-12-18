@@ -1,4 +1,4 @@
-" Vim syntax for Two (doc/two.md)
+" Vim syntax for two (doc/two.md)
 if exists('b:current_syntax') | finish | endif
 
 " Follow the operand and its infix operators, allowing whitespace and nested

@@ -1,6 +1,6 @@
 # Roadmap
 
-Where Two is, what has been decided, and what comes next. The language
+Where two is, what has been decided, and what comes next. The language
 is defined by `doc/two.md`; this page is about the work.
 
 ## Where things are
@@ -47,7 +47,7 @@ steps. The checks below use paths relative to the checkout root.
 - The SDL3 smoke test uses a dummy video driver. A test on a real display
   is still outstanding.
 - Native effect words can wait for scheduler events. Handing results
-  back to a Two job from an extension thread remains open (§11, §13.4).
+  back to a two job from an extension thread remains open (§11, §13.4).
 
 ### Next
 
@@ -83,7 +83,7 @@ on purpose.
   all of it counts (BLAKE2s to a 256-bit key).
 - Every test is finite: numbers have widths, `many` has a bound (2⁶⁴−1
   copies by default).
-- Patterns are relational; controls are directional. Two is not a full
+- Patterns are relational; controls are directional. two is not a full
   relational language: the control layer is where an escape hatch would
   otherwise be needed.
 - No booleans. Success and failure are the truth values; a boolean would

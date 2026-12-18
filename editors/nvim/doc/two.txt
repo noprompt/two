@@ -1,21 +1,21 @@
-*two.txt*                      Two for Neovim
+*two.txt*                      two for Neovim
 
                                                                   *two*
-Two editor support                                       Neovim 0.11+
+two editor support                                       Neovim 0.11+
 
 The plugin detects *.two, sets 'commentstring' to '/// "%s"', and uses
 three-space indentation. Tree-sitter provides highlighting and folds.
 With no available parser, the plugin uses the shared Vim syntax file
 when syntax highlighting is enabled.
 
-Install the plugin from the Two checkout's editors/nvim directory using
+Install the plugin from the two checkout's editors/nvim directory using
 your plugin manager or a symbolic link under site/pack/two/start/two.
 Keep the checkout intact for the shared queries and Vim syntax file.
 See editors/README.md for installation commands.
 
 SETUP                                                       *two-setup*
 
-Call setup before opening any Two buffers. Put the interpreter on PATH
+Call setup before opening any two buffers. Put the interpreter on PATH
 as "two", or pass its location in cmd. Defaults: >
 
     require('two').setup({
@@ -59,7 +59,7 @@ load and the configured server responds to an LSP initialize request.
 
 FORMATTING                                                 *:TwoFormat*
 
-:TwoFormat              Format the current buffer with Two's language
+:TwoFormat              Format the current buffer with two's language
                         server. The standard layout is the same as
                         "two --fmt". Changed buffer text is sent to the
                         server, including unsaved edits. The command

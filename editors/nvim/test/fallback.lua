@@ -4,8 +4,8 @@ vim.cmd('filetype plugin on')
 vim.cmd('syntax on')
 vim.cmd.edit(repo .. '/examples/hello.two')
 
-assert(vim.bo.filetype == 'two', 'expected Two filetype')
-assert(vim.bo.commentstring == '/// "%s"', 'expected Two comments')
+assert(vim.bo.filetype == 'two', 'expected two filetype')
+assert(vim.bo.commentstring == '/// "%s"', 'expected two comments')
 assert(not vim.treesitter.highlighter.active[vim.api.nvim_get_current_buf()], 'parser unexpectedly loaded')
 assert(vim.fn.synIDattr(vim.fn.synID(7, 16, 1), 'name') == 'twoString', 'expected Vim syntax fallback')
 vim.api.nvim_buf_set_lines(0, 0, -1, false, {

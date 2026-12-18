@@ -77,7 +77,7 @@ through the native `std/io` module with handles passed around in the object.
 
 `json.two` is a moderately serious codec. JSON values are represented as:
 
-| JSON | Two |
+| JSON | two |
 |---|---|
 | `null`, `true`, `false` | `json:null`, `json:true`, `json:false` |
 | number | a number (integers that fit in 64 bits; no fractions or exponents yet) |
@@ -167,7 +167,7 @@ These looked like friction at first, and turned out to be the design:
   hand, not derived by running `json.encode` backwards. Running whole words
   backwards would need a single kind of variable that unification can
   solve for anywhere, as in Prolog, which rules out custom variables and
-  effects. Two keeps bidirectionality where it is honest and finite: in
+  effects. two keeps bidirectionality where it is honest and finite: in
   `get` and `set`.
 - **`?` variables bind once, everywhere.** In a recursive `( )` word, a
   later call compares against the first value. That is often what you

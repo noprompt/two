@@ -1,5 +1,5 @@
 #!/bin/sh
-# twoc: compile a Two program to an executable.
+# twoc: compile a two program to an executable.
 #
 #   twoc -o EXE FILE... [--main MODULE.WORD] [--root DIR]
 #

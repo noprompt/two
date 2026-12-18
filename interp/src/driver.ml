@@ -1,4 +1,4 @@
-(* two: run a word of a Two program and print its answers.
+(* two: run a word of a two program and print its answers.
 
    two FILE... --main MODULE.WORD [--input PATTERN | --input-file FILE] [--root DIR] [--seed TEXT] [--first N] [--quiet] [--no-index] [--stats] [-- ARG...]
    two --fmt FILE...      print the files in the standard layout

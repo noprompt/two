@@ -1,6 +1,6 @@
-# Two
+# two
 
-Two is an experimental concatenative pattern-matching language: `get`
+two is an experimental concatenative pattern-matching language: `get`
 builds an object, `set` matches one as its exact inverse, and search is
 honest (every answer, duplicates included) and unbiased (a seed orders
 answers, never changes them).

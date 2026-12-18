@@ -11,7 +11,7 @@ zig/zig-out/bin/two --ext ext/window/zig-out/lib/libtwo_window.so \
 ```
 
 Close the window using the window manager. The example polls from the
-running Two job and sleeps between frames.
+running two job and sleeps between frames.
 
 Use `req gfx/window`. The extension supports one open window at a time.
 

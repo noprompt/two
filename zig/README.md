@@ -1,6 +1,6 @@
-# Two in Zig
+# two in Zig
 
-The Zig implementation runs Two programs, provides the language tools
+The Zig implementation runs two programs, provides the language tools
 and compiler, and exposes a C ABI for extensions and embedding. It
 passes the shared suite against the OCaml reference.
 
@@ -99,7 +99,7 @@ tables and syntax. Startup recreates owned heap literals and resolves
 the command-line entry and input. Tooling and extension runs use the
 embedded source and the regular loader.
 `twoc` uses the local Zig binary by default. If `TWO` is set, it must
-point to a Zig Two executable. The generated executable takes the usual
+point to a Zig `two` executable. The generated executable takes the usual
 run options with the source files embedded. With multiple files, an
 unqualified `--main .word` refers to the first module.
 If no default entry was specified when building, give `--main` at run
@@ -179,10 +179,10 @@ Use `two_registry_vm` to get the VM for constructing sets, then call
 `two_register_set` after registering the module. An effect
 word can wait on a file descriptor or timer by returning without an
 answer after requesting a wait. The scheduler then calls it again with
-the same input. Keep Two value access on the runtime thread.
+the same input. Keep two value access on the runtime thread.
 
 On Linux, try the C test extension from the checkout root. The
-executable provides the `two.h` symbols at load time. The Two
+executable provides the `two.h` symbols at load time. The
 program requires the registered module and calls its word by full name.
 
 ```sh

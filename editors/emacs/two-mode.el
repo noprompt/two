@@ -1,4 +1,4 @@
-;;; two-mode.el --- Major mode for the Two language  -*- lexical-binding: t; -*-
+;;; two-mode.el --- Major mode for the two language  -*- lexical-binding: t; -*-
 
 ;; Highlighting, comments and indentation width for .two files, and the
 ;; language server (two --lsp) through eglot when it is available.
@@ -8,7 +8,7 @@
 
 ;;; Code:
 
-(defgroup two nil "The Two language." :group 'languages)
+(defgroup two nil "The two language." :group 'languages)
 
 (defcustom two-program "two"
   "The two executable (interp/_build/default/bin/main.exe, or a copy on PATH)."
@@ -89,8 +89,8 @@
       (goto-char p))))
 
 ;;;###autoload
-(define-derived-mode two-mode prog-mode "Two"
-  "Major mode for the Two language."
+(define-derived-mode two-mode prog-mode "two"
+  "Major mode for the two language."
   :syntax-table two-mode-syntax-table
   (setq-local comment-start "/// \"")
   (setq-local comment-start-skip "///[ \t]*\"")

@@ -1,6 +1,6 @@
-# Two: core semantics (draft)
+# two: core semantics (draft)
 
-Two is a language for exploring a search space **honestly** and **without
+two is a language for exploring a search space **honestly** and **without
 bias**:
 
 - *Honestly*: matching returns exactly the inputs construction could have
@@ -109,7 +109,7 @@ w ∈ Obj  ::=  a
     `i32`, `i64` followed by `le` or `be`; the floats are `f32le`, `f32be`,
     `f64le`, `f64be`; text is `utf8`, `latin1`, `utf16le`, `utf16be`. Each
     is a bijection between its values and their bytes, so the law of §4
-    holds exactly, with one exception: Two has one NaN, so every NaN bit
+    holds exactly, with one exception: two has one NaN, so every NaN bit
     pattern reads as `nan`, and `nan` writes back as one of them. A number
     that does not fit, or bytes that do not decode, fail.
   - **One pattern parses a format and writes it.**
@@ -1045,7 +1045,7 @@ a loop cannot keep its state in them. How loop state should work is open
 
 Every variable is written `kind'name`. `?` is the only built-in kind: it
 binds once, and every later use compares. **Equality is primitive.** It
-cannot be defined in Two, because any definition would itself need a
+cannot be defined in two, because any definition would itself need a
 repeated `?` variable.
 
 A custom kind `@K` is declared with three rules (§5.4), and `@K'name` names
@@ -1215,8 +1215,8 @@ named). Otherwise it is the directory of the first file named. The
 language server finds each file's root the same way, so every tool and
 editor gives a file the same module name.
 
-`two.ton` holds one constant map of settings, written as a Two object
-("Two object notation"). It is not a module. `{}` only marks the root:
+`two.ton` holds one constant map of settings, written as a two object
+("two object notation"). It is not a module. `{}` only marks the root:
 
 ```
 {  (:ext ["ext/window/window.so"])
@@ -1638,7 +1638,7 @@ remembered: after `set in(json^value)` the analysis knows the object is a
 JSON value, and a variable used once with that fact prints as
 `in(json^value)`, so `json.decoded-value` has the effect
 `{((?'a . "") in(json^value))}`. A variable used twice has no way to say
-it: Two has no conjunction pattern, so `json.is-value` is `{(?'a ?'a)}`.
+it: two has no conjunction pattern, so `json.is-value` is `{(?'a ?'a)}`.
 
 Element shapes are tracked one range per string (its code points) and
 one shape per list (its elements), so `"-" . digits` and digits blur into
@@ -2243,7 +2243,7 @@ giving 8. The total is 56.
     (deterministic simulation testing). Today the arms run one after another
     in seeded order.
   - **Testing by swapping `io`.** Every effect goes through a named `std/io`
-    word, so a run could replace `std/io` with a Two module that reads from
+    word, so a run could replace `std/io` with a two module that reads from
     fixed values and records writes (effect handlers, at the module level).
   - **Later, maybe: devices.** Conveniences explored and deliberately set
     aside until the base has proved itself: effectful custom kinds
@@ -2284,7 +2284,7 @@ handle's release (below).
 
 So reference counting reclaims every object as soon as the last reference
 to it goes, and needs no cycle collector. Tracing collectors exist for the
-cycles that mutation creates; Two has no mutation. An implementation must
+cycles that mutation creates; two has no mutation. An implementation must
 keep this true of its own structures: a memoised suspension that holds a
 reference to something that later holds it would be a cycle, so answer
 streams are explicit iterators, not self-updating thunks.

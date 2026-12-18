@@ -1,4 +1,4 @@
-(* Abstract syntax of Two (doc/two.md §3, §5). *)
+(* Abstract syntax of two (doc/two.md §3, §5). *)
 
 (* A reference to a module, word, symbol or kind. After resolution every
    reference is absolute and [path] is the full module path. *)

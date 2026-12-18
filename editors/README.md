@@ -1,6 +1,6 @@
 # Editor support
 
-Both Two implementations provide an LSP server, including hover with
+Both implementations of two provide an LSP server, including hover with
 inferred effects and documentation. Follow the [build and PATH instructions](../README.md)
 to make either executable available as `two`. Neovim can also launch
 either executable by absolute path through the `cmd` option below.
@@ -37,7 +37,7 @@ as a fallback. The grammar also ships locals queries. Run `require('two').setup(
 
 ### Install the plugin
 
-Keep the Two checkout intact so the Neovim runtime can use the shared
+Keep the two checkout intact so the Neovim runtime can use the shared
 Tree-sitter queries and Vim syntax file.
 
 For lazy.nvim, add a local plugin spec with the path to your checkout:

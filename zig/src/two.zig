@@ -1,4 +1,4 @@
-//! The Two runtime as a library: its layers, bottom to top. A layer uses
+//! The two runtime as a library: its layers, bottom to top. A layer uses
 //! only layers above it in this list (zig/README.md).
 
 pub const value = @import("value.zig"); // objects and memory
