@@ -1,10 +1,10 @@
-# Two
+# two
 
-Two is an experimental concatenative pattern-matching language.
+two is an experimental concatenative pattern-matching language.
 A program is a sequence of steps, each passing one object to the next,
 as in Forth or Joy. The basic steps use a pattern in one of two directions:
 `get` builds an object from the pattern, and `set` matches an object
-against it, finding every way the pattern could have built it. The two
+against it, finding every way the pattern could have built it. They
 are exact inverses.
 
 Because `set` can succeed in more than one way, a program can have many
@@ -12,7 +12,7 @@ answers, as in Prolog or miniKanren. For example, `get ?'front . ?'back`
 joins two lists, and `set ?'front . ?'back` cuts `[1 2 3]` into all four
 pairs of a front and a back.
 
-Search in Two is honest and unbiased. It produces every answer,
+Search in two is honest and unbiased. It produces every answer,
 duplicates included, and a seed decides the order of the answers without
 changing which answers there are. To get one answer, a program asks for
 one.
@@ -30,7 +30,7 @@ Save this as `halves.two`:
    get [?'front ?'back] }
 ```
 
-Then ask Two for every answer:
+Then run it:
 
 ```console
 $ two halves.two --main .halves --input '[1 2 3]'
@@ -40,8 +40,8 @@ $ two halves.two --main .halves --input '[1 2 3]'
 [[1] [2 3]]
 ```
 
-The answers may come out in a different order: Two fixes which answers
-there are, not their order.
+The answers may come out in a different order: which answers there are
+is fixed, but their order is not.
 
 Search works on numbers too. [`examples/change.two`](examples/change.two)
 finds three coins that add up to an amount. It states that the amount is
@@ -71,7 +71,7 @@ Each ordering is a different way to make 31, so each is an answer.
 
 ## Getting started
 
-Two has two implementations that agree on every answer:
+The language has two implementations that agree on every answer:
 
 - **The OCaml interpreter** in [`interp/`](interp/README.md) is the
   reference: when the two disagree, it is right.
