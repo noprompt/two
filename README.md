@@ -1,22 +1,38 @@
 # Two
 
-Hello, and welcome! 👋
+**What if every program could also run backwards?**
 
-**Two** is a small, experimental programming language built around one
-idea: *every pattern runs both ways.*
+Most code runs one way: give a function its inputs, get back an output.
+In Two, the pattern that *builds* a value can also *take one apart*, and
+when there is more than one way to take it apart, Two finds every one.
 
-- `get` uses a pattern to **build** an object.
-- `set` uses the same pattern to **take one apart**, finding *every* way
-  that pattern could have built it.
+Join `[1 2]` and `[3]` and you get `[1 2 3]`. Run that same join
+backwards on `[1 2 3]` and Two hands you every way it could have been
+made: `[]` and `[1 2 3]`, `[1]` and `[2 3]`, `[1 2]` and `[3]`,
+`[1 2 3]` and `[]`. There are no loops and no indexes. You describe what
+an answer looks like, and Two goes looking for it.
 
-So `get ?'front . ?'back` joins two lists, and `set ?'front . ?'back`
-finds every way to cut a list in two. Search is honest (you get every
-answer, duplicates included) and unbiased (a seed decides the order of the
-answers, never which answers there are). Programs are concatenative: each
-step passes one object on to the next.
+That's the whole idea, and everything below builds on it. If you know the
+territory, here's where Two sits on the map:
+
+- **Concatenative**, like Forth and Joy. A program is a row of steps, and
+  each step hands one value to the next.
+- **Logic programming**, like Prolog and miniKanren. A question can have
+  many answers, and Two searches for all of them.
+- **Invertible.** Every pattern has two readings. `get` builds with it,
+  and `set` matches with it as its exact inverse.
+- **Honest search.** You get every answer, duplicates included. Add up
+  `{1 2 3}` by picking out one number at a time and you get `6` six
+  times, once for each order the picks could happen in. When you want just one, you say so.
+- **Unbiased search.** A seed shuffles the order of the answers and never
+  changes which answers there are, so a program can't come to lean on
+  whichever answer happened to come first.
+
+If none of those words mean anything to you yet, that's fine: you don't
+need them. The examples below are the whole story, and they're short.
 
 Two is a research project and still changing, so expect sharp edges. If
-any of this makes you curious, you're in the right place.
+you're curious, you're in the right place. 👋
 
 ## A taste
 
