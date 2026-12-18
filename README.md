@@ -1,38 +1,23 @@
 # Two
 
-**What if every program could also run backwards?**
+Two is a concatenative pattern-matching language with built-in search.
+A program is a sequence of steps, each passing one object to the next,
+as in Forth or Joy. The basic steps use a pattern in one of two directions:
+`get` builds an object from the pattern, and `set` matches an object
+against it, finding every way the pattern could have built it. The two
+are exact inverses.
 
-Most code runs one way: give a function its inputs, get back an output.
-In Two, the pattern that *builds* a value can also *take one apart*, and
-when there is more than one way to take it apart, Two finds every one.
+Because `set` can succeed in more than one way, a program can have many
+answers, as in Prolog or miniKanren. For example, `get ?'front . ?'back`
+joins two lists, and `set ?'front . ?'back` cuts `[1 2 3]` into all four
+pairs of a front and a back.
 
-Join `[1 2]` and `[3]` and you get `[1 2 3]`. Run that same join
-backwards on `[1 2 3]` and Two hands you every way it could have been
-made: `[]` and `[1 2 3]`, `[1]` and `[2 3]`, `[1 2]` and `[3]`,
-`[1 2 3]` and `[]`. There are no loops and no indexes. You describe what
-an answer looks like, and Two goes looking for it.
+Search in Two is honest and unbiased. It produces every answer,
+duplicates included, and a seed decides the order of the answers without
+changing which answers there are. To get one answer, a program asks for
+one.
 
-That's the whole idea, and everything below builds on it. If you know the
-territory, here's where Two sits on the map:
-
-- **Concatenative**, like Forth and Joy. A program is a row of steps, and
-  each step hands one value to the next.
-- **Logic programming**, like Prolog and miniKanren. A question can have
-  many answers, and Two searches for all of them.
-- **Invertible.** Every pattern has two readings. `get` builds with it,
-  and `set` matches with it as its exact inverse.
-- **Honest search.** You get every answer, duplicates included. Add up
-  `{1 2 3}` by picking out one number at a time and you get `6` six
-  times, once for each order the picks could happen in. When you want just one, you say so.
-- **Unbiased search.** A seed shuffles the order of the answers and never
-  changes which answers there are, so a program can't come to lean on
-  whichever answer happened to come first.
-
-If none of those words mean anything to you yet, that's fine: you don't
-need them. The examples below are the whole story, and they're short.
-
-Two is a research project and still changing, so expect sharp edges. If
-you're curious, you're in the right place. 👋
+Two is experimental, and the language is still changing.
 
 ## A taste
 
@@ -55,13 +40,12 @@ $ two halves.two --main .halves --input '[1 2 3]'
 [[1] [2 3]]
 ```
 
-Your answers may come out in a different order. That's on purpose: Two
-promises *which* answers you get, not their order.
+The answers may come out in a different order: Two fixes which answers
+there are, not their order.
 
 Search works on numbers too. [`examples/change.two`](examples/change.two)
-finds three coins that add up to an amount. It doesn't say how to
-search; it says that the amount *is* a sum of three coins, and `set`
-does the rest:
+finds three coins that add up to an amount. It states that the amount is
+a sum of three coins and lets `set` find them:
 
 ```two
 ^coin {1 5 10 25}
@@ -82,8 +66,8 @@ $ two examples/change.two --main '!main' -- 31
 25 + 5 + 1
 ```
 
-Every ordering shows up, because each one is a different way to make 31.
-When you only want one, say so with `one ( … )`.
+Each ordering is a different way to make 31, so each is an answer.
+`one ( … )` keeps a single answer.
 
 ## Getting started
 
@@ -127,7 +111,7 @@ two examples/hello.two --main '!main'
 
 ## Where to go next
 
-- **[Patterns by example](doc/patterns.md)** is the friendliest start:
+- **[Patterns by example](doc/patterns.md)** is the place to start:
   every pattern, run both ways, with real answers.
 - **[Examples](examples/README.md)** are whole programs: JSON, `grep`, a
   small database, sets and permutations, an MCP server, and more.
@@ -168,9 +152,8 @@ TWO="$PWD/zig/zig-out/bin/two" interp/test/run.sh --no-build
 
 [`CLAUDE.md`](CLAUDE.md) lists every check in the repository.
 
-## Saying hi
+## Feedback
 
-Questions, ideas, odd answers, and bug reports are all welcome: please
-[open an issue](https://github.com/noprompt/two/issues). The design is
-still moving, so if something seems surprising, asking "why does it work
-this way?" is a perfectly good issue too.
+Questions, ideas, and bug reports are welcome as
+[issues](https://github.com/noprompt/two/issues), including questions
+about why the design is the way it is.
