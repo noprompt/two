@@ -1,6 +1,6 @@
 # Two
 
-Two is a concatenative pattern-matching language with built-in search.
+Two is an experimental concatenative pattern-matching language.
 A program is a sequence of steps, each passing one object to the next,
 as in Forth or Joy. The basic steps use a pattern in one of two directions:
 `get` builds an object from the pattern, and `set` matches an object
@@ -17,7 +17,7 @@ duplicates included, and a seed decides the order of the answers without
 changing which answers there are. To get one answer, a program asks for
 one.
 
-Two is experimental, and the language is still changing.
+The language is still changing.
 
 ## A taste
 
