@@ -648,7 +648,7 @@ Answer: `{<1 2> <1 3>}`
 
 ## Floats
 
-Floats are their own kind of number, with a width: `^f16`, `^f32`, `^f64` (the default), `^f8` (E4M3) and `^f8e5m2`. A float is a value, and a width is a check, as for integers: `0.1^f32` is the float32 nearest to 0.1. `+` and `*` round as IEEE 754 says, in the width in force, left to right. Equality is by bits, so `nan` is `nan` and `-0.0` is not `0.0`, and the order is totalOrder. Matching shows the rounding: every value that rounds to the target is an answer.
+Floats are their own kind of number, with a width: `^f16`, `^f32`, `^f64` (the default), `^f8` (E4M3) and `^f8e5m2`. A float is a value, and a width is a check, as for integers: `0.1^f32` is the float32 nearest to 0.1. `+` and `*` round as IEEE 754 says, in the width in force, left to right. Equality is by bits, so `nan` is `nan` and `-0.0` is not `0.0`, and the order is totalOrder. Matching shows the rounding: every value that rounds to the target is an answer. A width is a set of floats, so `\.` takes one out of it and leaves the rest.
 
 ```two
 get [1.5 1e-3 -0.0 inf nan]
@@ -708,6 +708,13 @@ set ?'x^f32
 No answers.
 
 ```two
+get 0.5
+set ?'x^f32
+```
+
+Answer: `0.5`
+
+```two
 get {2.5 -1.0 nan -0.0 0.0 inf}
 ```
 
@@ -749,6 +756,14 @@ set in(^f32)
 ```
 
 Answer: `1.5`
+
+```two
+get ^f64
+set {1.0} \. ?'rest
+get ?'rest
+```
+
+Answer: `^f64 minus {1.0}`
 
 ```two
 get 2.0 * <1.5 2.5> + <0.5 0.25>
